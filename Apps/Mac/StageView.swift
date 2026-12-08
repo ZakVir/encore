@@ -217,6 +217,7 @@ struct StageLyricsView: View {
     let onSkip: () -> Void
 
     @State private var lyrics: LyricsFile?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 48) {
@@ -255,14 +256,14 @@ struct StageLyricsView: View {
                                 .font(.system(size: 44, weight: .bold))
                                 .foregroundStyle(isCurrent ? .primary : .tertiary)
                                 .id(index)
-                                .animation(.easeOut(duration: 0.3), value: isCurrent)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: isCurrent)
                         }
                     }
                     .padding(.vertical, 200)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: currentLine) { _, line in
-                    if let line { withAnimation(.smooth) { proxy.scrollTo(line, anchor: .center) } }
+                    if let line { withAnimation(reduceMotion ? nil : .smooth) { proxy.scrollTo(line, anchor: .center) } }
                 }
                 .overlay {
                     if lyrics?.lines.isEmpty ?? true {
@@ -361,6 +362,7 @@ struct RemotePairingView: View {
 /// The Stage background: a soft mesh from the current cover's colours (B1 dynamic colour), cross-fading on song change.
 struct StageBackground: View {
     let artURL: URL?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = ArtPalette.from(url: artURL) ?? .fallback
@@ -371,7 +373,7 @@ struct StageBackground: View {
                               palette.bottomLeading, palette.average, palette.bottomTrailing])
             .overlay(Color.black.opacity(0.12))
             .ignoresSafeArea()
-            .animation(.easeInOut(duration: 1.5), value: palette)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.5), value: palette)
     }
 }
 

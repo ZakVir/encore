@@ -52,6 +52,7 @@ struct StageMixView: View {
     let isMicOn: Bool
     var micPausedElapsed: String = "0:24"
     @Binding var stageMode: StageMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onTogglePlayPause: () -> Void
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
@@ -218,7 +219,7 @@ struct StageMixView: View {
                 // Mic on: the decks step back (frame MacMic).
                 .opacity(isMicOn ? 0.55 : 1)
                 .saturation(isMicOn ? 0.6 : 1)
-                .animation(.easeInOut(duration: 0.4), value: isMicOn)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isMicOn)
                 .frame(width: 280, height: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
