@@ -704,15 +704,32 @@ struct TonightView: View {
 
     private var needsReviewView: some View {
         let issues = activeParty?.report.issues ?? []
+        let explicitPicks = (activeParty?.manifest?.tracks.values.filter { $0.cleanStatus == .explicit && $0.userAdded } ?? [])
+            .sorted { $0.title < $1.title }
         return Group {
-            if issues.isEmpty {
+            if issues.isEmpty && explicitPicks.isEmpty {
                 ContentUnavailableView(
                     "Nothing Needs Review",
                     systemImage: "checkmark.circle",
                     description: Text("No validation issues found in this party.")
                 )
             } else {
-                List(Array(issues.enumerated()), id: \.offset) { _, issue in
+                List {
+                    ForEach(explicitPicks) { track in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("Warning")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\"\(track.title)\" has explicit lyrics. It's on your list, so it stays in.")
+                                Text("Your pick · \(track.artist)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: issue.severity == .error ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(issue.severity == .error ? .red : .orange)
@@ -727,6 +744,7 @@ struct TonightView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    }
                 }
                 .navigationTitle("Needs Review")
             }

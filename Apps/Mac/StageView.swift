@@ -90,8 +90,20 @@ struct StageView: View {
                 Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
                     showRemote.toggle()
                 }
-                .popover(isPresented: $showRemote) { RemotePairingView(remote: model.remote).padding().frame(width: 300) }
             }
+        }
+        .sheet(isPresented: $showRemote) {
+            VStack(alignment: .leading, spacing: 16) {
+                RemotePairingView(remote: model.remote)
+                HStack {
+                    Spacer()
+                    Button("Done") { showRemote = false }
+                        .keyboardShortcut(.defaultAction)
+                        .buttonStyle(.glassProminent)
+                }
+            }
+            .padding(20)
+            .frame(width: 340)
         }
         .navigationTitle(engine.manifest?.event.name ?? "Stage")
     }
