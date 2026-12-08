@@ -6,3 +6,4 @@ DerivedData/
 *.xcworkspace/xcuserdata/
 .swiftpm/
 /demo-out/
+.mirroir-mcp/

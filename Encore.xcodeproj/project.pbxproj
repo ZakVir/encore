@@ -487,9 +487,11 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					1D3190A39FE84F45C364345C = {
+						DevelopmentTeam = 373GNFYF7D;
 						ProvisioningStyle = Automatic;
 					};
 					3D04F7FEC59C648A33AF0300 = {
+						DevelopmentTeam = 373GNFYF7D;
 						ProvisioningStyle = Automatic;
 					};
 					8F6C3AF3F6B3D241F315979E = {
@@ -727,6 +729,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 373GNFYF7D;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -734,7 +737,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.encore.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zakirvirani.encore.ios;
 				PRODUCT_NAME = Encore;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -850,6 +853,7 @@
 		6189D40CC64237B61C04301A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = 373GNFYF7D;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/Widgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
@@ -858,7 +862,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.encore.ios.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zakirvirani.encore.ios.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -870,6 +874,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 373GNFYF7D;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -877,7 +882,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.encore.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zakirvirani.encore.ios;
 				PRODUCT_NAME = Encore;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -906,6 +911,7 @@
 		904F1E04E5FF3EA6B218B346 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = 373GNFYF7D;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/Widgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
@@ -914,7 +920,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.encore.ios.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zakirvirani.encore.ios.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;

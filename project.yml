@@ -51,7 +51,8 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.encore.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.zakirvirani.encore.ios
+        DEVELOPMENT_TEAM: 373GNFYF7D
         PRODUCT_NAME: Encore
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Apps/iOS/Info.plist
@@ -70,7 +71,8 @@ targets:
         product: EncoreKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.encore.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.zakirvirani.encore.ios.widgets
+        DEVELOPMENT_TEAM: 373GNFYF7D
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Apps/Widgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
