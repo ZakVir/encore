@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		09C9E2C4FFD218DC69DE27AE /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */; };
+		12249CBAC02F283E98AF7BF5 /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */; };
 		2CF5279C107354C38D1DCE69 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC4A6E4DEC2A3149AA4349E /* LibraryStore.swift */; };
+		49DBA2175A8C06B2DE8FB494 /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */; };
 		4F265972CE8774117CC43019 /* MenuBarMiniPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D09FB491F6D1B0599E79428 /* MenuBarMiniPlayer.swift */; };
 		62A2C8D088497226E2EABBF4 /* PartyBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695802C79B30B630D61F78 /* PartyBrief.swift */; };
 		69579EC96DCE951DB77B9250 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2EDD8BED7E49C94D0634456 /* EncoreKit */; };
@@ -29,6 +31,7 @@
 
 /* Begin PBXFileReference section */
 		069F6F151DB8580C80AFB809 /* EncoreiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncoreiOSApp.swift; sourceTree = "<group>"; };
+		08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
 		1FAA8D6804C9B35FD48C20DC /* PartyChecklistSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyChecklistSheet.swift; sourceTree = "<group>"; };
 		207EB7A0276BC2FA3CEC6AAC /* EncoreMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EncoreMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		27DCD2697C75DC83CF41FA0D /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
@@ -134,6 +137,7 @@
 			isa = PBXGroup;
 			children = (
 				CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */,
+				08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */,
 				FEC4A6E4DEC2A3149AA4349E /* LibraryStore.swift */,
 				DD695802C79B30B630D61F78 /* PartyBrief.swift */,
 			);
@@ -249,6 +253,7 @@
 			files = (
 				BB9D408B605E307781AB477B /* EncoreMacApp.swift in Sources */,
 				6A5AD8135FAD189A7683C015 /* EncoreSettingsView.swift in Sources */,
+				12249CBAC02F283E98AF7BF5 /* FolderWatcher.swift in Sources */,
 				EAADBEDBA7707AD479042DFC /* ImportSheet.swift in Sources */,
 				84822B40CDD2940C474D2170 /* LibraryStore.swift in Sources */,
 				4F265972CE8774117CC43019 /* MenuBarMiniPlayer.swift in Sources */,
@@ -263,6 +268,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C05C709466BC70FCEE964E83 /* EncoreiOSApp.swift in Sources */,
+				49DBA2175A8C06B2DE8FB494 /* FolderWatcher.swift in Sources */,
 				2CF5279C107354C38D1DCE69 /* LibraryStore.swift in Sources */,
 				DB3FFB5CE7F62E68972987BB /* MiniPlayerView.swift in Sources */,
 				D6F235B47E848DB7171E7A66 /* NowPlayingView.swift in Sources */,
@@ -323,7 +329,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -409,7 +415,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;

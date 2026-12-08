@@ -9,7 +9,10 @@ struct EncoreMacApp: App {
         WindowGroup("Encore") {
             LibraryView()
                 .environment(library)
-                .task { await library.rescan() }
+                .task {
+                    await library.rescan()
+                    library.startWatching()
+                }
                 .frame(minWidth: 960, minHeight: 640)
         }
         .commands {
@@ -39,7 +42,7 @@ struct EncoreMacApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView()
+            EncoreSettingsView(libraryRoot: library.root)
         }
     }
 }
@@ -103,6 +106,22 @@ struct LibraryView: View {
                     .help("Rescan the Encore folder")
             }
         }
+        .overlay(alignment: .top) {
+            if let toast = library.toast {
+                Label(toast, systemImage: "checkmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .task {
+                        try? await Task.sleep(for: .seconds(4))
+                        withAnimation { library.toast = nil }
+                    }
+            }
+        }
+        .animation(.spring, value: library.toast)
         .onChange(of: library.parties) { _, parties in
             if selection == nil, let first = parties.first { selection = .party(first.url) }
         }
@@ -271,27 +290,5 @@ struct ShoppingRow: Identifiable {
     init(_ pair: (String, Recommendation)) {
         party = pair.0
         item = pair.1
-    }
-}
-
-// MARK: Settings (B2.7, partial)
-
-struct SettingsView: View {
-    @AppStorage("mic.fadeOut") private var fadeOut = 1.5
-    @AppStorage("mic.fadeIn") private var fadeIn = 2.0
-    @AppStorage("mic.rewind") private var rewind = 0.0
-
-    var body: some View {
-        TabView {
-            Tab("Mic", systemImage: "mic") {
-                Form {
-                    Slider(value: $fadeOut, in: 0.5...5, step: 0.5) { Text("Fade Out") } minimumValueLabel: { Text("0.5 s") } maximumValueLabel: { Text("5 s") }
-                    Slider(value: $fadeIn, in: 0.5...5, step: 0.5) { Text("Fade In") } minimumValueLabel: { Text("0.5 s") } maximumValueLabel: { Text("5 s") }
-                    Slider(value: $rewind, in: 0...2, step: 0.5) { Text("Rewind on Resume") } minimumValueLabel: { Text("0 s") } maximumValueLabel: { Text("2 s") }
-                }
-                .formStyle(.grouped)
-            }
-        }
-        .frame(width: 460, height: 260)
     }
 }

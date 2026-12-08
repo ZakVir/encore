@@ -18,11 +18,16 @@ struct PartyItem: Identifiable, Hashable {
 }
 
 /// The Encore library: `~/Music/Encore/{Mixes,Inbox,Briefs}` on the Mac, the app's Documents on iPhone.
-/// Auto-import (FSEvents) arrives in milestone M3; for now the library rescans on demand.
+/// Auto-imports: a FolderWatcher rescans when a `.encore` lands in Mixes/ or Inbox/ (see `startWatching()`).
 @MainActor @Observable
 final class LibraryStore {
     private(set) var parties: [PartyItem] = []
     private(set) var isScanning = false
+    /// "Cousin's Party — 186 songs, 4:02 — ready" after a new or updated mix arrives.
+    var toast: String?
+
+    @ObservationIgnored private var watcher: FolderWatcher?
+    @ObservationIgnored private var hasScannedOnce = false
 
     let root: URL
     var mixesFolder: URL { root.appending(path: "Mixes") }
@@ -58,7 +63,26 @@ final class LibraryStore {
             }.filter { $0.pathExtension == EncorePackage.fileExtension }
             return urls.map(Self.load).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }.value
+        // Toast for anything new or changed since the last scan (not on first launch).
+        if hasScannedOnce {
+            let old = Dictionary(parties.map { ($0.url, $0.manifest) }, uniquingKeysWith: { a, _ in a })
+            if let arrived = found.first(where: { old[$0.url] == nil || old[$0.url]! != $0.manifest }) {
+                toast = arrived.summary?.toastLine ?? "\(arrived.name) couldn’t be opened. See Needs Your Eye."
+            }
+        }
+        hasScannedOnce = true
         parties = found
+        watcher?.watch(folders: folders)
+    }
+
+    /// Starts auto-import: rescans whenever a `.encore` lands in or changes inside Mixes/ or Inbox/.
+    func startWatching() {
+        guard watcher == nil else { return }
+        let watcher = FolderWatcher { [weak self] in
+            Task { @MainActor in await self?.rescan() }
+        }
+        self.watcher = watcher
+        watcher.watch(folders: [mixesFolder, inboxFolder])
     }
 
     nonisolated static func load(_ url: URL) -> PartyItem {

@@ -17,7 +17,18 @@ struct EncoreiOSApp: App {
 
 /// The Music-style shell (C2). Now Playing, the mini player and the mix animation arrive in M5–M6.
 struct RootTabView: View {
+    @Environment(LibraryStore.self) private var library
     @State private var search = ""
+    @State private var showNowPlaying = false
+    // UI state until the live engine and Mac connection arrive (M2, M7).
+    @State private var isPlaying = false
+    @State private var micOn = false
+    @State private var volume = 0.7
+
+    private var tracks: [Track] {
+        guard let manifest = library.parties.first?.manifest else { return [] }
+        return manifest.playOrder.compactMap { manifest.tracks[$0] }
+    }
 
     var body: some View {
         TabView {
@@ -34,6 +45,26 @@ struct RootTabView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: tracks.first != nil) {
+            if let now = tracks.first {
+                MiniPlayerView(title: now.title, subtitle: tracks.dropFirst().first.map { "Up Next: \($0.title)" },
+                               artColor: .pink, isPlaying: isPlaying, micOn: micOn,
+                               onTap: { showNowPlaying = true },
+                               onPlayPause: { isPlaying.toggle() },
+                               onMicToggle: { micOn.toggle() })
+            }
+        }
+        .sheet(isPresented: $showNowPlaying) {
+            if let now = tracks.first {
+                let next = tracks.dropFirst().first
+                NowPlayingView(title: now.title, artist: now.artist, artColor: .pink, elapsed: 0, duration: now.duration,
+                               isPlaying: isPlaying, micOn: micOn, micElapsed: 0, nextSongTitle: next?.title,
+                               nextTransitionStyle: library.parties.first?.manifest?.transitions.first?.technique.displayName,
+                               secondsUntilMix: nil, volume: $volume,
+                               onPlayPause: { isPlaying.toggle() }, onMicToggle: { micOn.toggle() }, onSkip: {},
+                               onSeek: { _ in }, onLyrics: {}, onAirPlay: {}, onQueue: {}, onMore: {})
+            }
+        }
     }
 }
 
