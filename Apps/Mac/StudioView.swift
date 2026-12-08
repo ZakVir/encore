@@ -1,0 +1,672 @@
+import EncoreKit
+import SwiftUI
+
+struct StudioView: View {
+    let party: PartyItem
+    var onUndo: () -> Void = {}
+    var onRedo: () -> Void = {}
+    var onRerender: () -> Void = {}
+
+    @State private var selectedIndex: Int = 0
+    @State private var outgoingWaveform: WaveformFile?
+    @State private var incomingWaveform: WaveformFile?
+
+    private let pointsPerSecond: CGFloat = 1.6
+
+    private var manifest: Manifest? { party.manifest }
+
+    private var schedule: MixSchedule? {
+        manifest.map(MixSchedule.init(manifest:))
+    }
+
+    private var scheduledTracks: [(item: MixSchedule.Item, track: Track)] {
+        guard let manifest, let schedule else { return [] }
+        return schedule.items.compactMap { item in
+            guard let track = manifest.tracks[item.trackID] else { return nil }
+            return (item, track)
+        }
+    }
+
+    private var activeTrack: Track? {
+        guard scheduledTracks.indices.contains(selectedIndex) else { return scheduledTracks.first?.track }
+        return scheduledTracks[selectedIndex].track
+    }
+
+    private var nextTrack: Track? {
+        let nextIdx = selectedIndex + 1
+        guard scheduledTracks.indices.contains(nextIdx) else { return nil }
+        return scheduledTracks[nextIdx].track
+    }
+
+    private var activeTransition: EncoreKit.Transition? {
+        guard let manifest, let activeTrack, let nextTrack else { return nil }
+        return manifest.transitions.first { $0.from == activeTrack.id && $0.to == nextTrack.id }
+    }
+
+    private var dirtyCount: Int {
+        manifest?.transitions.filter(\.dirty).count ?? 0
+    }
+
+    var body: some View {
+        Group {
+            if let manifest, let schedule {
+                ZStack {
+                    studioBackground
+                        .ignoresSafeArea()
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            deckHeaderRow
+                            dualWaveformSection
+                            timelineSection(manifest: manifest, schedule: schedule)
+                        }
+                        .padding(.leading, 28)
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                        upNextSidebar(schedule: schedule)
+                            .frame(width: 340)
+                            .padding(.vertical, 12)
+                            .padding(.trailing, 12)
+                    }
+                }
+                .task(id: "\(activeTrack?.id ?? "")-\(nextTrack?.id ?? "")") {
+                    await loadWaveforms()
+                }
+            } else {
+                ContentUnavailableView(
+                    "Mix Unavailable",
+                    systemImage: "waveform.slash",
+                    description: Text(party.loadError ?? "This .encore package could not be loaded.")
+                )
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .automatic) {
+                Button(action: onUndo) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .accessibilityLabel("Undo")
+                }
+                .help("Undo")
+
+                Button(action: onRedo) {
+                    Image(systemName: "arrow.uturn.forward")
+                        .accessibilityLabel("Redo")
+                }
+                .help("Redo")
+            }
+
+            ToolbarSpacer(.fixed)
+
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: onRerender) {
+                    Label(
+                        dirtyCount > 0 ? "Re-render \(dirtyCount) Changes" : "Re-render",
+                        systemImage: "circle.fill"
+                    )
+                }
+                .buttonStyle(.glassProminent)
+                .help("Re-render modified transitions")
+            }
+        }
+    }
+
+    // MARK: - Background (Content Layer)
+
+    private var studioBackground: some View {
+        MeshGradient(
+            width: 3,
+            height: 3,
+            points: [
+                [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
+                [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
+                [0.0, 1.0], [0.5, 1.0], [1.0, 1.0],
+            ],
+            colors: [
+                Color(red: 0.61, green: 0.54, blue: 0.47),
+                Color(red: 0.50, green: 0.54, blue: 0.63),
+                Color(red: 0.50, green: 0.59, blue: 0.55),
+                Color(red: 0.56, green: 0.45, blue: 0.50),
+                Color(red: 0.63, green: 0.48, blue: 0.53),
+                Color(red: 0.48, green: 0.55, blue: 0.58),
+                Color(red: 0.49, green: 0.58, blue: 0.50),
+                Color(red: 0.58, green: 0.52, blue: 0.49),
+                Color(red: 0.63, green: 0.54, blue: 0.49),
+            ]
+        )
+        .overlay(Color.black.opacity(0.14))
+    }
+
+    // MARK: - Now / Next Header + Transition Chip
+
+    private var deckHeaderRow: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        AngularGradient(
+                            colors: [.pink, .orange, .yellow, .mint, .cyan, .indigo, .purple, .pink],
+                            center: .center
+                        )
+                    )
+                    .frame(width: 60, height: 60)
+                    .overlay {
+                        Circle()
+                            .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
+                            .padding(8)
+                    }
+                    .accessibilityLabel("Now Playing artwork")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Now Playing")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(activeTrack?.title ?? "No Track Selected")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let track = activeTrack {
+                        Text("\(Int(track.bpm.rounded())) BPM · \(track.camelot) · −\(track.duration.clockString)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            transitionChip
+
+            HStack(spacing: 12) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Up Next")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(nextTrack?.title ?? "End of Mix")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let track = nextTrack {
+                        Text("\(Int(track.bpm.rounded())) BPM · \(track.camelot) · \(track.duration.clockString)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [.orange, .pink, .purple],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 60, height: 60)
+                    .accessibilityLabel("Up Next artwork")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var transitionChip: some View {
+        let label: String
+        if let t = activeTransition {
+            label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars"
+        } else {
+            label = "No Transition"
+        }
+
+        return Label {
+            Text(label)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+        } icon: {
+            Image(systemName: "waveform.path.ecg")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityLabel("Active transition: \(label)")
+    }
+
+    // MARK: - Dual Waveform with Bar Numbers
+
+    private var dualWaveformSection: some View {
+        let startBar = max(1, (activeTransition?.outBar ?? 81) - 12)
+        let barNumbers = stride(from: startBar, through: startBar + 28, by: 4).map { $0 }
+
+        return VStack(spacing: 6) {
+            HStack {
+                ForEach(barNumbers, id: \.self) { bar in
+                    Text("\(bar)")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if bar != barNumbers.last {
+                        Spacer()
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
+
+            DualWaveformCanvas(
+                outgoingPeaks: outgoingWaveform?.peaks ?? Self.fallbackPeaks(seed: 1),
+                incomingPeaks: incomingWaveform?.peaks ?? Self.fallbackPeaks(seed: 2)
+            )
+            .frame(height: 96)
+            .accessibilityLabel("Dual deck waveforms around the playhead")
+        }
+    }
+
+    // MARK: - Full-Night Timeline
+
+    private func timelineSection(manifest: Manifest, schedule: MixSchedule) -> some View {
+        let activeBlockID = scheduledTracks.indices.contains(selectedIndex)
+            ? scheduledTracks[selectedIndex].item.blockID
+            : manifest.timeline.first?.id
+        let totalWidth = max(720, CGFloat(schedule.totalDuration) * pointsPerSecond + 80)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Tonight")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                HStack(spacing: 14) {
+                    ForEach(manifest.timeline) { block in
+                        Text(block.name)
+                            .font(.caption.weight(block.id == activeBlockID ? .semibold : .regular))
+                            .foregroundStyle(block.id == activeBlockID ? .primary : .secondary)
+                    }
+                }
+            }
+            .padding(.bottom, 8)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Block & Moment bands
+                    ZStack(alignment: .leading) {
+                        ForEach(manifest.timeline) { block in
+                            let range = blockTimeRange(block: block, schedule: schedule)
+                            let x = CGFloat(range.start) * pointsPerSecond + 24
+                            let w = max(64, CGFloat(range.end - range.start) * pointsPerSecond - 4)
+                            let isMoment = block.kind == .moment
+
+                            HStack(spacing: 6) {
+                                if isMoment {
+                                    Image(systemName: "sparkles")
+                                        .font(.caption2)
+                                        .accessibilityHidden(true)
+                                }
+                                Text(block.name)
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(width: w, height: 22, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(isMoment ? Color.orange.opacity(0.35) : Color.primary.opacity(0.12))
+                            )
+                            .offset(x: x)
+                        }
+                    }
+                    .frame(width: totalWidth, height: 24, alignment: .leading)
+
+                    // Two-lane (A / B) tracks + transition crossfades
+                    ZStack(alignment: .topLeading) {
+                        Text("A")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .offset(x: 0, y: 16)
+
+                        Text("B")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .offset(x: 0, y: 86)
+
+                        // Track clips
+                        ForEach(Array(scheduledTracks.enumerated()), id: \.offset) { index, entry in
+                            let laneY: CGFloat = index.isMultiple(of: 2) ? 0 : 70
+                            let x = CGFloat(entry.item.start) * pointsPerSecond + 24
+                            let w = max(90, CGFloat(entry.item.end - entry.item.start) * pointsPerSecond)
+                            let isSelected = index == selectedIndex
+
+                            Button {
+                                selectedIndex = index
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.track.title)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(clipSubtitle(track: entry.track, isPlaying: isSelected))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(width: w, height: 50, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(isSelected ? Color.black.opacity(0.45) : Color.primary.opacity(0.14))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: x, y: laneY)
+                        }
+
+                        // Transition crossfade overlays where consecutive items overlap
+                        ForEach(0..<max(0, scheduledTracks.count - 1), id: \.self) { index in
+                            let current = scheduledTracks[index].item
+                            let next = scheduledTracks[index + 1].item
+                            let overlapStart = next.start
+                            let overlapEnd = min(current.end, next.end)
+                            if overlapEnd > overlapStart {
+                                let x = CGFloat(overlapStart) * pointsPerSecond + 24
+                                let w = max(28, CGFloat(overlapEnd - overlapStart) * pointsPerSecond)
+                                TimelineCrossfadeOverlay(fromLaneA: index.isMultiple(of: 2))
+                                    .frame(width: w, height: 120)
+                                    .offset(x: x, y: 0)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                    .frame(width: totalWidth, height: 132, alignment: .topLeading)
+                }
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    // MARK: - Up Next Sidebar
+
+    private func upNextSidebar(schedule: MixSchedule) -> some View {
+        let totalMinutes = Int((schedule.totalDuration / 60).rounded())
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Up Next")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("\(scheduledTracks.count) songs · \(totalMinutes) min")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 14)
+
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(scheduledTracks.enumerated()), id: \.offset) { index, entry in
+                        let isSelected = index == selectedIndex
+                        Button {
+                            selectedIndex = index
+                        } label: {
+                            HStack(spacing: 10) {
+                                Group {
+                                    if isSelected {
+                                        Image(systemName: "play.fill")
+                                            .font(.caption2)
+                                            .accessibilityLabel("Selected track")
+                                    } else {
+                                        Text("\(index + 1)")
+                                            .font(.caption)
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22, alignment: .leading)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.track.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(entry.track.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 8)
+
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("\(Int(entry.track.bpm.rounded()))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                    Text(entry.track.camelot)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isSelected ? Color.primary.opacity(0.14) : .clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
+            }
+        }
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+
+    // MARK: - Helpers
+
+    private func blockTimeRange(block: Block, schedule: MixSchedule) -> (start: Double, end: Double) {
+        let items = schedule.items.filter { $0.blockID == block.id }
+        if let first = items.first, let last = items.last {
+            return (first.start, last.end)
+        }
+        return (block.plannedStart, block.plannedStart + 60)
+    }
+
+    private func clipSubtitle(track: Track, isPlaying: Bool) -> String {
+        var parts = ["\(Int(track.bpm.rounded()))", track.camelot]
+        if isPlaying {
+            parts.append("Playing")
+        } else if track.userAdded {
+            parts.append("Your pick")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func displayTechnique(_ technique: Technique) -> String {
+        technique.rawValue
+            .split(separator: "_")
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+
+    private func loadWaveforms() async {
+        let packageURL = party.url
+        let outTrack = activeTrack
+        let inTrack = nextTrack
+
+        outgoingWaveform = await Self.loadWaveform(for: outTrack, in: packageURL)
+        incomingWaveform = await Self.loadWaveform(for: inTrack, in: packageURL)
+    }
+
+    private static func loadWaveform(for track: Track?, in packageURL: URL) async -> WaveformFile? {
+        guard let track else { return nil }
+        let relativePath = track.waveform ?? "waveforms/\(track.id).json"
+        let fileURL = packageURL.appending(path: relativePath)
+        return await Task.detached(priority: .utility) {
+            guard let data = try? Data(contentsOf: fileURL) else { return nil }
+            return try? JSONDecoder().decode(WaveformFile.self, from: data)
+        }.value
+    }
+
+    private static func fallbackPeaks(seed: Int) -> [Float] {
+        (0..<180).map { i in
+            let x = Double(i) * 0.23 + Double(seed) * 1.7
+            let v = 0.28 + 0.58 * abs(sin(x) * cos(x * 0.37))
+            return Float(min(max(v, 0.08), 0.96))
+        }
+    }
+}
+
+private struct DualWaveformCanvas: View {
+    let outgoingPeaks: [Float]
+    let incomingPeaks: [Float]
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+
+            // Shaded transition zone
+            let zoneRect = CGRect(x: w * 0.60, y: 0, width: w * 0.24, height: h)
+            context.fill(
+                Path(roundedRect: zoneRect, cornerRadius: 12),
+                with: .color(.white.opacity(0.12))
+            )
+
+            // Upper waveform (Deck A / outgoing)
+            drawWave(
+                peaks: outgoingPeaks,
+                in: CGRect(x: 0, y: 4, width: w, height: h * 0.44),
+                color: .white.opacity(0.92),
+                context: &context
+            )
+
+            // Lower waveform (Deck B / incoming)
+            drawWave(
+                peaks: incomingPeaks,
+                in: CGRect(x: 0, y: h * 0.52, width: w, height: h * 0.44),
+                color: Color(red: 0.17, green: 0.15, blue: 0.13).opacity(0.55),
+                context: &context
+            )
+
+            // Amber playhead
+            let playhead = CGRect(x: w * 0.5 - 1.25, y: 0, width: 2.5, height: h)
+            context.fill(
+                Path(roundedRect: playhead, cornerRadius: 1),
+                with: .color(.orange)
+            )
+        }
+    }
+
+    private func drawWave(peaks: [Float], in rect: CGRect, color: Color, context: inout GraphicsContext) {
+        guard !peaks.isEmpty else { return }
+        let barCount = min(peaks.count, max(60, Int(rect.width / 4)))
+        let step = Double(peaks.count) / Double(barCount)
+        let barWidth = max(2, rect.width / CGFloat(barCount) - 1)
+        let midY = rect.midY
+
+        for i in 0..<barCount {
+            let sampleIndex = min(peaks.count - 1, Int(Double(i) * step))
+            let amp = CGFloat(min(max(peaks[sampleIndex], 0.05), 1.0))
+            let barHeight = max(2, amp * rect.height)
+            let x = rect.minX + CGFloat(i) * (rect.width / CGFloat(barCount))
+            let barRect = CGRect(x: x, y: midY - barHeight / 2, width: barWidth, height: barHeight)
+            context.fill(Path(roundedRect: barRect, cornerRadius: barWidth / 2), with: .color(color))
+        }
+    }
+}
+
+private struct TimelineCrossfadeOverlay: View {
+    let fromLaneA: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.orange.opacity(0.28))
+
+                Path { path in
+                    let startY: CGFloat = fromLaneA ? 4 : h - 44
+                    let endY: CGFloat = fromLaneA ? 46 : h - 2
+                    path.move(to: CGPoint(x: 0, y: startY))
+                    path.addCurve(
+                        to: CGPoint(x: w, y: endY),
+                        control1: CGPoint(x: w * 0.43, y: startY),
+                        control2: CGPoint(x: w * 0.57, y: endY)
+                    )
+                }
+                .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+                Path { path in
+                    let startY: CGFloat = fromLaneA ? h - 2 : 46
+                    let endY: CGFloat = fromLaneA ? h - 44 : 4
+                    path.move(to: CGPoint(x: 0, y: startY))
+                    path.addCurve(
+                        to: CGPoint(x: w, y: endY),
+                        control1: CGPoint(x: w * 0.43, y: startY),
+                        control2: CGPoint(x: w * 0.57, y: endY)
+                    )
+                }
+                .stroke(Color(red: 0.17, green: 0.15, blue: 0.13), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+        }
+    }
+}
+
+#Preview {
+    let downbeats: [Double] = (0..<120).map { Double($0) * 1.935 }
+    let grid = Beatgrid(beats: downbeats, downbeats: downbeats)
+    let t0 = Track(id: "t0", title: "Tum Hi Ho Remix", artist: "Classic", duration: 180, bpm: 122, key: "D minor", camelot: "7A", energy: 6, genre: "Bollywood", file: "tracks/t0.flac", beatgrid: grid)
+    let t1 = Track(id: "t1", title: "Saffron Skies", artist: "Arjun Mehra", duration: 223, bpm: 124, key: "A minor", camelot: "8A", energy: 7, genre: "Desi House", file: "tracks/t1.flac", beatgrid: grid)
+    let t2 = Track(id: "t2", title: "Golden Hour Bhangra", artist: "Kiran Dhillon", duration: 229, bpm: 126, key: "E minor", camelot: "9A", energy: 8, genre: "Bhangra", file: "tracks/t2.flac", beatgrid: grid)
+    let t3 = Track(id: "t3", title: "Dil Nachda", artist: "Your pick", duration: 258, bpm: 126, key: "G major", camelot: "9B", energy: 8, genre: "Bhangra", cleanStatus: .explicit, userAdded: true, file: "tracks/t3.flac", beatgrid: grid)
+
+    let tr1 = EncoreKit.Transition(id: "tr1", from: "t0", to: "t1", technique: .blend, outBar: 70, inBar: 1, lengthBars: 8, reason: "Smooth warm-up blend")
+    let tr2 = EncoreKit.Transition(id: "tr2", from: "t1", to: "t2", technique: .echoOut, outBar: 88, inBar: 1, lengthBars: 8, reason: "Echo out on phrase boundary", dirty: true)
+    let tr3 = EncoreKit.Transition(id: "tr3", from: "t2", to: "t3", technique: .quickBlend, outBar: 92, inBar: 1, lengthBars: 4, reason: "Keep energy high")
+
+    let block1 = Block(
+        id: "b1",
+        name: "Bhangra Peak",
+        kind: .main,
+        plannedStart: 0,
+        energyTarget: 9,
+        entries: [
+            BlockEntry(trackID: "t0"),
+            BlockEntry(trackID: "t1"),
+            BlockEntry(trackID: "t2"),
+            BlockEntry(trackID: "t3"),
+        ],
+        transitionIDs: ["tr1", "tr2", "tr3"]
+    )
+
+    let manifest = Manifest(
+        createdBy: CreatedBy(tool: "Claude Code", model: "Opus"),
+        createdAt: Date(),
+        event: Event(name: "Cousin's Party", date: "2026-12-20", timezone: "America/Chicago"),
+        tracks: ["t0": t0, "t1": t1, "t2": t2, "t3": t3],
+        timeline: [block1],
+        transitions: [tr1, tr2, tr3]
+    )
+    let party = PartyItem(
+        url: URL(fileURLWithPath: "/Users/demo/Music/Encore/Mixes/Cousin's Party.encore"),
+        manifest: manifest,
+        report: ValidationReport(issues: []),
+        loadError: nil
+    )
+
+    StudioView(party: party)
+        .frame(width: 1280, height: 820)
+}

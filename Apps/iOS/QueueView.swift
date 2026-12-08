@@ -6,12 +6,14 @@ struct QueueItem: Identifiable, Sendable {
     let track: Track
     let transitionLabel: String?
     let artColor: Color
+    var artURL: URL? = nil
 }
 
 struct QueueView: View {
     let currentTitle: String
     let currentArtist: String
     let currentArtColor: Color
+    var currentArtURL: URL? = nil
     let blockName: String
     let items: [QueueItem]
     let onSkipHere: (Track) -> Void
@@ -100,7 +102,7 @@ struct QueueView: View {
 
     private var currentHeader: some View {
         HStack(spacing: 12) {
-            artworkTile(color: currentArtColor, size: 64, cornerRadius: 8)
+            artworkTile(url: currentArtURL, color: currentArtColor, size: 64, cornerRadius: 8)
                 .accessibilityLabel("Now Playing Artwork for \(currentTitle)")
 
             VStack(alignment: .leading, spacing: 2) {
@@ -132,28 +134,34 @@ struct QueueView: View {
                 .accessibilityLabel("Planned transition: \(transitionLabel)")
             }
 
-            HStack(spacing: 12) {
-                artworkTile(color: item.artColor, size: 48, cornerRadius: 6)
-                    .accessibilityHidden(true)
+            Button {
+                onSkipHere(item.track)
+            } label: {
+                HStack(spacing: 12) {
+                    artworkTile(url: item.artURL, color: item.artColor, size: 48, cornerRadius: 6)
+                        .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.track.title)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.track.title)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(item.track.artist)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "line.3.horizontal")
                         .font(.body)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(item.track.artist)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel("Reorder \(item.track.title)")
                 }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "line.3.horizontal")
-                    .font(.body)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel("Reorder \(item.track.title)")
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .frame(height: 56)
             .overlay(alignment: .bottom) {
                 Divider()
@@ -162,16 +170,22 @@ struct QueueView: View {
         }
     }
 
-    private func artworkTile(color: Color, size: CGFloat, cornerRadius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(
+    private func artworkTile(url: URL?, color: Color, size: CGFloat, cornerRadius: CGFloat) -> some View {
+        Group {
+            if let url, let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
                 LinearGradient(
                     colors: [color, color.opacity(0.6), .indigo.opacity(0.8)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-            )
-            .frame(width: size, height: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     private var utilityRow: some View {

@@ -15,19 +15,30 @@ struct EncoreiOSApp: App {
     }
 }
 
+enum NowPlayingMode {
+    case player, lyrics, queue
+}
+
 /// The Music-style shell (C2). Now Playing, the mini player and the mix animation arrive in M5–M6.
 struct RootTabView: View {
     @Environment(LibraryStore.self) private var library
     @State private var search = ""
     @State private var selectedTab = 0
     @State private var showNowPlaying = false
+    @State private var nowPlayingMode: NowPlayingMode = .player
+    @State private var skipTarget: Track?
+    @State private var didApplyLaunchScreen = false
     // UI state until the live engine and Mac connection arrive (M2, M7).
-    @State private var isPlaying = false
+    @State private var isPlaying = true
     @State private var micOn = false
-    @State private var volume = 0.7
+    @State private var volume = 0.68
+    @State private var playbackPosition: Double = 24
+
+    private var party: PartyItem? { library.parties.first }
+    private var manifest: Manifest? { party?.manifest }
 
     private var tracks: [Track] {
-        guard let manifest = library.parties.first?.manifest else { return [] }
+        guard let manifest else { return [] }
         return manifest.playOrder.compactMap { manifest.tracks[$0] }
     }
 
@@ -35,7 +46,7 @@ struct RootTabView: View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house.fill", value: 0) { NavigationStack { HomeView() } }
             Tab("Library", systemImage: "square.grid.2x2", value: 1) { NavigationStack { PartiesView() } }
-            Tab("Moments", systemImage: "star", value: 2) { NavigationStack { MomentsView() } }
+            Tab("Moments", systemImage: "star", value: 2) { MomentsTabView() }
             Tab("Mac", systemImage: "display", value: 3) { NavigationStack { MacView() } }
             Tab(value: 4, role: .search) {
                 NavigationStack {
@@ -50,21 +61,185 @@ struct RootTabView: View {
             if let now = tracks.first {
                 MiniPlayerView(title: now.title, subtitle: nil,
                                artColor: .pink, isPlaying: isPlaying, micOn: micOn,
-                               onTap: { showNowPlaying = true },
+                               onTap: {
+                                   nowPlayingMode = .player
+                                   showNowPlaying = true
+                               },
                                onPlayPause: { isPlaying.toggle() },
                                onMicToggle: { micOn.toggle() })
             }
         }
         .sheet(isPresented: $showNowPlaying) {
-            if let now = tracks.first {
-                let next = tracks.dropFirst().first
-                NowPlayingView(title: now.title, artist: now.artist, artColor: .pink, elapsed: 0, duration: now.duration,
-                               isPlaying: isPlaying, micOn: micOn, micElapsed: 0, nextSongTitle: next?.title,
-                               nextTransitionStyle: library.parties.first?.manifest?.transitions.first?.technique.displayName,
-                               secondsUntilMix: nil, volume: $volume,
-                               onPlayPause: { isPlaying.toggle() }, onMicToggle: { micOn.toggle() }, onSkip: {},
-                               onSeek: { _ in }, onLyrics: {}, onAirPlay: {}, onQueue: {}, onMore: {})
+            if let party, let manifest, let now = tracks.first {
+                nowPlayingSheet(party: party, manifest: manifest, now: now)
+                    .presentationDragIndicator(.visible)
             }
+        }
+        .onChange(of: library.parties) { _, _ in
+            applyLaunchScreenIfNeeded()
+        }
+        .task {
+            if library.parties.isEmpty {
+                await library.rescan()
+            }
+            applyLaunchScreenIfNeeded()
+        }
+    }
+
+    @ViewBuilder
+    private func nowPlayingSheet(party: PartyItem, manifest: Manifest, now: Track) -> some View {
+        let upcoming = Array(tracks.dropFirst())
+        let next = upcoming.first
+        let nextTransition = manifest.transitions.first { $0.from == now.id }
+        let blockName = manifest.timeline.first { $0.entries.contains { $0.trackID == now.id } }?.name ?? "Tonight"
+
+        let nowArtURL = now.art.map { party.url.appending(path: $0) }
+
+        Group {
+            switch nowPlayingMode {
+            case .player:
+                NowPlayingView(
+                    title: now.title,
+                    artist: now.artist,
+                    artColor: .pink,
+                    artURL: nowArtURL,
+                    elapsed: min(playbackPosition, now.duration),
+                    duration: now.duration,
+                    isPlaying: isPlaying,
+                    micOn: micOn,
+                    micElapsed: 24,
+                    nextSongTitle: next?.title,
+                    nextTransitionStyle: nextTransition?.technique.displayName ?? "Echo Out",
+                    secondsUntilMix: 42,
+                    volume: $volume,
+                    onPlayPause: { isPlaying.toggle() },
+                    onMicToggle: { micOn.toggle() },
+                    onSkip: { if let next { skipTarget = next } },
+                    onSeek: { playbackPosition = $0 },
+                    onLyrics: { nowPlayingMode = .lyrics },
+                    onAirPlay: {},
+                    onQueue: { nowPlayingMode = .queue },
+                    onMore: {}
+                )
+            case .lyrics:
+                LyricsView(
+                    title: now.title,
+                    artist: now.artist,
+                    artColor: .pink,
+                    artURL: nowArtURL,
+                    lyrics: loadLyrics(party: party, track: now),
+                    currentTime: playbackPosition,
+                    blurProfanity: manifest.rules.lyricBlur,
+                    onSeek: { playbackPosition = $0 },
+                    onCloseLyrics: { nowPlayingMode = .player },
+                    onAirPlay: {},
+                    onQueue: { nowPlayingMode = .queue },
+                    onMore: {}
+                )
+            case .queue:
+                QueueView(
+                    currentTitle: now.title,
+                    currentArtist: now.artist,
+                    currentArtColor: .pink,
+                    currentArtURL: nowArtURL,
+                    blockName: blockName,
+                    items: buildQueueItems(upcoming: upcoming, current: now, manifest: manifest, partyURL: party.url),
+                    onSkipHere: { target in skipTarget = target },
+                    onMove: nil,
+                    onLyrics: { nowPlayingMode = .lyrics },
+                    onAirPlay: {},
+                    onCloseQueue: { nowPlayingMode = .player }
+                )
+            }
+        }
+        .sheet(item: $skipTarget) { target in
+            let planner = SkipPlanner()
+            let pos = min(playbackPosition, max(0, now.duration - 10))
+            let plans: [SkipTiming: SkipPlan] = Dictionary(uniqueKeysWithValues: SkipTiming.allCases.compactMap { timing in
+                guard let plan = try? planner.plan(manifest: manifest, from: now.id, at: pos, to: target.id, timing: timing) else { return nil }
+                return (timing, plan)
+            })
+            let secondsUntil: [SkipTiming: Double] = plans.mapValues { max(0, $0.startTime - pos) }
+
+            SkipSheet(
+                target: target,
+                current: now,
+                plans: plans,
+                secondsUntil: secondsUntil,
+                targetArtURL: target.art.map { party.url.appending(path: $0) },
+                onSkip: { _ in skipTarget = nil },
+                onCancel: { skipTarget = nil }
+            )
+            .tint(.pink)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func buildQueueItems(upcoming: [Track], current: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {
+        var previousID = current.id
+        return upcoming.enumerated().map { index, track in
+            let transition = manifest.transitions.first { $0.from == previousID && $0.to == track.id }
+            previousID = track.id
+            let label: String? = transition.map { t in
+                t.lengthBars > 0 ? "\(t.technique.displayName) · \(t.lengthBars) bars" : t.technique.displayName
+            }
+            return QueueItem(
+                track: track,
+                transitionLabel: label,
+                artColor: index.isMultiple(of: 2) ? .orange : .pink,
+                artURL: track.art.map { partyURL.appending(path: $0) }
+            )
+        }
+    }
+
+    private func loadLyrics(party: PartyItem, track: Track) -> LyricsFile {
+        let relPath = track.lyrics ?? "lyrics/\(track.id).json"
+        let url = party.url.appending(path: relPath)
+        if let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(LyricsFile.self, from: data) {
+            return decoded
+        }
+        let empty = Data("{\"track_id\":\"\(track.id)\",\"language\":\"en\",\"lines\":[]}".utf8)
+        return (try? JSONDecoder().decode(LyricsFile.self, from: empty))
+            ?? (try! JSONDecoder().decode(LyricsFile.self, from: Data("{\"track_id\":\"\",\"language\":\"en\",\"lines\":[]}".utf8)))
+    }
+
+    private func applyLaunchScreenIfNeeded() {
+        guard !didApplyLaunchScreen else { return }
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-screen"), idx + 1 < args.count else { return }
+        let screen = args[idx + 1]
+        if library.parties.isEmpty {
+            Task { try? await library.installDemo() }
+            return
+        }
+        didApplyLaunchScreen = true
+        switch screen {
+        case "iHome":
+            selectedTab = 0
+        case "iMoments":
+            selectedTab = 2
+        case "iNowPlaying":
+            nowPlayingMode = .player
+            showNowPlaying = true
+        case "iLyrics":
+            nowPlayingMode = .lyrics
+            showNowPlaying = true
+        case "iQueue":
+            nowPlayingMode = .queue
+            showNowPlaying = true
+        case "iSkip":
+            nowPlayingMode = .queue
+            showNowPlaying = true
+            if let firstUpcoming = tracks.dropFirst().first {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    skipTarget = firstUpcoming
+                }
+            }
+        default:
+            break
         }
     }
 }
@@ -270,22 +445,43 @@ struct PartiesView: View {
     }
 }
 
-struct MomentsView: View {
+struct MomentsTabView: View {
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
-        let moments = library.parties.first?.manifest?.moments ?? []
-        List(moments) { moment in
-            LabeledContent {
-                Text(moment.duration.clockString).monospacedDigit()
-            } label: {
-                Text(moment.name)
-                Text(moment.holdBefore ? "Music waits" : moment.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
+        if let manifest = library.parties.first?.manifest, !manifest.moments.isEmpty {
+            let schedule = MixSchedule(manifest: manifest)
+            let items: [MomentRowItem] = manifest.moments.map { moment in
+                let start = schedule.items.first { $0.blockID == moment.blockID }?.start ?? 0
+                let scheduledTime = PartyClock.time(manifest.event, offset: start)
+                let durationText = PartyClock.length(moment.duration)
+                let count = moment.audio.count
+                let unit = count == 1 ? "track" : "tracks"
+                let subtitle: String = if moment.kind == .performance {
+                    "\(count) \(unit) · \(durationText) · plays exactly as cut"
+                } else {
+                    "\(durationText) · \(moment.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)"
+                }
+                return MomentRowItem(
+                    moment: moment,
+                    scheduledTime: scheduledTime,
+                    subtitle: subtitle,
+                    isDone: false,
+                    isWaitingAtHold: false
+                )
+            }
+            MomentsListView(
+                upNext: items.first,
+                laterTonight: Array(items.dropFirst()),
+                onStartMoment: { _ in },
+                onSelectMoment: { _ in }
+            )
+        } else {
+            NavigationStack {
+                ContentUnavailableView("No Moments", systemImage: "sparkles")
+                    .navigationTitle("Moments")
             }
         }
-        .listStyle(.insetGrouped)
-        .overlay { if moments.isEmpty { ContentUnavailableView("No Moments", systemImage: "sparkles") } }
-        .navigationTitle("Moments")
     }
 }
 

@@ -6,6 +6,7 @@ struct SkipSheet: View {
     let current: Track
     let plans: [SkipTiming: SkipPlan]
     let secondsUntil: [SkipTiming: Double]
+    var targetArtURL: URL? = nil
     let onSkip: (SkipTiming) -> Void
     let onCancel: () -> Void
 
@@ -17,8 +18,8 @@ struct SkipSheet: View {
         VStack(spacing: 0) {
             targetHeader
                 .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 8)
+                .padding(.top, 16)
+                .padding(.bottom, 4)
 
             List {
                 Section {
@@ -27,15 +28,17 @@ struct SkipSheet: View {
                     }
                 } footer: {
                     Text("Afterwards the mix carries on from \(target.title) in the planned order.")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
 
             bottomActions
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Emergency Skip to \(target.title)")
@@ -43,16 +46,28 @@ struct SkipSheet: View {
 
     private var targetHeader: some View {
         HStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.accentColor.gradient)
-                .frame(width: 64, height: 64)
-                .overlay {
-                    Image(systemName: "music.note")
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .accessibilityHidden(true)
+            Group {
+                if let targetArtURL, let image = UIImage(contentsOfFile: targetArtURL.path) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    LinearGradient(
+                        colors: [.orange, .pink, .purple],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .overlay {
+                        Image(systemName: "music.note")
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .accessibilityHidden(true)
+                    }
                 }
-                .accessibilityLabel("Album Artwork for \(target.title)")
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityLabel("Album Artwork for \(target.title)")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Skip To")
@@ -65,6 +80,7 @@ struct SkipSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
         }
@@ -131,9 +147,11 @@ struct SkipSheet: View {
                 } label: {
                     Text("Cancel")
                         .fontWeight(.semibold)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
+                .tint(.primary)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .containerRelativeFrame(.horizontal) { width, _ in (width - 10) / 3 }

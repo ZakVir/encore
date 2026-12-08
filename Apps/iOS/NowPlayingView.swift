@@ -5,6 +5,7 @@ struct NowPlayingView: View {
     let title: String
     let artist: String
     let artColor: Color
+    var artURL: URL? = nil
     let elapsed: Double
     let duration: Double
     let isPlaying: Bool
@@ -117,31 +118,37 @@ struct NowPlayingView: View {
     }
 
     private var artworkView: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(
+        Group {
+            if let artURL, let image = UIImage(contentsOfFile: artURL.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
                 LinearGradient(
                     colors: [artColor, artColor.opacity(0.6), .indigo.opacity(0.8)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-            )
-            .overlay {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [.white.opacity(0.85), artColor.opacity(0.6), .clear],
-                            center: .init(x: 0.4, y: 0.35),
-                            startRadius: 4,
-                            endRadius: 90
+                .overlay {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [.white.opacity(0.85), artColor.opacity(0.6), .clear],
+                                center: .init(x: 0.4, y: 0.35),
+                                startRadius: 4,
+                                endRadius: 90
+                            )
                         )
-                    )
-                    .padding(64)
+                        .padding(64)
+                }
             }
-            .aspectRatio(1, contentMode: .fit)
-            .shadow(color: .black.opacity(0.38), radius: 24, y: 14)
-            .opacity(micOn ? 0.55 : 1.0)
-            .saturation(micOn ? 0.6 : 1.0)
-            .accessibilityLabel("Album Artwork for \(title)")
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(0.38), radius: 24, y: 14)
+        .opacity(micOn ? 0.55 : 1.0)
+        .saturation(micOn ? 0.6 : 1.0)
+        .accessibilityLabel("Album Artwork for \(title)")
     }
 
     private var titleRow: some View {
@@ -285,9 +292,27 @@ struct NowPlayingView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            Slider(value: $volume, in: 0...1)
-                .tint(.white.opacity(0.92))
-                .accessibilityLabel("Volume")
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.28))
+                    Capsule()
+                        .fill(.white.opacity(0.92))
+                        .frame(width: proxy.size.width * min(max(volume, 0), 1))
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard proxy.size.width > 0 else { return }
+                            volume = min(max(value.location.x / proxy.size.width, 0), 1)
+                        }
+                )
+            }
+            .frame(height: 6)
+            .accessibilityElement()
+            .accessibilityLabel("Volume")
+            .accessibilityValue("\(Int((volume * 100).rounded())) percent")
 
             Image(systemName: "speaker.wave.3.fill")
                 .font(.caption)

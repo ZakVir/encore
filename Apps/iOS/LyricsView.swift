@@ -5,6 +5,7 @@ struct LyricsView: View {
     let title: String
     let artist: String
     let artColor: Color
+    var artURL: URL? = nil
     let lyrics: LyricsFile
     let currentTime: Double
     let blurProfanity: Bool
@@ -47,6 +48,17 @@ struct LyricsView: View {
                         .padding(.vertical, 32)
                     }
                     .scrollIndicators(.hidden)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white, location: 0.0),
+                                .init(color: .white, location: 0.85),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
                     .onChange(of: activeIndex) { _, newIndex in
                         guard let newIndex else { return }
                         withAnimation(.easeInOut(duration: 0.35)) {
@@ -90,16 +102,22 @@ struct LyricsView: View {
 
     private var compactHeader: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(
+            Group {
+                if let artURL, let image = UIImage(contentsOfFile: artURL.path) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
                     LinearGradient(
                         colors: [artColor, artColor.opacity(0.6), .indigo.opacity(0.8)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
-                )
-                .frame(width: 54, height: 54)
-                .accessibilityLabel("Album Artwork for \(title)")
+                }
+            }
+            .frame(width: 54, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityLabel("Album Artwork for \(title)")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
