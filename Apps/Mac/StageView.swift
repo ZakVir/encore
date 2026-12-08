@@ -28,6 +28,7 @@ final class AppModel {
 struct StageView: View {
     @Environment(AppModel.self) private var model
     @State private var mode: StageMode = .mix
+    @State private var showRemote = false
 
     private var engine: PlaybackEngine { model.engine }
 
@@ -51,6 +52,14 @@ struct StageView: View {
             }
         }
         .overlay(alignment: .top) { banners }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
+                    showRemote.toggle()
+                }
+                .popover(isPresented: $showRemote) { RemotePairingView(remote: model.remote).padding().frame(width: 300) }
+            }
+        }
         .navigationTitle(engine.manifest?.event.name ?? "Stage")
     }
 
@@ -281,5 +290,32 @@ struct CoverImage: View {
         } else {
             Rectangle().fill(.quaternary).overlay { Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary) }
         }
+    }
+}
+
+/// Pairing info for the iPhone remote (C4): the 6-digit code, the address for Connect by IP, and who's connected.
+struct RemotePairingView: View {
+    let remote: RemoteHost
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("iPhone Remote").font(.headline)
+            LabeledContent("Pairing Code") {
+                Text(remote.pairingCode).font(.title2.monospacedDigit().bold()).textSelection(.enabled)
+            }
+            LabeledContent("Connect by IP", value: addressText).textSelection(.enabled)
+            if remote.connectedDevices.isEmpty {
+                Text("Open Encore on your iPhone, go to the Mac tab and choose this Mac.").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                ForEach(remote.connectedDevices, id: \.self) { Label($0, systemImage: "iphone") }
+            }
+            if let error = remote.lastError { Text(error).font(.footnote).foregroundStyle(.red) }
+        }
+    }
+
+    private var addressText: String {
+        let addresses = Host.current().addresses.filter { $0.contains(".") && !$0.hasPrefix("127.") && !$0.hasPrefix("169.254") }
+        let port = remote.port.map(String.init) ?? "52100"
+        return (addresses.first ?? "this Mac") + ":" + port
     }
 }

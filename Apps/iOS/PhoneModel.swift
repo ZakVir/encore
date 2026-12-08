@@ -121,6 +121,34 @@ final class PhoneModel {
         return nil
     }
 
+    /// Which mini-player phase applies now (iT1–iT4): countdown under a minute out, unfold ~15 s out, mixing during.
+    var miniPlayerPhase: MiniPlayerTransitionView.Phase? {
+        if mixProgress != nil { return .mixing }
+        guard let seconds = upcomingTransition?.secondsUntil, isPlaying else { return nil }
+        if seconds <= 15 { return .unfolding }
+        if seconds <= 60 { return .countdown }
+        return nil
+    }
+
+    /// Seconds left in the current mix (during a transition).
+    var mixSecondsRemaining: Int {
+        if mode == .local, let status = engine.transitionStatus { return Int(((1 - status.progress) * status.length).rounded()) }
+        guard let progress = mixProgress, let bpm = nowTrack?.bpm else { return 0 }
+        return Int((Double(progress.totalBars) - progress.barPosition) * 4 * 60 / bpm)
+    }
+
+    /// Fraction of the current beat, for pulsing the current bar on the beat.
+    var beatFraction: Double {
+        guard let track = nowTrack, track.bpm > 0 else { return 0 }
+        let beats = position * track.bpm / 60
+        return beats - beats.rounded(.down)
+    }
+
+    func artURL(for track: Track?) -> URL? {
+        guard let art = track?.art, let party else { return nil }
+        return party.url.appending(path: art)
+    }
+
     var upcomingQueue: [Track] {
         guard let manifest else { return [] }
         if mode == .local {

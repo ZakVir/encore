@@ -110,3 +110,13 @@ Comparison of simulator captures (`design/final/<Screen>-roundN.png`, simulator 
 ### Round 3 (Fix verified in M6 files; blocked on `EncoreiOSApp.swift:642`)
 - `MixTransitionView.swift`, `MiniPlayerTransitionView.swift`, and `DebugScreens.swift` compile with zero errors.
 - Round 3 simulator capture could not finish because `Apps/iOS/EncoreiOSApp.swift:642` (owned by Claude, not edited here) has a missing `try?` on `resourceValues(forKeys:)`. Once fixed, re-running the capture loop will generate `*-round3.png` with the `iNP2` overflow resolved.
+
+### Round 3 Verified (`*-round3.png`)
+- **iNP2 (`iNP2-round3.png` vs `iNP2.png`):** Overflow completely resolved. Left cover, peeking right cover, centered Liquid Glass transition card (`Echo Out · 0:24`, 8 bar segments, `Starting on the next bar`), `Saffron Skies` / `Arjun Mehra`, `2:58` / `-0:45`, `Golden Hour Bhangra is coming in`, transport row, volume slider + speaker icons, and bottom bar all align cleanly with zero clipping.
+- **iNP3, iNP4, iT1–iT4 (`*-round3.png`):** All 7 transition frames verified against references with matching layout, hierarchy, Liquid Glass controls, bar segments, and copy.
+
+### iT1–iT3 live (Claude, `iT1-iT3-live.png`, captured from real Play on iPhone playback)
+Phases now switch on the audio clock: countdown ("Up Next in 0:26"), unfold at 15 s, mixing with bar segments. Fixed: the system accessory's fixed height clipped iT2/iT3, so those states now float in its place.
+Remaining:
+1. iT2 layout: the reference has the title row "Saffron Skies / 0:12 left" + Pause, then a divider, then "Up Next · Golden Hour Bhangra" with the small next cover and "Echo Out" on the right. The built panel puts a "Next: … · Echo Out / in 0:07" header above the title row and shows a Mic button.
+2. The panel sat ~6 pt higher than the reference; bottom padding is now 62.

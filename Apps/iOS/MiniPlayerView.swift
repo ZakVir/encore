@@ -5,6 +5,7 @@ struct MiniPlayerView: View {
     let title: String
     let subtitle: String?
     let artColor: Color
+    var artURL: URL? = nil
     let isPlaying: Bool
     let micOn: Bool
     let onTap: () -> Void
@@ -54,9 +55,21 @@ struct MiniPlayerView: View {
         .padding(.horizontal, 8)
     }
 
+    @ViewBuilder
     private var artworkCircle: some View {
         let size: CGFloat = isInline ? 30 : 40
-        return Circle()
+        if let artURL, let image = UIImage(contentsOfFile: artURL.path) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(.circle)
+                .accessibilityHidden(true)
+        } else {
+            placeholderArt(size: size)
+        }
+    }
+
+    private func placeholderArt(size: CGFloat) -> some View {
+        Circle()
             .fill(
                 LinearGradient(
                     colors: [artColor, artColor.opacity(0.6), .indigo.opacity(0.8)],

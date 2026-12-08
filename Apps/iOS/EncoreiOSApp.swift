@@ -22,6 +22,15 @@ struct EncoreiOSApp: App {
                         // Debug: `-connect <host>` connects to a Mac by IP (end-to-end tests).
                         let args = CommandLine.arguments
                         if let index = args.firstIndex(of: "-connect"), index + 1 < args.count { model.connect(host: args[index + 1]) }
+                        // Debug: `-play` starts Play on iPhone right away.
+                        if args.contains("-play") {
+                            model.ensureLoaded()
+                            model.togglePlayPause()
+                            for _ in 0..<12 {
+                                print("[encore] -play: mix=\(model.engine.mixTime) playing=\(model.engine.isPlaying) error=\(model.engine.lastError ?? "none") backup=\(model.engine.isUsingBackup)")
+                                try? await Task.sleep(for: .seconds(4))
+                            }
+                        }
                     }
                     .onOpenURL { url in Task { try? await library.importMix(at: url) } }
             }
@@ -50,6 +59,10 @@ struct RootTabView: View {
     private var isPlaying: Bool { model.isPlaying }
     private var micOn: Bool { model.mic.isOn }
     private var playbackPosition: Double { model.position }
+    /// iT2 (unfolding) and iT3 (mixing) need more height than the system accessory has.
+    private var isExpandedMiniPhase: Bool {
+        !showNowPlaying && (model.miniPlayerPhase == .unfolding || model.miniPlayerPhase == .mixing)
+    }
 
     /// The current track first, then what's coming (the order the screens show).
     private var tracks: [Track] {
@@ -72,19 +85,40 @@ struct RootTabView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: tracks.first != nil) {
+        // The system accessory has a fixed height, so the unfolded and mixing states (iT2, iT3) float in its place.
+        .tabViewBottomAccessory(isEnabled: tracks.first != nil && !isExpandedMiniPhase) {
             if let now = tracks.first {
-                MiniPlayerView(title: now.title, subtitle: nil,
-                               artColor: .pink, isPlaying: isPlaying, micOn: micOn,
+                MiniPlayerView(title: now.title,
+                               subtitle: model.miniPlayerPhase == .countdown
+                                   ? model.upcomingTransition.map { "Up Next in \(ManifestSummary.clock($0.secondsUntil))" } : nil,
+                               artColor: .pink, artURL: model.artURL(for: now),
+                               isPlaying: isPlaying, micOn: micOn,
                                onTap: {
                                    nowPlayingMode = .player
                                    showNowPlaying = true
                                },
                                onPlayPause: model.togglePlayPause,
                                onMicToggle: model.toggleMic)
-                    .sensoryFeedback(.impact(weight: .light), trigger: micOn)
             }
         }
+        .overlay(alignment: .bottom) {
+            if isExpandedMiniPhase, let phase = model.miniPlayerPhase, let now = tracks.first, let next = model.nextTrack {
+                MiniPlayerTransitionView(phase: phase, outgoingTitle: now.title, incomingTitle: next.title,
+                                         incomingArtist: next.artist, styleName: model.upcomingTransition?.style ?? "",
+                                         secondsRemaining: phase == .mixing ? model.mixSecondsRemaining
+                                             : Int(model.upcomingTransition?.secondsUntil ?? 0),
+                                         barPosition: model.mixProgress?.barPosition ?? 0,
+                                         totalBars: model.mixProgress?.totalBars ?? 8, beatFraction: model.beatFraction,
+                                         isPlaying: isPlaying, isMicOn: micOn,
+                                         onTap: { nowPlayingMode = .player; showNowPlaying = true },
+                                         onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 62)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.5), value: isExpandedMiniPhase)
+        .sensoryFeedback(.impact(weight: .light), trigger: micOn)
         .onChange(of: volume) { _, value in model.setVolume(value) }
         .sheet(isPresented: $showNowPlaying) {
             if let party, let manifest, let now = tracks.first {
@@ -114,6 +148,16 @@ struct RootTabView: View {
 
         Group {
             switch nowPlayingMode {
+            case .player where model.mixProgress != nil && next != nil:
+                MixTransitionView(outgoingTitle: now.title, outgoingArtist: now.artist,
+                                  incomingTitle: next!.title, incomingArtist: next!.artist,
+                                  styleName: model.upcomingTransition?.style ?? "",
+                                  barPosition: model.mixProgress!.barPosition, totalBars: model.mixProgress!.totalBars,
+                                  beatFraction: model.beatFraction, timeRemainingSeconds: model.mixSecondsRemaining,
+                                  elapsedSeconds: playbackPosition, durationSeconds: now.duration,
+                                  isPlaying: isPlaying, isMicOn: micOn,
+                                  onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic,
+                                  onSkip: { nowPlayingMode = .queue })
             case .player:
                 NowPlayingView(
                     title: now.title,
