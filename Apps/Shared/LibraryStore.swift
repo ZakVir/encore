@@ -1,0 +1,87 @@
+import EncoreKit
+import Foundation
+import Observation
+
+/// One `.encore` found in the library folder, with its validation result.
+struct PartyItem: Identifiable, Hashable {
+    let url: URL
+    let manifest: Manifest?
+    let report: ValidationReport
+    let loadError: String?
+
+    var id: URL { url }
+    var name: String { manifest?.event.name ?? url.deletingPathExtension().lastPathComponent }
+    var summary: ManifestSummary? { manifest.map(ManifestSummary.init) }
+
+    static func == (lhs: PartyItem, rhs: PartyItem) -> Bool { lhs.url == rhs.url && lhs.manifest == rhs.manifest }
+    func hash(into hasher: inout Hasher) { hasher.combine(url) }
+}
+
+/// The Encore library: `~/Music/Encore/{Mixes,Inbox,Briefs}` on the Mac, the app's Documents on iPhone.
+/// Auto-import (FSEvents) arrives in milestone M3; for now the library rescans on demand.
+@MainActor @Observable
+final class LibraryStore {
+    private(set) var parties: [PartyItem] = []
+    private(set) var isScanning = false
+
+    let root: URL
+    var mixesFolder: URL { root.appending(path: "Mixes") }
+    var inboxFolder: URL { root.appending(path: "Inbox") }
+    var briefsFolder: URL { root.appending(path: "Briefs") }
+
+    init(root: URL = LibraryStore.defaultRoot) {
+        self.root = root
+    }
+
+    static var defaultRoot: URL {
+        #if os(macOS)
+        URL.musicDirectory.appending(path: "Encore")
+        #else
+        URL.documentsDirectory.appending(path: "Encore")
+        #endif
+    }
+
+    func prepareFolders() {
+        for folder in [mixesFolder, inboxFolder, briefsFolder] {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+    }
+
+    func rescan() async {
+        isScanning = true
+        defer { isScanning = false }
+        prepareFolders()
+        let folders = [mixesFolder, inboxFolder]
+        let found = await Task.detached(priority: .userInitiated) { () -> [PartyItem] in
+            let urls = folders.flatMap { folder in
+                (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            }.filter { $0.pathExtension == EncorePackage.fileExtension }
+            return urls.map(Self.load).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }.value
+        parties = found
+    }
+
+    nonisolated static func load(_ url: URL) -> PartyItem {
+        do {
+            let package = try EncorePackage.load(from: url)
+            let report = Validator(packageURL: url).validate(package.manifest)
+            return PartyItem(url: url, manifest: package.manifest, report: report, loadError: nil)
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            return PartyItem(url: url, manifest: nil, report: ValidationReport(issues: []), loadError: message)
+        }
+    }
+
+    /// Builds the demo mix into the library (Help › Install Demo Mix).
+    func installDemo() async throws {
+        prepareFolders()
+        let destination = mixesFolder.appending(path: "Cousin's Party.encore")
+        try await Task.detached(priority: .userInitiated) { _ = try DemoBuilder().build(at: destination) }.value
+        await rescan()
+    }
+}
+
+extension Double {
+    /// `1:07`, or `1:02:07` past an hour.
+    var clockString: String { ManifestSummary.clock(self) }
+}
