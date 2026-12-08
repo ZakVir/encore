@@ -78,9 +78,14 @@ struct RootTabView: View {
             Tab("Mac", systemImage: "display", value: 3) { NavigationStack { MacView() } }
             Tab(value: 4, role: .search) {
                 NavigationStack {
-                    List {}
-                        .navigationTitle("Search")
-                        .searchable(text: $search, prompt: "Songs, Artists, Moments")
+                    SearchView(query: $search) { track in
+                        nowPlayingMode = .queue
+                        showNowPlaying = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
+                            skipTarget = track
+                        }
+                    }
                 }
             }
         }
@@ -180,7 +185,9 @@ struct RootTabView: View {
                     onLyrics: { nowPlayingMode = .lyrics },
                     onAirPlay: {},
                     onQueue: { nowPlayingMode = .queue },
-                    onMore: {}
+                    onMore: {},
+                    micButtonTitle: model.mic.buttonTitle,
+                    micBannerTitle: model.mic.reason == .holdPoint ? (model.mic.momentName ?? "Waiting") : "Mic On"
                 )
             case .lyrics:
                 LyricsView(
@@ -481,6 +488,53 @@ enum PartyClock {
     static func length(_ seconds: Double) -> String {
         let minutes = Int(seconds.rounded()) / 60
         return minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
+    }
+}
+
+/// Search (role: .search): songs, artists and moments in tonight's party. Tapping a song offers Skip Here.
+struct SearchView: View {
+    @Binding var query: String
+    let onSkip: (Track) -> Void
+    @Environment(PhoneModel.self) private var model
+
+    var body: some View {
+        let manifest = model.manifest
+        let tracks = (manifest?.playOrder ?? []).compactMap { manifest?.tracks[$0] }
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        let songs = needle.isEmpty ? tracks : tracks.filter { $0.title.localizedStandardContains(needle) || $0.artist.localizedStandardContains(needle) }
+        let moments = (manifest?.moments ?? []).filter { needle.isEmpty || $0.name.localizedStandardContains(needle) }
+        List {
+            if !songs.isEmpty {
+                Section("Songs") {
+                    ForEach(songs) { track in
+                        Button { onSkip(track) } label: {
+                            HStack(spacing: 12) {
+                                ArtImage(url: model.artURL(for: track))
+                                    .frame(width: 44, height: 44)
+                                    .clipShape(.rect(cornerRadius: 6))
+                                VStack(alignment: .leading) {
+                                    Text(track.title).foregroundStyle(.primary)
+                                    Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .accessibilityHint("Skip here")
+                    }
+                }
+            }
+            if !moments.isEmpty {
+                Section("Moments") {
+                    ForEach(moments) { moment in
+                        LabeledContent(moment.name, value: PartyClock.length(moment.duration))
+                    }
+                }
+            }
+        }
+        .overlay {
+            if !needle.isEmpty, songs.isEmpty, moments.isEmpty { ContentUnavailableView.search(text: needle) }
+        }
+        .navigationTitle("Search")
+        .searchable(text: $query, prompt: "Songs, Artists, Moments")
     }
 }
 

@@ -103,26 +103,50 @@ struct MiniPlayerTransitionView: View {
 
     private var unfoldingCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "waveform")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-                Text("Next: \(incomingTitle) · \(styleName)")
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
-                Text("in \(Self.formatClock(secondsRemaining))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                miniArtwork(incoming: false)
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(outgoingTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text("\(Self.formatClock(secondsRemaining)) left")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Button(action: onPlayPause) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isPlaying ? "Pause" : "Play")
             }
 
-            compactRow(
-                title: outgoingTitle,
-                subtitle: "Starting soon",
-                useIncomingArt: false
-            )
-            .padding(.horizontal, -14)
-            .padding(.vertical, -10)
+            Divider()
+
+            HStack(spacing: 10) {
+                miniArtwork(incoming: true)
+                    .frame(width: 24, height: 24)
+                    .clipShape(.rect(cornerRadius: 6))
+
+                Text("Up Next · \(incomingTitle)")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                Text(styleName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)

@@ -24,6 +24,10 @@ struct NowPlayingView: View {
     let onAirPlay: () -> Void
     let onQueue: () -> Void
     let onMore: () -> Void
+    /// "Resume Music", or "Start <moment>" at a hold point (B4).
+    var micButtonTitle: String = "Resume Music"
+    /// Banner text: "Mic On" for announcements, the moment's name at a hold point.
+    var micBannerTitle: String = "Mic On"
 
     var body: some View {
         ZStack {
@@ -101,7 +105,7 @@ struct NowPlayingView: View {
                 }
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Mic On")
+                Text(micBannerTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Text("Music paused · \(Self.formatTime(micElapsed))")
@@ -243,7 +247,7 @@ struct NowPlayingView: View {
         Group {
             if micOn {
                 Button(action: onMicToggle) {
-                    Label("Resume Music", systemImage: "mic.fill")
+                    Label(micButtonTitle, systemImage: micButtonTitle == "Resume Music" ? "mic.fill" : "play.fill")
                         .font(.headline)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)
@@ -252,7 +256,7 @@ struct NowPlayingView: View {
                 .tint(.red)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .accessibilityLabel("Resume Music")
+                .accessibilityLabel(micButtonTitle)
             } else {
                 HStack(spacing: 48) {
                     Button(action: onMicToggle) {
