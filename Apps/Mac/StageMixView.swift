@@ -428,7 +428,8 @@ struct StageMixView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .frame(width: 420)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .tint(.primary) // controls inside the glass capsule are white, like the reference
+            .glassEffect(.regular, in: .rect(cornerRadius: 28))
     }
 
     // MARK: - Action Row

@@ -148,6 +148,7 @@ struct StageQueueView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
+            .tint(.primary) // controls inside the glass capsule are white, like the reference
             .glassEffect(.regular, in: .rect(cornerRadius: 24))
         }
     }
