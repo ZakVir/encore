@@ -14,6 +14,7 @@ struct StageQueueView: View {
         let isSkipped: Bool
         let transitionLabel: String?
         var artURL: URL? = nil
+        var canSkip = true
     }
 
     let nowPlayingTitle: String
@@ -240,10 +241,12 @@ struct StageQueueView: View {
                             .padding(.horizontal, 4)
                     )
                     .contextMenu {
-                        Button {
-                            onSkipTo(row.id)
-                        } label: {
-                            Label("Skip Here", systemImage: "forward.end.fill")
+                        if row.canSkip, !row.isPlaying {
+                            Button {
+                                onSkipTo(row.id)
+                            } label: {
+                                Label("Skip Here", systemImage: "forward.end.fill")
+                            }
                         }
                     }
                 }

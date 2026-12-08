@@ -141,11 +141,16 @@ struct StudioEditor: View {
         guard loadedURL != party.url else { return }
         guard let package = try? EncorePackage.load(from: party.url) else { return }
         loadedURL = party.url
-        if !FileManager.default.fileExists(atPath: originalURL.path),
-           let data = try? EncoreCoding.encoder().encode(package.manifest) {
+        // The saved original is only valid for the same set of songs in the same order; otherwise rewrite it.
+        var saved = (try? Data(contentsOf: originalURL)).flatMap { try? EncorePackage.decodeManifest($0) }
+        if let candidate = saved,
+           Set(candidate.tracks.keys) != Set(package.manifest.tracks.keys) {
+            saved = nil
+        }
+        if saved == nil, let data = try? EncoreCoding.encoder().encode(package.manifest) {
             try? data.write(to: originalURL, options: .atomic)
         }
-        original = (try? Data(contentsOf: originalURL)).flatMap { try? EncorePackage.decodeManifest($0) } ?? package.manifest
+        original = saved ?? package.manifest
         manifest = package.manifest
         selectedTransitionID = package.manifest.transitions.first?.id
         undoStack = []
@@ -154,7 +159,9 @@ struct StudioEditor: View {
 
     private func binding(for index: Int) -> Binding<EncoreKit.Transition> {
         Binding {
-            manifest?.transitions[index] ?? original!.transitions[index]
+            if let transition = manifest?.transitions[safe: index] ?? original?.transitions[safe: index] { return transition }
+            // Stale index (e.g. right after a swap or undo): an inert placeholder that setters ignore.
+            return EncoreKit.Transition(id: "", from: "", to: "", technique: .blend, outBar: 1, inBar: 1, lengthBars: 1, reason: "")
         } set: { newValue in
             guard var updated = manifest, updated.transitions.indices.contains(index) else { return }
             let old = updated.transitions[index]
@@ -195,9 +202,12 @@ struct StudioEditor: View {
             reset(index)
         case .swapWithNext:
             guard !updated.transitions[index].locked else { notice = lockedNotice; return }
-            if swapOutgoingTrackWithNext(updated.transitions[index].from, in: &updated) {
+            switch swapOutgoingTrackWithNext(updated.transitions[index].from, in: &updated) {
+            case .swapped:
                 commit(updated)
-            } else {
+            case .lockedTransition:
+                notice = lockedNotice
+            case .noNeighbour:
                 notice = StudioNotice(title: "Studio", message: "There is no song after this one to swap with.")
             }
         }
@@ -209,11 +219,17 @@ struct StudioEditor: View {
 
     /// Swaps `outgoing` with the song after it in its block (or, as the last song of a block, with the first song
     /// of the next main block), then rebuilds the transitions so each consecutive pair has exactly one.
-    private func swapOutgoingTrackWithNext(_ outgoing: String, in m: inout Manifest) -> Bool {
+    private enum SwapResult { case swapped, noNeighbour, lockedTransition }
+
+    /// Only transitions whose song pair actually changes are touched; the rest keep every field. If a locked
+    /// transition's pair would change, nothing is modified and `.lockedTransition` is returned.
+    private func swapOutgoingTrackWithNext(_ outgoing: String, in m: inout Manifest) -> SwapResult {
         guard let b = m.timeline.firstIndex(where: { $0.kind == .main && $0.entries.contains { $0.trackID == outgoing } }),
-              let e = m.timeline[b].entries.firstIndex(where: { $0.trackID == outgoing }) else { return false }
+              let e = m.timeline[b].entries.firstIndex(where: { $0.trackID == outgoing }) else { return .noNeighbour }
+        let before = m
         let oldIDs = m.timeline.map(\.transitionIDs)
         let oldLast = m.timeline.map { $0.entries.last?.trackID }
+        let oldFirst = m.timeline.map { $0.entries.first?.trackID }
 
         if e + 1 < m.timeline[b].entries.count {
             m.timeline[b].entries.swapAt(e, e + 1)
@@ -222,15 +238,23 @@ struct StudioEditor: View {
             m.timeline[b].entries[e] = m.timeline[nb].entries[0]
             m.timeline[nb].entries[0] = moved
         } else {
-            return false
+            return .noNeighbour
         }
 
         // A hold point sits after the last song of a block; keep it after whichever song now ends that block.
+        // The old bar belonged to the previous song, so it falls back to "at its end".
         for h in m.holdPoints.indices {
-            if let bi = m.timeline.indices.first(where: { oldLast[$0] == m.holdPoints[h].afterTrackID }),
-               let newLast = m.timeline[bi].entries.last?.trackID {
-                m.holdPoints[h].afterTrackID = newLast
-            }
+            guard let bi = m.timeline.indices.first(where: { oldLast[$0] == m.holdPoints[h].afterTrackID }),
+                  let newLast = m.timeline[bi].entries.last?.trackID, newLast != m.holdPoints[h].afterTrackID else { continue }
+            m.holdPoints[h].afterTrackID = newLast
+            m.holdPoints[h].atBar = nil
+        }
+        // A moment that names the song that plays after it follows whichever song now opens that block.
+        for mi in m.moments.indices {
+            guard let after = m.moments[mi].rules.after,
+                  let bi = m.timeline.indices.first(where: { m.timeline[$0].kind == .main && oldFirst[$0] == after }),
+                  let newFirst = m.timeline[bi].entries.first?.trackID, newFirst != after else { continue }
+            m.moments[mi].rules.after = newFirst
         }
 
         // Reuse the existing transitions in order, retargeted to the new neighbours.
@@ -239,6 +263,7 @@ struct StudioEditor: View {
         var referenced = Set<String>()
         var rebuilt: [EncoreKit.Transition] = []
         var nextNumber = 1
+        var lockedConflict = false
         func freshID() -> String {
             while pool["tr-swap-\(nextNumber)"] != nil { nextNumber += 1 }
             defer { nextNumber += 1 }
@@ -256,17 +281,28 @@ struct StudioEditor: View {
             var newIDs: [String] = []
             for (k, pair) in pairs.enumerated() {
                 var t: EncoreKit.Transition
+                var isNew = false
                 if k < oldIDs[bi].count, let existing = pool[oldIDs[bi][k]] {
                     t = existing
                 } else {
+                    isNew = true
                     t = EncoreKit.Transition(id: freshID(), from: pair.0, to: pair.1, technique: .blend, outBar: 25, inBar: 1,
                                              lengthBars: 8, reason: "Added when songs were swapped")
                     pool[t.id] = t
                 }
+                // Same pair as before: leave the transition completely untouched.
+                if !isNew, t.from == pair.0, t.to == pair.1 {
+                    newIDs.append(t.id)
+                    referenced.insert(t.id)
+                    rebuilt.append(t)
+                    continue
+                }
+                if t.locked { lockedConflict = true }
+                let previousOutBar = t.outBar
                 t.from = pair.0
                 t.to = pair.1
                 if let from = m.tracks[pair.0] {
-                    t.outBar = Self.phraseStart(in: from, nearBar: 25, length: t.lengthBars) ?? t.outBar
+                    t.outBar = Self.phraseStart(in: from, nearBar: previousOutBar, length: t.lengthBars) ?? t.outBar
                 }
                 if let to = m.tracks[pair.1] {
                     t.inBar = to.phrases.isEmpty || to.phrases.contains(where: { $0.startBar == 1 })
@@ -274,7 +310,10 @@ struct StudioEditor: View {
                 }
                 if var plan = t.tempoPlan, let from = m.tracks[pair.0], let to = m.tracks[pair.1] {
                     plan.fromBPM = from.bpm
-                    plan.toBPM = to.bpm
+                    // The incoming track plays at toBPM / its own BPM: stay at the outgoing tempo when that is a small
+                    // enough stretch, else leave the incoming track at its own tempo.
+                    let stretch = to.bpm > 0 ? abs(from.bpm / to.bpm - 1) * 100 : .infinity
+                    plan.toBPM = stretch <= m.rules.maxStretchPercent ? from.bpm : to.bpm
                     t.tempoPlan = plan
                 }
                 t.dirty = true
@@ -293,9 +332,12 @@ struct StudioEditor: View {
             result.append(rebuilt.first(where: { $0.id == t.id }) ?? t)
         }
         for t in rebuilt where !result.contains(where: { $0.id == t.id }) { result.append(t) }
-        for index in result.indices { result[index].dirty = true }
+        if lockedConflict {
+            m = before
+            return .lockedTransition
+        }
         m.transitions = result
-        return true
+        return .swapped
     }
 
     /// The phrase start nearest `bar` where a transition of `length` bars still fits, else the last phrase start.
@@ -353,10 +395,13 @@ struct StudioEditor: View {
         }
         var restored = source
         if source.from != current.from || source.to != current.to {
+            // Different songs now: the original bars, length and tempo plan no longer apply, so keep the current ones.
             restored.from = current.from
             restored.to = current.to
             restored.outBar = current.outBar
             restored.inBar = current.inBar
+            restored.lengthBars = current.lengthBars
+            restored.tempoPlan = current.tempoPlan
         }
         restored.locked = current.locked
         var comparable = restored
@@ -435,4 +480,8 @@ struct StudioEditor: View {
             save()
         }
     }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

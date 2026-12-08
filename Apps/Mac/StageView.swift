@@ -187,6 +187,8 @@ struct StageView: View {
         } else {
             trackID = manifest?.moment(id: id)?.audio.compactMap(\.trackID).first ?? id
         }
+        // A performance moment with no track behind it can't be skipped to.
+        guard manifest?.tracks[trackID] != nil else { return }
         if let plan = engine.planSkip(to: trackID, timing: .nextBar) { engine.confirmSkip(plan) }
     }
 
@@ -245,7 +247,8 @@ struct StageView: View {
         return queueEntries(manifest).enumerated().map { index, entry in
             StageQueueView.QueueRow(id: entry.item.id, index: index + 1, title: entry.track.title, artist: entry.track.artist,
                                     duration: entry.track.duration, isPlaying: entry.item.id == current?.id,
-                                    isSkipped: false, transitionLabel: nil, artURL: artURL(entry.track))
+                                    isSkipped: false, transitionLabel: nil, artURL: artURL(entry.track),
+                                    canSkip: manifest.tracks[entry.item.trackID] != nil && entry.item.momentID == nil)
         }
     }
 }

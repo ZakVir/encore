@@ -181,11 +181,8 @@ struct EncoreCommands: Commands {
             showAlert(title: "Validate Mix", message: "Open a mix first.")
             return
         }
-        guard let manifest = party.manifest else {
-            showAlert(title: "Couldn’t Validate \(party.name)", message: party.loadError ?? "This mix couldn’t be read.", style: .warning)
-            return
-        }
-        let report = Validator(packageURL: party.url).validate(manifest)
+        // Validate the file on disk (not the cached manifest) so edits made in Studio are checked.
+        let report = Validator.validate(package: party.url)
         showAlert(title: report.isValid ? "\(party.name): Valid" : "\(party.name): Needs Attention",
                   message: report.readableText, style: report.isValid ? .informational : .warning)
     }
@@ -200,6 +197,12 @@ struct EncoreCommands: Commands {
         guard FileManager.default.fileExists(atPath: backup.path(percentEncoded: false)) else {
             showAlert(title: "No backup mix yet",
                       message: "Render one first: use Studio › Re-render, or File › Re-render Changes. Then Play Backup Mix will work.",
+                      style: .warning)
+            return
+        }
+        guard model.engine.package?.url == party.url else {
+            showAlert(title: "Open the mix in Now Playing first",
+                      message: "Open “\(party.name)” in Now Playing, then choose Play Backup Mix.",
                       style: .warning)
             return
         }
