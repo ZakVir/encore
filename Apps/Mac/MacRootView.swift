@@ -34,6 +34,14 @@ struct MacRootView: View {
             }
         }
         .tint(.encorePink)
+        // A new or updated .encore arrived (auto-import): show what was checked and anything that needs an eye.
+        .sheet(item: Binding(get: { model.library.arrived }, set: { model.library.arrived = $0 })) { party in
+            ImportSheet(party: party, progress: .ready(trackCount: party.summary?.trackCount ?? 0)) {
+                model.openStage(party)
+                model.mode = .tonight
+                model.library.arrived = nil
+            }
+        }
         .onChange(of: model.library.parties) { _, parties in
             // Load tonight's party into the engine as soon as the library knows about it.
             if model.stagePartyURL == nil, let first = parties.first { model.openStage(first) }

@@ -442,6 +442,14 @@ public final class PlaybackEngine {
         guard let current = currentItem else { return }
         pendingSkip = plan
         pendingSkipAt = current.start + (plan.startTime - current.trackFrom)
+        prefetchInstrumental(for: plan)
+    }
+
+    /// Warms the audio cache with the outgoing instrumental stem so the switch is ready in time.
+    private func prefetchInstrumental(for plan: SkipPlan) {
+        guard plan.outgoingToInstrumental, let package, let path = package.manifest.tracks[plan.fromTrackID]?.stems?.instrumental else { return }
+        let url = package.resolve(path), cache = cache, rate = sampleRate
+        Task.detached(priority: .utility) { _ = try? cache.audio(url, sampleRate: rate) }
     }
 
     public func cancelSkip() {
@@ -451,6 +459,41 @@ public final class PlaybackEngine {
 
     /// Seconds until the pending skip starts.
     public var secondsUntilSkip: Double? { pendingSkipAt.map { max(0, $0 - mixTime) } }
+
+    /// Fades (and, for an echo out, echoes) whatever a deck is playing, from the skip start.
+    private func fadeOut(_ deck: Deck, start: Double, fadeLength: Double, plan: SkipPlan, bpm: Double) {
+        deck.ramp = Ramp(startTime: start, duration: fadeLength, from: deck.mixer.outputVolume, to: 0, equalPower: true)
+        if plan.technique == .echoOut { applyEcho(to: deck, plan: plan, bpm: bpm) }
+    }
+
+    private func applyEcho(to deck: Deck, plan: SkipPlan, bpm: Double) {
+        deck.delay.delayTime = 60 / bpm * (plan.echoBeats ?? 0.5)
+        deck.delay.feedback = Float((plan.echoFeedback ?? 0.45) * 100)
+        deck.delay.lowPassCutoff = 3_000
+        deck.delay.wetDryMix = 50
+    }
+
+    /// Runs on the main actor once the outgoing instrumental tail is rendered. Plays it on a free deck from
+    /// `start` and drops the full mix with a 30 ms ramp; if it's too late (or no deck is free), fades the full mix.
+    private func finishInstrumentalSwitch(_ channels: [[Float]]?, itemID: String, start: Double, fadeLength: Double,
+                                          plan: SkipPlan, bpm: Double) {
+        guard let original = decks.first(where: { $0.itemID == itemID }) else { return } // already released
+        guard let channels, currentMixTime() <= start - 0.05, let free = freeDeck(), let buffer = makeBuffer(channels) else {
+            fadeOut(original, start: start, fadeLength: fadeLength, plan: plan, bpm: bpm)
+            return
+        }
+        free.player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: AVAudioFramePosition((start - free.offset) * sampleRate),
+                                                           atRate: sampleRate))
+        free.itemID = itemID + "#instrumental"
+        free.pieceStart = start
+        free.pieceEnd = start + Double(buffer.frameLength) / sampleRate
+        free.mixer.outputVolume = 1
+        free.delay.wetDryMix = 0
+        free.ramp = nil
+        if plan.technique == .echoOut { applyEcho(to: free, plan: plan, bpm: bpm) }
+        // Click-free hand-over: the full mix (with its vocal) is gone 30 ms after the stem starts.
+        original.ramp = Ramp(startTime: start, duration: 0.03, from: original.mixer.outputVolume, to: 0, equalPower: true)
+    }
 
     private func commitSkip(_ plan: SkipPlan, at start: Double) {
         pendingSkip = nil
@@ -473,18 +516,51 @@ public final class PlaybackEngine {
         case .fade: fadeLength = 2; incomingAt = start + 2
         default: fadeLength = 60 / fromTrack.bpm // cut: one beat
         }
+        // B5: when the plan says the outgoing vocals would clash, the outgoing song switches to its instrumental stem.
+        var instrumentalSwitch: (itemID: String, item: MixSchedule.Item, stemPath: String)?
         for deck in decks where deck.itemID != nil {
             if deck.pieceStart <= start + 0.01 {
-                deck.ramp = Ramp(startTime: start, duration: fadeLength, from: deck.mixer.outputVolume, to: 0, equalPower: true)
-                if plan.technique == .echoOut {
-                    deck.delay.delayTime = 60 / fromTrack.bpm * (plan.echoBeats ?? 0.5)
-                    deck.delay.feedback = Float((plan.echoFeedback ?? 0.45) * 100)
-                    deck.delay.lowPassCutoff = 3_000
-                    deck.delay.wetDryMix = 50
+                if plan.outgoingToInstrumental, instrumentalSwitch == nil, let stemPath = fromTrack.stems?.instrumental,
+                   let itemID = deck.itemID, let item = timeline.first(where: { $0.id == itemID }),
+                   item.momentID == nil, item.trackID == plan.fromTrackID {
+                    // Faded below, once the stem is rendered (or the full mix fades if it's late).
+                    instrumentalSwitch = (itemID, item, stemPath)
+                    continue
                 }
+                fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromTrack.bpm)
             } else {
                 release(deck) // not started yet: unschedule
             }
+        }
+        if let instrumentalSwitch, let package {
+            let url = package.resolve(instrumentalSwitch.stemPath)
+            let from = instrumentalSwitch.item.trackPosition(atMixTime: start)
+            let itemID = instrumentalSwitch.itemID
+            let bpm = fromTrack.bpm
+            let rate = sampleRate
+            let cache = cache
+            Task { [weak self] in
+                // Decode and shape off the main actor; only plain values cross back.
+                let channels = await Task.detached(priority: .userInitiated) { () -> [[Float]]? in
+                    guard let source = try? cache.audio(url, sampleRate: rate) else { return nil }
+                    var out = AudioIO.slice(source, from: from, to: from + fadeLength + 0.5, sampleRate: rate)
+                    guard let first = out.first, !first.isEmpty else { return nil }
+                    // Same equal-power fade-out as the deck ramp, baked in sample-accurately; silent after it.
+                    let fadeFrames = max(1, Int(fadeLength * rate))
+                    // 30 ms equal-power fade-in, mirroring the original deck's 30 ms fade-out (no bump at the switch).
+                    let inFrames = max(1, Int(0.03 * rate))
+                    for c in out.indices {
+                        for i in out[c].indices {
+                            let fadeIn = i < inFrames ? Float(sin(Double(i) / Double(inFrames) * .pi / 2)) : 1
+                            out[c][i] *= fadeIn * (i < fadeFrames ? Float(cos(Double(i) / Double(fadeFrames) * .pi / 2)) : 0)
+                        }
+                    }
+                    return out
+                }.value
+                self?.finishInstrumentalSwitch(channels, itemID: itemID, start: start, fadeLength: fadeLength, plan: plan, bpm: bpm)
+            }
+        } else if let instrumentalSwitch, let deck = decks.first(where: { $0.itemID == instrumentalSwitch.itemID }) {
+            fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromTrack.bpm)
         }
 
         // Re-flow: the target plays from its landing cue, then the planned order carries on.

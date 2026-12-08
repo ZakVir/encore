@@ -26,6 +26,10 @@ targets:
     dependencies:
       - package: EncoreKit
         product: EncoreKit
+      - target: EncoreQuickLook
+        embed: true
+      - target: EncoreThumbnail
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.encore.mac
@@ -70,6 +74,38 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Apps/Widgets/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  EncoreQuickLook:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Apps/QuickLook
+    dependencies:
+      - package: EncoreKit
+        product: EncoreKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.encore.mac.quicklook
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Apps/QuickLook/Info.plist
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "-"
+        SKIP_INSTALL: YES
+  EncoreThumbnail:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Apps/Thumbnail
+    dependencies:
+      - package: EncoreKit
+        product: EncoreKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.encore.mac.thumbnail
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Apps/Thumbnail/Info.plist
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "-"
         SKIP_INSTALL: YES
 schemes:
   EncoreMac:

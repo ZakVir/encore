@@ -6,11 +6,11 @@ This file lists every place the build differs from `design-src/prompts/1-encore-
 | Spec | What's built | Why / next step |
 |---|---|---|
 | Native renderer uses `AVAudioEngine` manual (offline) rendering (A4) | `MixRenderer` renders offline in pure Swift DSP: equal-power volume curves, a one-pole bass split for the bass swap, a high-pass on the incoming track, a BPM-synced echo with a low-pass, moments verbatim, and a soft limiter at −1 dBFS | It's deterministic and unit-testable, and it runs the same on Mac, iPhone and in the CLI. Next step: move filters to `AVAudioUnitEQ` in manual rendering if the sound quality needs it. |
-| High-quality time-stretch in transitions, tempo ramps (A4, B5) | Tracks play at their natural tempo; `tempo_plan` is validated (±6%) but not applied | Next step: `AVAudioUnitTimePitch` in a manual-rendering pass for the transition window only. |
+| High-quality time-stretch in transitions, tempo ramps (A4, B5) | `tempo_plan` is applied with `AVAudioUnitTimePitch` (offline manual rendering) for the transition overlap: the incoming track plays at `to_bpm` / its own BPM, then returns to its natural tempo instantly after the overlap | `ramp_back_bars` and the curve shape aren't applied yet (no gradual ramp back). Next step: render the ramp-back as a short sequence of rate steps. |
 | Limiter ceiling −1 dBTP | −1 dBFS sample-peak limiter (offline) and Apple's PeakLimiter AU (live) | True-peak needs oversampling. Next step: 4× oversampled peak detection in the offline limiter. |
 | Mic fades are sample-accurate volume ramps after the limiter (B4) | 120 Hz equal-power ramp on the mic mixer's volume, after the limiter. Pausing freezes every player at the same sample. | `AVAudioMixerNode` volume can't be scheduled per sample. At 120 Hz the steps are inaudible on music. Next step: an `AVAudioSourceNode` gain stage if zipper noise is ever heard. |
-| Skip outgoing → instrumental stem when vocals overlap (B5) | The plan marks `outgoing_to_instrumental`, but the live engine doesn't switch stems yet | Next step: render the outgoing tail from the instrumental stem when the flag is set. |
-| Skip incoming tempo-matched, then ramped back (B5) | The incoming track enters at its natural tempo; the plan carries `incoming_rate` | Comes with the time-stretch work above. |
+| Skip outgoing → instrumental stem when vocals overlap (B5) | Implemented in the live engine: at the skip start the outgoing song switches to its instrumental stem (30 ms hand-over, then the stem fades out over the transition). Falls back to fading the full mix if the stem isn’t ready in time or no deck is free | None. |
+| Skip incoming tempo-matched, then ramped back (B5) | The incoming track enters at its natural tempo in the live engine; the plan carries `incoming_rate`. The offline renderer already stretches manifest tempo plans | The live engine and the ramp-back come with the next time-stretch step. |
 
 ## Format
 | Spec | What's built | Why |

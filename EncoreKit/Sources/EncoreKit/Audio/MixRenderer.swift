@@ -5,8 +5,8 @@ import Foundation
 /// Implemented: sample-accurate placement on downbeats, volume automation, the bass swap
 /// (low-band split with a one-pole crossover), high-pass on the incoming track, echo out
 /// (BPM-synced feedback delay with a low-pass), moments played exactly as cut, a −1 dBFS peak limiter.
-/// Not yet: high-quality time-stretch (tracks play at natural tempo; tempo plans are ignored) —
-/// see docs/apple/DEVIATIONS.md.
+/// Tempo plans: the incoming track is time-stretched (AVAudioUnitTimePitch) for the transition overlap, then plays
+/// at natural tempo (instant return; `ramp_back_bars` is not applied yet) — see docs/apple/DEVIATIONS.md.
 public struct MixRenderer: Sendable {
     public var sampleRate: Double = 44_100
     public var ceiling: Float = 0.891 // −1 dBFS
@@ -77,7 +77,23 @@ public struct MixRenderer: Sendable {
         guard let track = manifest.tracks[item.trackID] else { throw EncoreError.invalidManifest("unknown track \(item.trackID)") }
         let source = try audio(track.file)
         let trackFrom = item.trackFrom
-        var region = AudioIO.slice(source, from: trackFrom, to: trackFrom + item.duration, sampleRate: sampleRate)
+        var region: [[Float]]
+        let totalFrames = Int((item.duration * sampleRate).rounded())
+        if let stretch = item.stretch, stretch.sourceLength > 0, stretch.outputLength > 0 {
+            // Tempo-matched overlap, then the rest of the item at natural tempo.
+            let head = AudioIO.slice(source, from: stretch.sourceFrom, to: stretch.sourceFrom + stretch.sourceLength, sampleRate: sampleRate)
+            if let moved = try? TimeStretch.stretch(head, rate: stretch.rate, sampleRate: sampleRate) {
+                let stretched = Self.fit(moved, to: Int((stretch.outputLength * sampleRate).rounded()))
+                let tail = AudioIO.slice(source, from: stretch.sourceFrom + stretch.sourceLength, to: trackFrom + item.duration,
+                                         sampleRate: sampleRate)
+                region = Self.fit(zip(stretched, tail).map { (front: [Float], rest: [Float]) -> [Float] in front + rest }, to: totalFrames)
+            } else {
+                // Stretching failed: play from the entry point at natural tempo.
+                region = AudioIO.slice(source, from: stretch.sourceFrom, to: stretch.sourceFrom + item.duration, sampleRate: sampleRate)
+            }
+        } else {
+            region = AudioIO.slice(source, from: trackFrom, to: trackFrom + item.duration, sampleRate: sampleRate)
+        }
 
         // Incoming side of the transition into this track.
         if let previous, previous.momentID == nil, previous.holdAt == nil,
@@ -160,6 +176,15 @@ public struct MixRenderer: Sendable {
 
     private func transition(into to: String, from: String, manifest: Manifest) -> Transition? {
         manifest.transitions.first { $0.from == from && $0.to == to }
+    }
+
+    /// Trims or zero-pads every channel to exactly `frames`.
+    static func fit(_ channels: [[Float]], to frames: Int) -> [[Float]] {
+        let frames = max(frames, 0)
+        return channels.map { samples in
+            if samples.count >= frames { return Array(samples.prefix(frames)) }
+            return samples + [Float](repeating: 0, count: frames - samples.count)
+        }
     }
 
     private func barSeconds(_ track: Track) -> Double { 60 / track.bpm * Double(track.beatgrid.beatsPerBar) }

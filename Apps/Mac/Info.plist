@@ -5,6 +5,8 @@
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
+			<key>CFBundleTypeIconFile</key>
+			<string>EncoreDocument</string>
 			<key>CFBundleTypeName</key>
 			<string>Encore Mix</string>
 			<key>CFBundleTypeRole</key>
@@ -19,6 +21,8 @@
 			<true/>
 		</dict>
 		<dict>
+			<key>CFBundleTypeIconFile</key>
+			<string>EncoreDocument</string>
 			<key>CFBundleTypeName</key>
 			<string>Encore Mix (Zipped)</string>
 			<key>CFBundleTypeRole</key>
@@ -49,6 +53,8 @@
 			</array>
 			<key>UTTypeDescription</key>
 			<string>Encore Mix</string>
+			<key>UTTypeIconFile</key>
+			<string>EncoreDocument</string>
 			<key>UTTypeIdentifier</key>
 			<string>app.encore.mix</string>
 			<key>UTTypeTagSpecification</key>
@@ -67,6 +73,8 @@
 			</array>
 			<key>UTTypeDescription</key>
 			<string>Encore Mix (Zipped)</string>
+			<key>UTTypeIconFile</key>
+			<string>EncoreDocument</string>
 			<key>UTTypeIdentifier</key>
 			<string>app.encore.mix-zipped</string>
 			<key>UTTypeTagSpecification</key>

@@ -17,7 +17,8 @@ USAGE
                                            Show the Emergency Skip plan the engine would use.
   encore skiptest <file> [--count 500]     Plan random emergency skips and report any problems.
   encore demo [out.encore]                 Build the demo mix (Cousin's Party).
-  encore render <file.encore>              Render the backup mix (backup/full_mix.m4a).
+  encore render <file.encore> [--only-dirty]  Render the backup mix (backup/full_mix.m4a).
+  encore preview <file.encore> --transition <id>  Render a 40 s transition preview (previews/<id>.m4a).
   encore --version
 """
 
@@ -148,19 +149,34 @@ func printJSON(_ value: some Encodable) throws {
         return 0
 
     case "render":
-        guard let path = arguments.first else { throw CLIError("usage: encore render <file.encore>") }
-        let package = try EncorePackage.load(from: fileURL(path))
+        let onlyDirty = flag("--only-dirty")
+        guard let path = arguments.first else { throw CLIError("usage: encore render <file.encore> [--only-dirty]") }
+        var package = try EncorePackage.load(from: fileURL(path))
+        if onlyDirty && !package.manifest.transitions.contains(where: \.dirty) {
+            print("Nothing to render")
+            return 0
+        }
         let output = try MixRenderer().renderMix(package: package)
         let backup = package.resolve("backup/full_mix.m4a")
         try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: backup)
+        for index in package.manifest.transitions.indices {
+            package.manifest.transitions[index].dirty = false
+        }
+        try package.save()
         print(String(format: "Rendered backup mix: %@ (%@, peak %.2f dBFS)", backup.path,
                      ManifestSummary.clock(output.duration), 20 * log10(Double(max(output.peak, 1e-9)))))
-        print("Note: transitions render at natural tempo; tempo plans arrive with the time-stretch step of M2.")
         return 0
 
     case "preview":
-        print("encore preview: per-transition previews arrive later in milestone M2. Use `encore render` for the full backup mix.")
-        return 2
+        guard let transitionID = option("--transition"), let path = arguments.first else {
+            throw CLIError("usage: encore preview <file.encore> --transition <id>")
+        }
+        let package = try EncorePackage.load(from: fileURL(path))
+        let output = try MixRenderer().renderTransitionPreview(transitionID: transitionID, package: package)
+        let destination = package.resolve("previews/\(transitionID).m4a")
+        try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: destination)
+        print(destination.path)
+        return 0
 
     case "enginetest":
         // Hidden smoke test: plays a few seconds, toggles the Mic, and prints the clock.

@@ -16,10 +16,30 @@ public struct MixSchedule: Sendable {
         /// Mix time where a hold point's fade ends and playback waits (if any).
         public var holdAt: Double?
         public var holdPointID: String?
+        /// Set when a tempo plan time-stretches the start of this item (the transition overlap).
+        public var stretch: Stretch?
+
+        /// The incoming track's tempo-matched overlap: `sourceLength` seconds of the track starting at `sourceFrom`
+        /// play over `outputLength` mix seconds (rate = sourceLength / outputLength). After it the track plays at
+        /// natural tempo (an instant return; `ramp_back_bars` is not applied yet).
+        public struct Stretch: Sendable, Equatable {
+            public var sourceFrom: Double
+            public var sourceLength: Double
+            public var outputLength: Double
+
+            public init(sourceFrom: Double, sourceLength: Double, outputLength: Double) {
+                self.sourceFrom = sourceFrom
+                self.sourceLength = sourceLength
+                self.outputLength = outputLength
+            }
+
+            public var rate: Double { sourceLength / max(outputLength, .leastNonzeroMagnitude) }
+        }
 
         public var id: String { "\(blockID)/\(trackID)/\(Int(start * 1000))" }
         public var duration: Double { end - start }
         /// Track position at a mix time inside this item.
+        /// Exact after a stretched overlap (`start + stretch.outputLength`); inside it the track plays at the stretch rate.
         public func trackPosition(atMixTime time: Double) -> Double { trackFrom + (time - start) }
     }
 
@@ -47,6 +67,7 @@ public struct MixSchedule: Sendable {
                 var trackFrom = entry.playFrom ?? 0
                 var trackTo = entry.playTo ?? track.duration
                 var start = cursor
+                var stretch: Item.Stretch?
                 if let previous,
                    let transition = manifest.transitions.first(where: { $0.from == previous.id && $0.to == entry.trackID }),
                    let prevTrack = manifest.tracks[previous.id],
@@ -57,6 +78,17 @@ public struct MixSchedule: Sendable {
                     trackFrom = inTime
                     let overlap = Double(transition.lengthBars) * 60 / prevTrack.bpm * Double(prevTrack.beatgrid.beatsPerBar)
                     if let last = items.indices.last { items[last].end = start + overlap }
+                    // A tempo plan plays the incoming track at toBPM / its own BPM for the overlap, so it consumes
+                    // overlap * r seconds of source; after that it returns to natural tempo. Keep the linear mapping
+                    // trackPosition(t) = trackFrom + (t - start) right for t >= start + overlap.
+                    if let plan = transition.tempoPlan, track.bpm > 0, plan.toBPM > 0, overlap > 0 {
+                        let rate = plan.toBPM / track.bpm
+                        let shifted = inTime + overlap * rate - overlap
+                        if abs(rate - 1) >= 0.001, shifted < trackTo {
+                            stretch = Item.Stretch(sourceFrom: inTime, sourceLength: overlap * rate, outputLength: overlap)
+                            trackFrom = shifted
+                        }
+                    }
                 }
                 var holdAt: Double?
                 var holdID: String?
@@ -68,7 +100,7 @@ public struct MixSchedule: Sendable {
                 }
                 let end = start + (trackTo - trackFrom)
                 items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
-                                  trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID))
+                                  trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID, stretch: stretch))
                 cursor = end
                 previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
             }

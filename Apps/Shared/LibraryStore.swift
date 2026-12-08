@@ -25,6 +25,8 @@ final class LibraryStore {
     private(set) var isScanning = false
     /// "Cousin's Party — 186 songs, 4:02 — ready" after a new or updated mix arrives.
     var toast: String?
+    /// The party that just arrived or changed (the Mac shows the Import / Validate sheet for it, B2.4).
+    var arrived: PartyItem?
 
     @ObservationIgnored private var watcher: FolderWatcher?
     @ObservationIgnored private var hasScannedOnce = false
@@ -68,6 +70,7 @@ final class LibraryStore {
             let old = Dictionary(parties.map { ($0.url, $0.manifest) }, uniquingKeysWith: { a, _ in a })
             if let arrived = found.first(where: { old[$0.url] == nil || old[$0.url]! != $0.manifest }) {
                 toast = arrived.summary?.toastLine ?? "\(arrived.name) couldn’t be opened. See Needs Your Eye."
+                self.arrived = arrived
             }
         }
         hasScannedOnce = true

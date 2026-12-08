@@ -32,6 +32,7 @@
 		6AC06798D95265C723691355 /* MIX_FORMAT_SPEC.md in Resources */ = {isa = PBXBuildFile; fileRef = FC7F80EACE2163BFC787FA75 /* MIX_FORMAT_SPEC.md */; };
 		72CB36AE87132AEC32D9CCB7 /* TonightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB1730A038941BF66DEAB1E /* TonightView.swift */; };
 		74637E63B3BA61FB49697AE8 /* EncoreActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DBE308A6253387FE464975F /* EncoreActivityAttributes.swift */; };
+		7A2F7230CBA3F781AB4FAC83 /* EncoreDocument.icns in Resources */ = {isa = PBXBuildFile; fileRef = 39565A78F4AFC130C17CD421 /* EncoreDocument.icns */; };
 		7C805E713695C98663AC081D /* EncoreWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2495C72F2406D4EE667A27FE /* EncoreWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		84822B40CDD2940C474D2170 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC4A6E4DEC2A3149AA4349E /* LibraryStore.swift */; };
 		89F0D8462E39F308884202E5 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DE373E5F8D86FCEA2E656C70 /* EncoreKit */; };
@@ -138,6 +139,7 @@
 		27DCD2697C75DC83CF41FA0D /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
 		2FF2D13F22C55F8BB2C6D18C /* NewPartyBriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewPartyBriefView.swift; sourceTree = "<group>"; };
 		31C7F4D326740AF8D9B897A8 /* StageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageView.swift; sourceTree = "<group>"; };
+		39565A78F4AFC130C17CD421 /* EncoreDocument.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = EncoreDocument.icns; sourceTree = "<group>"; };
 		3CB1730A038941BF66DEAB1E /* TonightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TonightView.swift; sourceTree = "<group>"; };
 		4BD47241DB4868AE3F5E18F7 /* MixTransitionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixTransitionView.swift; sourceTree = "<group>"; };
 		4DBE308A6253387FE464975F /* EncoreActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncoreActivityAttributes.swift; sourceTree = "<group>"; };
@@ -231,6 +233,7 @@
 			isa = PBXGroup;
 			children = (
 				B7654424C87F41DA1DC7813F /* DebugSnapshot.swift */,
+				39565A78F4AFC130C17CD421 /* EncoreDocument.icns */,
 				7D9529F612E828C404369607 /* EncoreMacApp.swift */,
 				799F3336C683F65FFDE3654B /* EncoreSettingsView.swift */,
 				79EFE8B792442553A7678772 /* ImportSheet.swift */,
@@ -540,6 +543,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E6DFB4F8C637819241FE8119 /* AppIcon.icon in Resources */,
+				7A2F7230CBA3F781AB4FAC83 /* EncoreDocument.icns in Resources */,
 				6AC06798D95265C723691355 /* MIX_FORMAT_SPEC.md in Resources */,
 				5356E7F4B1FD290958ABCA3E /* PARTY_NIGHT_GUIDE.md in Resources */,
 			);
