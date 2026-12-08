@@ -508,7 +508,7 @@ struct TonightView: View {
                         .frame(width: 22, height: 22)
                         .accessibilityLabel(engine.isPlaying ? "Pause" : "Play")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderless)
                 .buttonBorderShape(.circle)
 
                 if engine.mic.isOn {
@@ -517,8 +517,8 @@ struct TonightView: View {
                     } label: {
                         Label(engine.mic.buttonTitle, systemImage: "mic.fill")
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.red)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
                     .accessibilityLabel(engine.mic.buttonTitle)
                 } else {
                     Button {
@@ -526,7 +526,7 @@ struct TonightView: View {
                     } label: {
                         Label(engine.mic.buttonTitle, systemImage: "mic.fill")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.borderless)
                     .accessibilityLabel(engine.mic.buttonTitle)
                 }
 
@@ -539,7 +539,7 @@ struct TonightView: View {
                 } label: {
                     Label("Skip To…", systemImage: "forward.fill")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderless)
                 .accessibilityLabel("Skip To")
             }
             .padding(.horizontal, 14)

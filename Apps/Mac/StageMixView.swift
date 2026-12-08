@@ -364,7 +364,7 @@ struct StageMixView: View {
                             .frame(width: 22, height: 22)
                             .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.borderless)
                     .buttonBorderShape(.circle)
                     .tint(isMicOn ? .red : .primary)
                     .help("Mic: fade music out for an announcement (M)")
@@ -372,10 +372,12 @@ struct StageMixView: View {
                     Button(action: onTogglePlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                             .font(.title3)
-                            .frame(width: 32, height: 32)
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                            .background(Circle().fill(.black.opacity(0.7)))
                             .accessibilityLabel(isPlaying ? "Pause" : "Play")
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.borderless)
                     .buttonBorderShape(.circle)
                     .help(isPlaying ? "Pause (Space)" : "Play (Space)")
 
@@ -384,7 +386,7 @@ struct StageMixView: View {
                             .frame(width: 22, height: 22)
                             .accessibilityLabel("Skip To")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.borderless)
                     .buttonBorderShape(.circle)
                     .help("Skip To… (Command-Right Arrow)")
                 }

@@ -99,7 +99,7 @@ struct ShoppingListScreen: View {
                         description: Text("No songs match the current filter.")
                     )
                     .frame(maxWidth: .infinity, minHeight: 280)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 } else {
                     tableCard
                 }
@@ -185,7 +185,7 @@ struct ShoppingListScreen: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func recommendationRow(_ rec: Recommendation) -> some View {

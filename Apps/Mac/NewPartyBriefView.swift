@@ -129,7 +129,7 @@ struct NewPartyBriefView: View {
             }
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func labeledField(_ label: String, text: Binding<String>) -> some View {
@@ -185,7 +185,7 @@ struct NewPartyBriefView: View {
             .accessibilityLabel("Add Genre")
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var announcementsCard: some View {
@@ -206,7 +206,7 @@ struct NewPartyBriefView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     // MARK: - Right Column Cards
@@ -241,7 +241,7 @@ struct NewPartyBriefView: View {
                 }
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var mustPlayCard: some View {
@@ -266,7 +266,7 @@ struct NewPartyBriefView: View {
             }
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var rulesCard: some View {
@@ -281,7 +281,7 @@ struct NewPartyBriefView: View {
             }
         }
         .padding(18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func ruleRow(_ title: String, isOn: Binding<Bool>) -> some View {

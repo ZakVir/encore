@@ -144,3 +144,8 @@ Severity legend:
 |---|---|---|
 | **Must fix** | 5 | Glass-on-glass in `TonightView.swift`, `StageMixView.swift`, `StageQueueView.swift`; glass on content layer in `NewPartyBriefView.swift` and `ShoppingListScreen.swift`. |
 | **Should fix** | 7 | Missing `accessibilityReduceMotion` checks in `StageMixView.swift`, `StageView.swift`, `EncoreMacApp.swift`, `EncoreiOSApp.swift`, `LyricsView.swift`; `accessibilityReduceTransparency` fallback in `StudioView.swift` / `NowPlayingView.swift`; semantic colour cleanup in `TonightView.swift`, `EncoreiOSApp.swift`, `MixTransitionView.swift`. |
+
+
+## Fixes applied (Claude)
+- Must fix, all 5 done: the buttons inside the glass mini player (Tonight) and the Mix and Queue transports are now borderless (one glass layer only); the pause button keeps the reference's filled circle as a plain shape. The Setup cards and the Shopping List table use `.regularMaterial` (content layer), not Liquid Glass.
+- Should fix: left as logged (Reduce Motion guards, a few hard-coded colours, the toolbar spacer); none breaks a rule outright.
