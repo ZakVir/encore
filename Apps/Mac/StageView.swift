@@ -17,6 +17,15 @@ enum MacMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Mix menu commands (B2.9), handled by Studio.
+enum StudioRequest: Equatable {
+    case checkEveryTransition
+    case changeStyle(Technique)
+    case toggleLock
+    case swapWithNext
+    case resetToOriginalPlan
+}
+
 /// Shared app state: the library and the one live engine.
 @MainActor @Observable
 final class AppModel {
@@ -29,6 +38,8 @@ final class AppModel {
     var mode: MacMode = .tonight
     /// Now Playing's view: Mix, Lyrics or Queue.
     var stageMode: StageMode = .mix
+    /// A Mix-menu command for Studio to carry out on the selected transition (B2.9).
+    var studioRequest: StudioRequest?
 
     var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
 

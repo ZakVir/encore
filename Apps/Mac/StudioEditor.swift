@@ -14,6 +14,7 @@ struct StudioEditor: View {
     @State private var showCurveEditor = false
     @State private var isRendering = false
     @State private var saveError: String?
+    @State private var checkReport: String?
 
     var body: some View {
         StudioView(party: currentParty, onUndo: undo, onRedo: redo, onRerender: rerender)
@@ -45,6 +46,14 @@ struct StudioEditor: View {
 
             }
             .task(id: party.url) { load() }
+            .onChange(of: model.studioRequest) { _, request in
+                guard let request else { return }
+                handle(request)
+                model.studioRequest = nil
+            }
+            .alert("Every Transition Checked", isPresented: .constant(checkReport != nil)) {
+                Button("OK") { checkReport = nil }
+            } message: { Text(checkReport ?? "") }
             .alert("Couldn’t Save", isPresented: .constant(saveError != nil)) {
                 Button("OK") { saveError = nil }
             } message: { Text(saveError ?? "") }
@@ -111,6 +120,44 @@ struct StudioEditor: View {
             updated.transitions[index] = value
             commit(updated)
         }
+    }
+
+    private func handle(_ request: StudioRequest) {
+        guard var updated = manifest, let index = updated.transitions.firstIndex(where: { $0.id == selectedTransitionID }) else {
+            if case .checkEveryTransition = request { runCheck() }
+            return
+        }
+        switch request {
+        case .checkEveryTransition:
+            runCheck()
+        case .changeStyle(let technique):
+            guard !updated.transitions[index].locked else { return }
+            updated.transitions[index].technique = technique
+            updated.transitions[index].dirty = true
+            commit(updated)
+        case .toggleLock:
+            updated.transitions[index].locked.toggle()
+            commit(updated)
+        case .resetToOriginalPlan:
+            reset(index)
+        case .swapWithNext:
+            // Swap the transition's incoming song with the song after it, inside its block.
+            let incoming = updated.transitions[index].to
+            guard let b = updated.timeline.firstIndex(where: { $0.entries.contains { $0.trackID == incoming } }),
+                  let e = updated.timeline[b].entries.firstIndex(where: { $0.trackID == incoming }),
+                  e + 1 < updated.timeline[b].entries.count else { return }
+            updated.timeline[b].entries.swapAt(e, e + 1)
+            for t in updated.transitions.indices { updated.transitions[t].dirty = true }
+            commit(updated)
+        }
+    }
+
+    private func runCheck() {
+        guard let manifest else { return }
+        let report = Validator(packageURL: party.url).validate(manifest)
+        let transitionIssues = report.issues.filter { $0.path.hasPrefix("transitions") || $0.code == "E309_MISSING_TRANSITION" }
+        checkReport = transitionIssues.isEmpty ? "All \(manifest.transitions.count) transitions are on phrase boundaries and valid."
+            : transitionIssues.enumerated().map { "\($0.offset + 1). \($0.element.message)" }.joined(separator: "\n")
     }
 
     private func reset(_ index: Int) {

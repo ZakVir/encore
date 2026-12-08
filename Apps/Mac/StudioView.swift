@@ -8,6 +8,7 @@ struct StudioView: View {
     var onRerender: () -> Void = {}
 
     @State private var selectedIndex: Int = 0
+    @Environment(AppModel.self) private var model
     @State private var outgoingWaveform: WaveformFile?
     @State private var incomingWaveform: WaveformFile?
 
@@ -212,7 +213,12 @@ struct StudioView: View {
     private var transitionChip: some View {
         let label: String
         if let t = activeTransition {
-            label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars"
+            // Countdown when this is the transition the engine is heading into (reference: "Echo Out · 8 bars · 0:42").
+            if let status = model.engine.transitionStatus, status.transition.id == t.id, status.progress == 0 {
+                label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars · \(ManifestSummary.clock(status.secondsUntil))"
+            } else {
+                label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars"
+            }
         } else {
             label = "No Transition"
         }

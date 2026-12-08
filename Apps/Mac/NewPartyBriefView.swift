@@ -2,13 +2,17 @@ import AppKit
 import EncoreKit
 import SwiftUI
 
-/// New Party brief editor matching the Setup screen specification.
+/// New Party brief editor matching `design-src/screens/mac/Setup.png` and `Setup.html`.
 /// Saves `brief.json` into `saveFolder` and copies a ready-to-paste AI DJ mixing prompt.
 struct NewPartyBriefView: View {
     let saveFolder: URL
 
+    @Environment(\.dismiss) private var dismiss
+
     @State private var brief: PartyBrief
     @State private var yourSongsText: String
+    @State private var guestsText = "About 120, kids to grandparents"
+    @State private var lengthText = "4 hours"
     @State private var statusMessage: String?
     @State private var errorMessage: String?
 
@@ -19,43 +23,66 @@ struct NewPartyBriefView: View {
     }
 
     var body: some View {
-        Form {
-            headerSection
-            eventSection
-            runOfShowSection
-            genresSection
-            announcementsSection
-            yourSongsSection
-            mustPlaySection
-            specialDancesSection
-            rulesSection
+        ZStack {
+            pastelMeshBackground
+                .ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("New Party")
+                            .font(.largeTitle.bold())
+                        Text("Tell Encore about the night. Your AI DJ plans the set, suggests clean songs, and mixes it.")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+
+                    GlassEffectContainer(spacing: 18) {
+                        HStack(alignment: .top, spacing: 18) {
+                            VStack(spacing: 18) {
+                                eventCard
+                                genresCard
+                                announcementsCard
+                            }
+                            .frame(maxWidth: .infinity)
+
+                            VStack(spacing: 18) {
+                                yourSongsCard
+                                mustPlayCard
+                                rulesCard
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .padding(.horizontal, 44)
+                .padding(.vertical, 28)
+            }
+            .foregroundStyle(.white)
         }
-        .formStyle(.grouped)
-        .navigationTitle("New Party")
+        .tint(.encorePink)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    copyMixingPrompt()
-                } label: {
-                    Label("Copy Mixing Prompt", systemImage: "doc.on.doc")
+                Button("Cancel") {
+                    dismiss()
                 }
                 .buttonStyle(.glass)
-                .accessibilityLabel("Copy Mixing Prompt")
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Cancel")
 
-                Button {
-                    saveBrief()
-                } label: {
-                    Label("Save Brief", systemImage: "square.and.arrow.down")
+                Button("Plan My Party") {
+                    planMyParty()
                 }
                 .buttonStyle(.glassProminent)
-                .accessibilityLabel("Save Brief")
+                .keyboardShortcut(.defaultAction)
+                .accessibilityLabel("Plan My Party")
             }
         }
         .safeAreaInset(edge: .bottom) {
             if let message = errorMessage ?? statusMessage {
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(errorMessage != nil ? Color.red : Color.secondary)
+                    .foregroundStyle(errorMessage != nil ? Color.red : Color.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .glassEffect(.regular, in: .capsule)
@@ -64,310 +91,223 @@ struct NewPartyBriefView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Background
 
-    private var headerSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("New Party")
-                    .font(.largeTitle.bold())
-                Text("Tell Encore about the night. Your AI DJ plans the set, suggests clean songs, and mixes it.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 4)
-        }
+    private var pastelMeshBackground: some View {
+        MeshGradient(
+            width: 3,
+            height: 3,
+            points: [
+                [0, 0], [0.5, 0], [1, 0],
+                [0, 0.5], [0.5, 0.5], [1, 0.5],
+                [0, 1], [0.5, 1], [1, 1]
+            ],
+            colors: [
+                Color(red: 0.61, green: 0.54, blue: 0.47), Color(red: 0.50, green: 0.54, blue: 0.63), Color(red: 0.50, green: 0.59, blue: 0.55),
+                Color(red: 0.56, green: 0.52, blue: 0.56), Color(red: 0.63, green: 0.48, blue: 0.53), Color(red: 0.53, green: 0.57, blue: 0.55),
+                Color(red: 0.49, green: 0.58, blue: 0.50), Color(red: 0.63, green: 0.54, blue: 0.49), Color(red: 0.56, green: 0.54, blue: 0.55)
+            ]
+        )
     }
 
-    private var eventSection: some View {
-        Section("The Event") {
-            TextField("Party Name", text: $brief.event.name)
-            TextField("Date (yyyy-MM-dd)", text: $brief.event.date)
-            TextField(
-                "Start Time (HH:mm)",
-                text: Binding(
-                    get: { brief.event.startTime ?? "" },
-                    set: { brief.event.startTime = $0.isEmpty ? nil : $0 }
-                )
-            )
-            TextField(
-                "Venue",
-                text: Binding(
-                    get: { brief.event.venue ?? "" },
-                    set: { brief.event.venue = $0.isEmpty ? nil : $0 }
-                )
-            )
-            TextField("Time Zone", text: $brief.event.timezone)
-        }
-    }
+    // MARK: - Left Column Cards
 
-    private var runOfShowSection: some View {
-        Section("Run of Show") {
-            ForEach($brief.event.runOfShow.indices, id: \.self) { index in
-                HStack(spacing: 12) {
-                    TextField("HH:mm", text: $brief.event.runOfShow[index].time)
-                        .labelsHidden()
-                        .frame(width: 72)
-                    TextField("Milestone", text: $brief.event.runOfShow[index].label)
-                        .labelsHidden()
-                    Button(role: .destructive) {
-                        brief.event.runOfShow.remove(at: index)
-                    } label: {
-                        Image(systemName: "minus.circle")
-                            .accessibilityLabel("Remove Run of Show Item")
-                    }
-                    .buttonStyle(.borderless)
+    private var eventCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("The Event")
+                .font(.headline)
+
+            Grid(horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    labeledField("Name", text: $brief.event.name)
+                    labeledField("Date", text: $brief.event.date)
+                }
+                GridRow {
+                    labeledField("Guests", text: $guestsText)
+                    labeledField("Length", text: $lengthText)
                 }
             }
+        }
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
 
-            Button {
-                brief.event.runOfShow.append(RunOfShowItem(time: "20:00", label: ""))
-            } label: {
-                Label("Add Schedule Item", systemImage: "plus")
-            }
-            .buttonStyle(.glass)
+    private func labeledField(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.82))
+            TextField(label, text: text)
+                .textFieldStyle(.plain)
+                .font(.subheadline)
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(.white.opacity(0.12), in: .rect(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(.white.opacity(0.28), lineWidth: 1)
+                )
         }
     }
 
-    private var genresSection: some View {
-        Section {
-            ForEach($brief.genres) { $genre in
-                HStack(spacing: 12) {
-                    TextField("Genre", text: $genre.name)
-                        .frame(width: 150)
-                    Slider(value: $genre.share, in: 0...1, step: 0.01)
-                    Text("\(Int((genre.share * 100).rounded()))%")
-                        .font(.body.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                    Button(role: .destructive) {
-                        brief.genres.removeAll { $0.id == genre.id }
-                    } label: {
-                        Image(systemName: "minus.circle")
-                            .accessibilityLabel("Remove Genre")
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
-
-            Button {
-                brief.genres.append(GenreShare(name: "New Genre", share: 0.10))
-            } label: {
-                Label("Add Genre", systemImage: "plus")
-            }
-            .buttonStyle(.glass)
-        } header: {
+    private var genresCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Genres")
+                    .font(.headline)
                 Spacer()
                 Text("Share of the night")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
             }
-        } footer: {
-            let totalPercent = Int((brief.genres.reduce(0) { $0 + $1.share } * 100).rounded())
-            Text("Total: \(totalPercent)%")
-                .font(.footnote.monospacedDigit())
-        }
-    }
 
-    private var announcementsSection: some View {
-        Section {
-            ForEach($brief.announcements.indices, id: \.self) { index in
+            ForEach($brief.genres) { $genre in
                 HStack(spacing: 12) {
-                    TextField("Announcement · when · music waits", text: $brief.announcements[index])
-                    Button(role: .destructive) {
-                        brief.announcements.remove(at: index)
-                    } label: {
-                        Image(systemName: "minus.circle")
-                            .accessibilityLabel("Remove Announcement")
-                    }
-                    .buttonStyle(.borderless)
+                    Text(genre.name)
+                        .font(.subheadline)
+                        .frame(width: 120, alignment: .leading)
+                        .lineLimit(1)
+                    Slider(value: $genre.share, in: 0...1, step: 0.01)
+                        .accessibilityLabel("\(genre.name) Share")
+                    Text("\(Int((genre.share * 100).rounded()))%")
+                        .font(.subheadline.monospacedDigit())
+                        .frame(width: 38, alignment: .trailing)
                 }
+                .frame(height: 30)
             }
 
-            Button {
-                brief.announcements.append("")
-            } label: {
-                Label("Add Announcement", systemImage: "plus")
+            Button("Add Genre") {
+                brief.genres.append(GenreShare(name: "New Genre", share: 0.10))
             }
             .buttonStyle(.glass)
-        } header: {
-            Text("Announcements")
-        } footer: {
-            Text("The mix is fully planned. Use the Mic button any time for extra announcements.")
-                .font(.footnote)
+            .controlSize(.small)
+            .padding(.top, 4)
+            .accessibilityLabel("Add Genre")
         }
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 
-    private var yourSongsSection: some View {
-        Section {
+    private var announcementsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Announcements")
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(brief.announcements, id: \.self) { line in
+                    Text(line)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                Text("The mix is fully planned. Use the Mic button any time for extra announcements.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.82))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    // MARK: - Right Column Cards
+
+    private var yourSongsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Your Songs")
+                    .font(.headline)
+                Spacer()
+                Text("Always kept, even if explicit")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+
             TextEditor(text: $yourSongsText)
-                .font(.body)
-                .frame(minHeight: 96)
+                .font(.subheadline)
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .frame(height: 150)
+                .background(.white.opacity(0.12), in: .rect(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(.white.opacity(0.28), lineWidth: 1)
+                )
+                .accessibilityLabel("Your Songs")
                 .onChange(of: yourSongsText) { _, newValue in
                     brief.yourSongs = newValue
                         .components(separatedBy: .newlines)
                         .map { $0.trimmingCharacters(in: .whitespaces) }
                         .filter { !$0.isEmpty }
                 }
-        } header: {
-            HStack {
-                Text("Your Songs")
-                Spacer()
-                Text("Always kept, even if explicit")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        } footer: {
-            Text("Paste one song per line (Title — Artist).")
-                .font(.footnote)
         }
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 
-    private var mustPlaySection: some View {
-        Section("Must-Play Moments") {
-            ForEach($brief.mustPlay.indices, id: \.self) { index in
-                HStack(spacing: 12) {
-                    TextField("Moment · Time · Song", text: $brief.mustPlay[index])
-                    Button(role: .destructive) {
-                        brief.mustPlay.remove(at: index)
-                    } label: {
-                        Image(systemName: "minus.circle")
-                            .accessibilityLabel("Remove Must-Play Moment")
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
+    private var mustPlayCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Must-Play Moments")
+                .font(.headline)
 
-            Button {
-                brief.mustPlay.append("")
-            } label: {
-                Label("Add Must-Play Moment", systemImage: "plus")
-            }
-            .buttonStyle(.glass)
-        }
-    }
-
-    private var specialDancesSection: some View {
-        Section("Special Dances") {
-            ForEach($brief.dances) { $dance in
-                VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(brief.mustPlay, id: \.self) { item in
+                    let parts = item.split(separator: "·", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                     HStack {
-                        TextField("Dance Name", text: $dance.name)
-                            .font(.headline)
-                        Picker("Kind", selection: $dance.kind) {
-                            ForEach(Moment.Kind.allCases, id: \.self) { kind in
-                                Text(kindLabel(kind)).tag(kind)
-                            }
+                        Text(parts.first ?? item)
+                            .font(.subheadline)
+                        Spacer()
+                        if parts.count > 1 {
+                            Text(parts[1])
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.85))
                         }
-                        .frame(width: 160)
-                        Button(role: .destructive) {
-                            brief.dances.removeAll { $0.id == dance.id }
-                        } label: {
-                            Image(systemName: "trash")
-                                .accessibilityLabel("Remove Special Dance")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-
-                    TextField(
-                        "Songs (comma-separated)",
-                        text: Binding(
-                            get: { dance.songs.joined(separator: ", ") },
-                            set: { value in
-                                dance.songs = value
-                                    .split(separator: ",")
-                                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                                    .filter { !$0.isEmpty }
-                            }
-                        )
-                    )
-
-                    HStack(spacing: 12) {
-                        TextField(
-                            "Start (m:ss)",
-                            text: Binding(
-                                get: { dance.start ?? "" },
-                                set: { dance.start = $0.isEmpty ? nil : $0 }
-                            )
-                        )
-                        TextField(
-                            "End (m:ss)",
-                            text: Binding(
-                                get: { dance.end ?? "" },
-                                set: { dance.end = $0.isEmpty ? nil : $0 }
-                            )
-                        )
-                        TextField("When", text: $dance.when)
-                    }
-
-                    HStack(spacing: 12) {
-                        TextField("Performers", text: $dance.performers)
-                        Toggle("Hold Before", isOn: $dance.holdBefore)
-                            .fixedSize()
                     }
                 }
-                .padding(.vertical, 4)
             }
-
-            Button {
-                brief.dances.append(DanceBrief())
-            } label: {
-                Label("Add Special Dance", systemImage: "plus")
-            }
-            .buttonStyle(.glass)
         }
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
 
-    private var rulesSection: some View {
-        Section("Rules") {
-            Toggle("Songs the AI DJ adds must be clean", isOn: $brief.rules.additionsMustBeClean)
-            Toggle("Blur swear words in lyrics on screen", isOn: $brief.rules.lyricBlur)
-            Toggle("Never play the same artist twice in a row", isOn: $brief.rules.noSameArtistBackToBack)
-            Toggle("Keep your songs even if explicit", isOn: $brief.rules.userPicksAlwaysAllowed)
-            HStack {
-                Text("Max Tempo Stretch")
-                Spacer()
-                Slider(value: $brief.rules.maxStretchPercent, in: 2...12, step: 1)
-                    .frame(width: 160)
-                Text("\(Int(brief.rules.maxStretchPercent.rounded()))%")
-                    .font(.body.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, alignment: .trailing)
+    private var rulesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Rules")
+                .font(.headline)
+
+            VStack(spacing: 8) {
+                ruleRow("Songs the AI DJ adds must be clean", isOn: $brief.rules.additionsMustBeClean)
+                ruleRow("Blur swear words in lyrics on screen", isOn: $brief.rules.lyricBlur)
+                ruleRow("Never play the same artist twice in a row", isOn: $brief.rules.noSameArtistBackToBack)
             }
         }
+        .padding(18)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private func ruleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline)
+            Spacer()
+            Toggle(title, isOn: isOn)
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+        }
+        .frame(height: 28)
     }
 
     // MARK: - Actions
 
-    private func saveBrief() {
+    private func planMyParty() {
         errorMessage = nil
         do {
             let url = try PartyBrief.save(brief, to: saveFolder)
-            statusMessage = "Saved brief to \(url.lastPathComponent)"
+            let prompt = brief.mixingPrompt()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(prompt, forType: .string)
+            statusMessage = "Saved \(url.lastPathComponent) and copied mixing prompt"
         } catch {
             errorMessage = "Could not save brief: \(error.localizedDescription)"
-        }
-    }
-
-    private func copyMixingPrompt() {
-        errorMessage = nil
-        let prompt = brief.mixingPrompt()
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(prompt, forType: .string)
-        statusMessage = "Mixing prompt copied to clipboard"
-    }
-
-    private func kindLabel(_ kind: Moment.Kind) -> String {
-        switch kind {
-        case .performance: "Performance"
-        case .groupDance: "Group Dance"
-        case .coupleDance: "Couple Dance"
-        case .entrance: "Entrance"
-        case .ceremony: "Ceremony"
-        case .announcement: "Announcement"
-        case .slowSong: "Slow Song"
         }
     }
 }
@@ -376,5 +316,5 @@ struct NewPartyBriefView: View {
     NavigationStack {
         NewPartyBriefView(saveFolder: URL.temporaryDirectory)
     }
-    .frame(width: 760, height: 820)
+    .frame(width: 1120, height: 760)
 }

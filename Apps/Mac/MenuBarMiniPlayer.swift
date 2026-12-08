@@ -11,19 +11,15 @@ struct MenuBarMiniPlayer: View {
     let onTogglePlayPause: () -> Void
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
+    var artURL: URL? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.quaternary)
+                CoverImage(url: artURL)
                     .frame(width: 52, height: 52)
-                    .overlay {
-                        Image(systemName: "music.note")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
+                    .clipShape(.rect(cornerRadius: 10))
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     if let nowPlaying {

@@ -61,7 +61,8 @@ struct EncoreMacApp: App {
                               progress: engine.currentTrack.map { engine.trackPosition / max($0.duration, 1) } ?? 0,
                               isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                               onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                              onSkipTo: { model.mode = .nowPlaying; model.showSkipPicker = true })
+                              onSkipTo: { model.mode = .nowPlaying; model.showSkipPicker = true },
+                              artURL: engine.currentTrack?.art.flatMap { model.stageParty?.url.appending(path: $0) })
                 .padding()
                 .frame(width: 320)
         }
@@ -109,6 +110,20 @@ struct EncoreCommands: Commands {
             Divider()
             Button("Install Demo Mix") { Task { try? await model.library.installDemo() } }
         }
+        CommandMenu("Mix") {
+            Button("Check Every Transition") { send(.checkEveryTransition) }
+                .keyboardShortcut("k")
+            Menu("Change Transition Style") {
+                ForEach(Technique.allCases, id: \.self) { technique in
+                    Button(technique.displayName) { send(.changeStyle(technique)) }
+                }
+            }
+            Button("Lock") { send(.toggleLock) }
+                .keyboardShortcut("l")
+            Button("Swap With Next") { send(.swapWithNext) }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            Button("Reset to Original Plan") { send(.resetToOriginalPlan) }
+        }
         CommandMenu("Playback") {
             Button(model.engine.isPlaying ? "Pause" : "Play") { model.engine.togglePlayPause() }
                 .keyboardShortcut(.space, modifiers: [])
@@ -134,6 +149,12 @@ struct EncoreCommands: Commands {
             Button("Party Night Guide") { openWindow(id: "guide") }
             Button("Format Spec") { openWindow(id: "format-spec") }
         }
+    }
+
+    /// Mix commands act on the transition selected in Studio.
+    private func send(_ request: StudioRequest) {
+        model.mode = .studio
+        model.studioRequest = request
     }
 
     private func openMix() {

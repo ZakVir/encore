@@ -4,9 +4,16 @@ import SwiftUI
 
 /// Native macOS Settings window for Encore (`Settings { EncoreSettingsView() }`).
 struct EncoreSettingsView: View {
-    // General
+    enum SettingsTab: Hashable {
+        case general, audio, mixing, cleanRules, computers
+    }
+
+    @State private var selectedTab: SettingsTab = .audio
+
+    // General & Safety
     @AppStorage("general.keepAwake") private var keepMacAwake = true
     @AppStorage("general.backupFallback") private var switchToBackupOnFailure = true
+    @AppStorage("general.backupMixPath") private var backupMixPath = "Desktop/FULL_BACKUP_MIX.mp3"
 
     // Audio
     @AppStorage("audio.mainOutput") private var mainOutputDevice = "PA mixer · USB Audio"
@@ -28,6 +35,9 @@ struct EncoreSettingsView: View {
     @AppStorage("rules.lyricBlur") private var lyricBlur = true
     @AppStorage("rules.noSameArtistBackToBack") private var noSameArtistBackToBack = true
 
+    // Computers
+    @AppStorage("keychain.mac-pairing-code") private var pairingCode = ""
+
     private let libraryRoot: URL
 
     init(libraryRoot: URL = LibraryStore.defaultRoot) {
@@ -35,84 +45,112 @@ struct EncoreSettingsView: View {
     }
 
     var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") {
+        TabView(selection: $selectedTab) {
+            Tab("General", systemImage: "gearshape", value: SettingsTab.general) {
                 generalTab
             }
 
-            Tab("Audio", systemImage: "speaker.wave.2") {
+            Tab("Audio", systemImage: "speaker.wave.2", value: SettingsTab.audio) {
                 audioTab
             }
 
-            Tab("Mic", systemImage: "mic.fill") {
-                micTab
+            Tab("Mixing", systemImage: "waveform", value: SettingsTab.mixing) {
+                mixingTab
             }
 
-            Tab("Skip", systemImage: "forward.end.fill") {
-                skipTab
-            }
-
-            Tab("Clean Rules", systemImage: "checkmark.shield") {
+            Tab("Clean Rules", systemImage: "checkmark.shield", value: SettingsTab.cleanRules) {
                 cleanRulesTab
             }
 
-            Tab("Library", systemImage: "folder") {
-                libraryTab
+            Tab("Computers", systemImage: "display", value: SettingsTab.computers) {
+                computersTab
             }
         }
-        .frame(width: 560, height: 400)
+        .tint(Color.encorePink)
+        .frame(width: 600, height: 500)
     }
 
     // MARK: - General
 
     private var generalTab: some View {
         Form {
-            Section("Playback Safety") {
-                Toggle("Keep Mac awake while playing", isOn: $keepMacAwake)
-                Toggle("Switch to backup mix if anything fails", isOn: $switchToBackupOnFailure)
-                LabeledContent("Backup Mix") {
-                    Text("backup/full_mix.m4a")
-                        .foregroundStyle(.secondary)
-                        .font(.callout.monospaced())
-                }
+            Section("Library Folders") {
+                folderRow(title: "Mixes", url: libraryRoot.appending(path: "Mixes"))
+                folderRow(title: "Inbox", url: libraryRoot.appending(path: "Inbox"))
+                folderRow(title: "Briefs", url: libraryRoot.appending(path: "Briefs"))
             }
         }
         .formStyle(.grouped)
     }
 
-    // MARK: - Audio
+    // MARK: - Audio (matches Settings.png 3 grouped sections)
 
     private var audioTab: some View {
         Form {
-            Section("Output Devices") {
-                Picker("Speakers (Main Output)", selection: $mainOutputDevice) {
+            Section {
+                Picker("Speakers (main output)", selection: $mainOutputDevice) {
                     Text("PA mixer · USB Audio").tag("PA mixer · USB Audio")
                     Text("System Default").tag("System Default")
                     Text("Built-in Speakers").tag("Built-in Speakers")
                 }
+                .accessibilityLabel("Speakers, main output")
 
-                Picker("Headphones (Preview)", selection: $headphoneCueDevice) {
+                Picker("Headphones (preview)", selection: $headphoneCueDevice) {
                     Text("MacBook headphone jack").tag("MacBook headphone jack")
                     Text("USB Audio Cue").tag("USB Audio Cue")
                     Text("None").tag("None")
                 }
+                .accessibilityLabel("Headphones, preview")
+
+                Toggle("Safety limiter", isOn: $safetyLimiterEnabled)
+                    .accessibilityLabel("Safety limiter")
             }
 
             Section {
-                Toggle("Safety Limiter (−1 dBTP)", isOn: $safetyLimiterEnabled)
-            } header: {
-                Text("Master Chain")
-            } footer: {
-                Text("Protects speakers from clipping during transitions and live skips.")
-                    .font(.footnote)
+                LabeledContent("Mic fade out / fade in") {
+                    Text("\(Self.formatSeconds(micFadeOutSeconds)) / \(Self.formatSeconds(micFadeInSeconds))")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .accessibilityLabel("Mic fade out and fade in duration")
+
+                Picker("Emergency skip default timing", selection: $skipDefaultTiming) {
+                    ForEach(SkipTimingOption.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                }
+                .accessibilityLabel("Emergency skip default timing")
+
+                Picker("Skip style for big tempo jumps", selection: $skipTempoJumpStyle) {
+                    ForEach(SkipJumpStyle.allCases) { style in
+                        Text(style.title).tag(style.rawValue)
+                    }
+                }
+                .accessibilityLabel("Skip style for big tempo jumps")
+            }
+
+            Section {
+                Toggle("Keep Mac awake while playing", isOn: $keepMacAwake)
+                    .accessibilityLabel("Keep Mac awake while playing")
+
+                Toggle("Switch to backup mix if anything fails", isOn: $switchToBackupOnFailure)
+                    .accessibilityLabel("Switch to backup mix if anything fails")
+
+                LabeledContent("Backup mix") {
+                    Text(backupMixPath)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .accessibilityLabel("Backup mix path")
             }
         }
         .formStyle(.grouped)
     }
 
-    // MARK: - Mic
+    // MARK: - Mixing
 
-    private var micTab: some View {
+    private var mixingTab: some View {
         Form {
             Section {
                 HStack {
@@ -120,7 +158,8 @@ struct EncoreSettingsView: View {
                     Spacer()
                     Slider(value: $micFadeOutSeconds, in: 0.5...4.0, step: 0.1)
                         .frame(width: 180)
-                    Text(String(format: "%.1f s", micFadeOutSeconds))
+                        .accessibilityLabel("Mic fade out seconds")
+                    Text(Self.formatSeconds(micFadeOutSeconds))
                         .font(.body.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 48, alignment: .trailing)
@@ -131,7 +170,8 @@ struct EncoreSettingsView: View {
                     Spacer()
                     Slider(value: $micFadeInSeconds, in: 0.5...4.0, step: 0.1)
                         .frame(width: 180)
-                    Text(String(format: "%.1f s", micFadeInSeconds))
+                        .accessibilityLabel("Mic fade in seconds")
+                    Text(Self.formatSeconds(micFadeInSeconds))
                         .font(.body.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 48, alignment: .trailing)
@@ -142,7 +182,8 @@ struct EncoreSettingsView: View {
                     Spacer()
                     Slider(value: $micRewindSeconds, in: 0.0...2.0, step: 0.1)
                         .frame(width: 180)
-                    Text(String(format: "%.1f s", micRewindSeconds))
+                        .accessibilityLabel("Rewind on resume seconds")
+                    Text(Self.formatSeconds(micRewindSeconds))
                         .font(.body.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 48, alignment: .trailing)
@@ -153,14 +194,7 @@ struct EncoreSettingsView: View {
                 Text("Equal-power fades pause playback at the exact sample so you can speak on the venue mic, then resume cleanly.")
                     .font(.footnote)
             }
-        }
-        .formStyle(.grouped)
-    }
 
-    // MARK: - Skip
-
-    private var skipTab: some View {
-        Form {
             Section {
                 Picker("Emergency Skip Default Timing", selection: $skipDefaultTiming) {
                     ForEach(SkipTimingOption.allCases) { option in
@@ -197,18 +231,32 @@ struct EncoreSettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - Library
+    // MARK: - Computers
 
-    private var libraryTab: some View {
+    private var computersTab: some View {
         Form {
-            Section("Library Folders") {
-                folderRow(title: "Mixes", url: libraryRoot.appending(path: "Mixes"))
-                folderRow(title: "Inbox", url: libraryRoot.appending(path: "Inbox"))
-                folderRow(title: "Briefs", url: libraryRoot.appending(path: "Briefs"))
+            Section("Pairing Code") {
+                LabeledContent("6-Digit Code") {
+                    Text(pairingCode.isEmpty ? "Not set" : pairingCode)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(pairingCode.isEmpty ? .secondary : .primary)
+                        .textSelection(.enabled)
+                }
+                .accessibilityLabel("Mac pairing code")
+            }
+
+            Section("Paired iPhones") {
+                LabeledContent("Remote Devices") {
+                    Text("Listening on party Wi-Fi")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Paired iPhone status")
             }
         }
         .formStyle(.grouped)
     }
+
+    // MARK: - Helpers
 
     private func folderRow(title: String, url: URL) -> some View {
         HStack {
@@ -236,6 +284,12 @@ struct EncoreSettingsView: View {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         NSWorkspace.shared.open(url)
     }
+
+    private static func formatSeconds(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f s", value)
+            : String(format: "%.1f s", value)
+    }
 }
 
 private enum SkipTimingOption: String, CaseIterable, Identifiable {
@@ -248,14 +302,14 @@ private enum SkipTimingOption: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .nextBar: "On the next bar"
-        case .nextBeat: "Right now (next beat)"
+        case .nextBeat: "Right now"
         case .phraseEnd: "At the end of this phrase"
         }
     }
 }
 
 private enum SkipJumpStyle: String, CaseIterable, Identifiable {
-    case standard
+    case standard = "echo_out"
     case backspin
     case brake
 
@@ -263,7 +317,7 @@ private enum SkipJumpStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .standard: "Standard (Echo Out)"
+        case .standard: "Echo out"
         case .backspin: "Backspin"
         case .brake: "Brake"
         }
