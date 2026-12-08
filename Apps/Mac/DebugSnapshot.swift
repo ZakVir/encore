@@ -63,11 +63,13 @@ enum DebugSnapshot {
             )
 
         case "Main", "Mix":
-            model.openStage(party)
             return AnyView(
                 StageView()
                     .environment(model)
                     .environment(model.library)
+                    .task {
+                        model.openStage(party)
+                    }
             )
 
         case "Queue":
@@ -100,16 +102,34 @@ enum DebugSnapshot {
                     onSkipTo: { _ in },
                     onSeek: { _ in }
                 )
+                .background(
+                    MeshGradient(
+                        width: 3, height: 3,
+                        points: [
+                            [0, 0], [0.5, 0], [1, 0],
+                            [0, 0.5], [0.5, 0.5], [1, 0.5],
+                            [0, 1], [0.5, 1], [1, 1],
+                        ],
+                        colors: [
+                            Color(red: 0.61, green: 0.54, blue: 0.47), Color(red: 0.50, green: 0.54, blue: 0.63), Color(red: 0.50, green: 0.59, blue: 0.55),
+                            Color(red: 0.56, green: 0.45, blue: 0.50), Color(red: 0.63, green: 0.48, blue: 0.53), Color(red: 0.48, green: 0.55, blue: 0.58),
+                            Color(red: 0.49, green: 0.58, blue: 0.50), Color(red: 0.58, green: 0.52, blue: 0.49), Color(red: 0.63, green: 0.54, blue: 0.49),
+                        ]
+                    )
+                    .overlay(Color.black.opacity(0.18))
+                )
+                .environment(\.colorScheme, .dark)
             )
 
         case "MacMic":
-            model.openStage(party)
             return AnyView(
                 StageView()
                     .environment(model)
                     .environment(model.library)
                     .task {
+                        model.openStage(party)
                         model.engine.play()
+                        try? await Task.sleep(for: .milliseconds(500))
                         model.engine.setMic(on: true)
                     }
             )

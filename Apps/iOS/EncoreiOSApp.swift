@@ -25,6 +25,9 @@ struct EncoreiOSApp: App {
                         // Debug: `-play` starts Play on iPhone right away.
                         if args.contains("-play") {
                             model.ensureLoaded()
+                            if let index = args.firstIndex(of: "-seek"), index + 1 < args.count, let seconds = Double(args[index + 1]) {
+                                model.engine.cue(at: seconds)
+                            }
                             model.togglePlayPause()
                             for _ in 0..<12 {
                                 print("[encore] -play: mix=\(model.engine.mixTime) playing=\(model.engine.isPlaying) error=\(model.engine.lastError ?? "none") backup=\(model.engine.isUsingBackup)")

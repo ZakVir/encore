@@ -339,6 +339,7 @@ struct StudioView: View {
                             let x = CGFloat(entry.item.start) * pointsPerSecond + 24
                             let w = max(90, CGFloat(entry.item.end - entry.item.start) * pointsPerSecond)
                             let isSelected = index == selectedIndex
+                            let hasIncomingOverlap = index > 0 && scheduledTracks[index - 1].item.end > entry.item.start
 
                             Button {
                                 selectedIndex = index
@@ -354,7 +355,8 @@ struct StudioView: View {
                                         .monospacedDigit()
                                         .lineLimit(1)
                                 }
-                                .padding(.horizontal, 12)
+                                .padding(.leading, hasIncomingOverlap ? 42 : 12)
+                                .padding(.trailing, 12)
                                 .padding(.vertical, 8)
                                 .frame(width: w, height: 50, alignment: .leading)
                                 .background(

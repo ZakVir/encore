@@ -177,6 +177,13 @@ public final class PlaybackEngine {
 
     public func togglePlayPause() { isPlaying ? pause() : play() }
 
+    /// Sets where playback starts (before the first Play), e.g. to resume a night after a restart.
+    public func cue(at time: Double) {
+        guard !hasStarted else { return }
+        mixTime = min(max(0, time), totalDuration)
+        handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
+    }
+
     public func stop() {
         tick?.invalidate()
         tick = nil

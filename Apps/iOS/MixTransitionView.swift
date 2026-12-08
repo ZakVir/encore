@@ -19,6 +19,8 @@ struct MixTransitionView: View {
     let durationSeconds: Double
     let isPlaying: Bool
     let isMicOn: Bool
+    var outgoingArtURL: URL? = nil
+    var incomingArtURL: URL? = nil
 
     let onPlayPause: () -> Void
     let onMicToggle: () -> Void
@@ -399,52 +401,66 @@ struct MixTransitionView: View {
         .foregroundStyle(.white.opacity(0.68))
     }
 
-    // MARK: - Placeholder Artwork
+    // MARK: - Artwork (real cover art with motif fallback)
 
+    @ViewBuilder
     private var outgoingArtwork: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.72, green: 0.45, blue: 0.42), Color(red: 0.34, green: 0.22, blue: 0.46), Color(red: 0.62, green: 0.18, blue: 0.34)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [Color(red: 0.99, green: 0.82, blue: 0.64), Color(red: 0.85, green: 0.56, blue: 0.42)],
-                        center: .topLeading,
-                        startRadius: 10,
-                        endRadius: 90
-                    )
+        if let url = outgoingArtURL, let image = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            ZStack {
+                LinearGradient(
+                    colors: [Color(red: 0.72, green: 0.45, blue: 0.42), Color(red: 0.34, green: 0.22, blue: 0.46), Color(red: 0.62, green: 0.18, blue: 0.34)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
-                .padding(54)
-                .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color(red: 0.99, green: 0.82, blue: 0.64), Color(red: 0.85, green: 0.56, blue: 0.42)],
+                            center: .topLeading,
+                            startRadius: 10,
+                            endRadius: 90
+                        )
+                    )
+                    .padding(54)
+                    .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
+            }
         }
     }
 
+    @ViewBuilder
     private var incomingArtwork: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.96, green: 0.68, blue: 0.38), Color(red: 0.82, green: 0.36, blue: 0.38)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            GeometryReader { proxy in
-                let w = proxy.size.width
-                let h = proxy.size.height
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: h * 0.68))
-                    path.addQuadCurve(to: CGPoint(x: w, y: h * 0.72), control: CGPoint(x: w * 0.48, y: h * 0.46))
-                    path.addLine(to: CGPoint(x: w, y: h))
-                    path.addLine(to: CGPoint(x: 0, y: h))
-                    path.closeSubpath()
-                }
-                .fill(Color(red: 0.26, green: 0.12, blue: 0.20))
+        if let url = incomingArtURL, let image = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            ZStack {
+                LinearGradient(
+                    colors: [Color(red: 0.96, green: 0.68, blue: 0.38), Color(red: 0.82, green: 0.36, blue: 0.38)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                GeometryReader { proxy in
+                    let w = proxy.size.width
+                    let h = proxy.size.height
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: h * 0.68))
+                        path.addQuadCurve(to: CGPoint(x: w, y: h * 0.72), control: CGPoint(x: w * 0.48, y: h * 0.46))
+                        path.addLine(to: CGPoint(x: w, y: h))
+                        path.addLine(to: CGPoint(x: 0, y: h))
+                        path.closeSubpath()
+                    }
+                    .fill(Color(red: 0.26, green: 0.12, blue: 0.20))
 
-                Circle()
-                    .fill(Color(red: 1.0, green: 0.95, blue: 0.82))
-                    .frame(width: w * 0.18, height: w * 0.18)
-                    .position(x: w * 0.72, y: h * 0.28)
+                    Circle()
+                        .fill(Color(red: 1.0, green: 0.95, blue: 0.82))
+                        .frame(width: w * 0.18, height: w * 0.18)
+                        .position(x: w * 0.72, y: h * 0.28)
+                }
             }
         }
     }

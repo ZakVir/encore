@@ -142,3 +142,21 @@ The sequence runs on the audio clock: step back (diagonal covers), glass card wi
 Remaining:
 1. The covers in the animation are placeholder motifs; they must be the real cover art (pass art URLs).
 2. The scrubber during the mix shows the outgoing song's time; spec C3 step 3: "The scrubber switches to the new track". Fixed by Claude: the incoming position is now passed in.
+
+### Round 2 — Post-fix captures (`*-round2.png`)
+
+- **Setup (`Setup-round2.png`):** `Run of Show` rows (`18:00 Cocktail Hour`, `19:00 Couple's Entrance`, `21:30 Cake Cutting`) now sit cleanly on a single line with zero label wrapping. Matches `Setup.png` hierarchy.
+- **Studio (`Studio-round2.png`):** `TransitionInspector` now fits completely inside the inspector column with zero horizontal clipping (`Technique: Echo Out`, `Length: 8 bars`, `Lane: Vol Out`, `Add Point`, `Preview`, `Lock Transition`, `Reset to Original Plan`). Remaining polish for Round 3: add leading inset on timeline clips that have an incoming overlap so clip titles clear the crossfade curve.
+- **Mix (`Mix-round2.png`):** Renders the full 3-column stage (`Now Playing`, `0:46 until mix` ring, `Echo Out 8 bars`, crossfade curve, `Key 8A → 9A`, `Tempo 124 → 126`, `Up Next`), upcoming moment chip (`Family Dance Medley · in 1:34`), transport bar, `Mic`/`Skip To…`, and `Play Queue` with `Mixing in`. Closely matches `Mix.png`.
+- **Queue (`Queue-round2.png`):** Album artwork and right `Play Queue` sidebar render cleanly; added stage mesh-gradient background in Round 3 so white title/artist text has proper contrast.
+- **Library / Shopping / Settings / MacSkip:** Consistent with Round 1; native macOS tables and grouped forms match the reference structure.
+
+## iHold
+### Round 1 (Claude, `iHold-round1.png`, real playback reaching the hold point; reference left, built right)
+Working: the music fades out at the hold point and waits, the banner shows, and the big red capsule appears.
+Differences:
+1. Banner: reference "Hold point" / "Before Family Dance Medley · waiting"; built "Family Dance Medley" / "Music paused · 0:00".
+2. Subtitle: reference "Performance · plays exactly as cut"; built "Plays exactly as cut".
+3. Line under the scrubber: reference "Music faded out as planned · talk, then tap Start"; built "Paused at 0:00 · fades back in over 2 s".
+4. Button: reference "Start Medley" with a mic icon; built "Start Family Dance Medley" with a play icon. The prompt says "Start <moment>", and the prompt wins on conflicts, so the full name stays. The icon should be the mic.
+5. The cover is dimmed in the built version (correct for Mic on; check whether the reference dims at a hold point: it doesn't).
