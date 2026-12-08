@@ -13,10 +13,12 @@ struct StageQueueView: View {
         let isPlaying: Bool
         let isSkipped: Bool
         let transitionLabel: String?
+        var artURL: URL? = nil
     }
 
     let nowPlayingTitle: String
     let nowPlayingArtist: String
+    var nowPlayingArtURL: URL?
     let currentTime: Double
     let duration: Double
     let isPlaying: Bool
@@ -50,7 +52,7 @@ struct StageQueueView: View {
         VStack(spacing: 20) {
             Spacer()
 
-            artworkPlaceholder
+            artwork
                 .frame(width: 340, height: 340)
                 .clipShape(.rect(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
@@ -70,6 +72,15 @@ struct StageQueueView: View {
             Spacer()
         }
         .padding(32)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        if let url = nowPlayingArtURL, NSImage(contentsOf: url) != nil {
+            CoverImage(url: url)
+        } else {
+            artworkPlaceholder
+        }
     }
 
     private var artworkPlaceholder: some View {
@@ -158,7 +169,7 @@ struct StageQueueView: View {
                 Text("Play Queue")
                     .font(.headline)
                 Spacer()
-                Text("\(queue.count) tracks")
+                Text(queue.count == 1 ? "1 track" : "\(queue.count) tracks")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -181,6 +192,13 @@ struct StageQueueView: View {
                                 }
                             }
                             .frame(width: 20, alignment: .center)
+
+                            if let url = row.artURL {
+                                CoverImage(url: url)
+                                    .frame(width: 36, height: 36)
+                                    .clipShape(.rect(cornerRadius: 6))
+                                    .accessibilityHidden(true)
+                            }
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title)
@@ -215,7 +233,12 @@ struct StageQueueView: View {
                                 .padding(.leading, 30)
                         }
                     }
-                    .listRowBackground(row.isPlaying ? Color.accentColor.opacity(0.14) : Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(row.isPlaying ? Color.black.opacity(0.35) : Color.clear)
+                            .padding(.horizontal, 4)
+                    )
                     .contextMenu {
                         Button {
                             onSkipTo(row.id)

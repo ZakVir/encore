@@ -71,7 +71,8 @@ struct EncoreMacApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            EncoreSettingsView(libraryRoot: library.root)
+            EncoreSettingsView(libraryRoot: library.root,
+                               backupMixURL: (model.stageParty ?? library.parties.first)?.url.appending(path: "backup/full_mix.m4a"))
         }
     }
 
@@ -106,7 +107,7 @@ struct EncoreCommands: Commands {
                 Button("Encore Archive (.encorez)") { exportArchive() }
             }
             .disabled(model.stageParty == nil)
-            Button("Validate Mix") { Task { await model.library.rescan() } }
+            Button("Validate Mix") { validateMix() }
             Button("Re-render Changes") { renderBackup() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
@@ -120,9 +121,9 @@ struct EncoreCommands: Commands {
                     Button(technique.displayName) { send(.changeStyle(technique)) }
                 }
             }
-            Button("Lock") { send(.toggleLock) }
+            Button("Lock Transition") { send(.toggleLock) }
                 .keyboardShortcut("l")
-            Button("Swap With Next") { send(.swapWithNext) }
+            Button("Swap With Next Song") { send(.swapWithNext) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             Button("Reset to Original Plan") { send(.resetToOriginalPlan) }
         }
@@ -137,7 +138,7 @@ struct EncoreCommands: Commands {
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(model.engine.pendingSkip == nil)
             Divider()
-            Button("Play Backup Mix") { model.engine.playBackupMix() }
+            Button("Play Backup Mix") { playBackupMix() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
         }
         CommandGroup(before: .sidebar) {
@@ -176,6 +177,46 @@ struct EncoreCommands: Commands {
         }
     }
 
+    /// File › Validate Mix: checks the open party and reports in an alert.
+    private func validateMix() {
+        guard let party = model.stageParty ?? model.library.parties.first else {
+            showAlert(title: "Validate Mix", message: "Open a mix first.")
+            return
+        }
+        guard let manifest = party.manifest else {
+            showAlert(title: "Couldn’t Validate \(party.name)", message: party.loadError ?? "This mix couldn’t be read.", style: .warning)
+            return
+        }
+        let report = Validator(packageURL: party.url).validate(manifest)
+        showAlert(title: report.isValid ? "\(party.name): Valid" : "\(party.name): Needs Attention",
+                  message: report.readableText, style: report.isValid ? .informational : .warning)
+    }
+
+    /// Playback › Play Backup Mix: only if a backup has been rendered.
+    private func playBackupMix() {
+        guard let party = model.stageParty ?? model.library.parties.first else {
+            showAlert(title: "No Mix Open", message: "Open a mix first.")
+            return
+        }
+        let backup = party.url.appending(path: "backup/full_mix.m4a")
+        guard FileManager.default.fileExists(atPath: backup.path(percentEncoded: false)) else {
+            showAlert(title: "No backup mix yet",
+                      message: "Render one first: use Studio › Re-render, or File › Re-render Changes. Then Play Backup Mix will work.",
+                      style: .warning)
+            return
+        }
+        model.engine.playBackupMix()
+    }
+
+    private func showAlert(title: String, message: String, style: NSAlert.Style = .informational) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = style
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
     private func exportArchive() {
         guard let party = model.stageParty else { return }
         let panel = NSSavePanel()
@@ -189,20 +230,90 @@ struct EncoreCommands: Commands {
 struct HelpDocumentView: View {
     let resource: String
 
+    private enum Block {
+        case heading(Int, String)
+        case bullet(String, indent: Int)
+        case paragraph(String)
+        case code(String)
+    }
+
     var body: some View {
         ScrollView {
-            Text(markdown)
-                .textSelection(.enabled)
-                .frame(maxWidth: 720, alignment: .leading)
-                .padding(32)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                    row(block)
+                }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 560, minHeight: 600)
     }
 
-    private var markdown: AttributedString {
+    @ViewBuilder
+    private func row(_ block: Block) -> some View {
+        switch block {
+        case .heading(1, let text):
+            Text(inline(text)).font(.largeTitle.bold()).padding(.top, 4)
+        case .heading(2, let text):
+            Text(inline(text)).font(.title2.bold()).padding(.top, 14)
+        case .heading(_, let text):
+            Text(inline(text)).font(.headline).padding(.top, 6)
+        case .bullet(let text, let indent):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("•").foregroundStyle(.secondary)
+                Text(inline(text))
+            }
+            .padding(.leading, CGFloat(indent) * 18)
+        case .paragraph(let text):
+            Text(inline(text)).font(.body)
+        case .code(let text):
+            Text(text)
+                .font(.system(.callout, design: .monospaced))
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        }
+    }
+
+    private func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
+    private var blocks: [Block] {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return "Not found." }
-        return (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [.paragraph("Not found.")] }
+        var result: [Block] = []
+        var code: [String]?
+        for raw in text.components(separatedBy: .newlines) {
+            if raw.hasPrefix("```") {
+                if let lines = code { result.append(.code(lines.joined(separator: "\n"))); code = nil } else { code = [] }
+                continue
+            }
+            if code != nil { code?.append(raw); continue }
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("### ") {
+                result.append(.heading(3, String(trimmed.dropFirst(4))))
+            } else if trimmed.hasPrefix("## ") {
+                result.append(.heading(2, String(trimmed.dropFirst(3))))
+            } else if trimmed.hasPrefix("# ") {
+                result.append(.heading(1, String(trimmed.dropFirst(2))))
+            } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                let leading = raw.prefix { $0 == " " }.count
+                result.append(.bullet(String(trimmed.dropFirst(2)), indent: leading / 2))
+            } else if trimmed.hasPrefix("|") {
+                // Tables: show as plain monospaced rows, skipping the divider row.
+                if trimmed.allSatisfy({ "|-: ".contains($0) }) { continue }
+                result.append(.code(trimmed))
+            } else {
+                result.append(.paragraph(trimmed))
+            }
+        }
+        if let lines = code { result.append(.code(lines.joined(separator: "\n"))) }
+        return result
     }
 }
 

@@ -38,10 +38,19 @@ final class PhoneSystemIntegration {
         commands.previousTrackCommand.isEnabled = false
         commands.changePlaybackPositionCommand.isEnabled = false
         loop = Task { [weak self] in
+            // A relaunch leaves the last run's activities on screen: end them all before starting a new one.
+            await Self.endAllActivities()
             while !Task.isCancelled {
                 await self?.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private static func endAllActivities() async {
+        for existing in Activity<EncoreActivityAttributes>.activities {
+            nonisolated(unsafe) let old = existing // ActivityKit isn't Sendable-annotated yet
+            await old.end(nil, dismissalPolicy: .immediate)
         }
     }
 
@@ -75,13 +84,12 @@ final class PhoneSystemIntegration {
 
     private func updateActivity(_ model: PhoneModel) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let active = model.isPlaying || model.mic.isOn || model.mode == .remote && model.nowTrack != nil
+        let active = model.isPlaying || model.mic.isOn
         guard active, let now = model.nowTrack, let manifest = model.manifest else {
-            if let activity {
-                self.activity = nil
-                nonisolated(unsafe) let ending = activity // ActivityKit isn't Sendable-annotated yet
-                await ending.end(nil, dismissalPolicy: .immediate)
+            if activity != nil || !Activity<EncoreActivityAttributes>.activities.isEmpty {
+                activity = nil
                 lastState = nil
+                await Self.endAllActivities()
             }
             return
         }
@@ -90,7 +98,7 @@ final class PhoneSystemIntegration {
         let mixAt = Date(timeIntervalSinceNow: (transition?.secondsUntil ?? 0).rounded())
         let state = EncoreActivityAttributes.ContentState(nowTitle: now.title, nextTitle: model.nextTrack?.title ?? "",
                                                           transitionStyle: transition?.style ?? "",
-                                                          mixAt: mixAt, micOn: model.mic.isOn, micSince: model.mic.since)
+                                                          mixAt: mixAt, micOn: model.mic.isOn, micSince: model.mic.isOn ? model.mic.since : nil)
         if let last = lastState, last.nowTitle == state.nowTitle, last.micOn == state.micOn, last.nextTitle == state.nextTitle,
            abs(last.mixAt.timeIntervalSince(state.mixAt)) < 3 {
             return
@@ -100,6 +108,7 @@ final class PhoneSystemIntegration {
             nonisolated(unsafe) let current = activity // ActivityKit isn't Sendable-annotated yet
             await current.update(ActivityContent(state: state, staleDate: nil))
         } else {
+            await Self.endAllActivities() // never stack a second one
             activity = try? Activity.request(attributes: EncoreActivityAttributes(partyName: manifest.event.name),
                                              content: ActivityContent(state: state, staleDate: nil))
         }

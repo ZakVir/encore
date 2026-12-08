@@ -65,10 +65,11 @@ final class LibraryStore {
             }.filter { $0.pathExtension == EncorePackage.fileExtension }
             return urls.map(Self.load).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }.value
-        // Toast for anything new or changed since the last scan (not on first launch).
+        // Toast and Import sheet for a party that newly arrived since the last scan (not on first launch).
+        // Edits saved from inside the app (Studio) change the manifest in place; those must not reopen the sheet.
         if hasScannedOnce {
-            let old = Dictionary(parties.map { ($0.url, $0.manifest) }, uniquingKeysWith: { a, _ in a })
-            if let arrived = found.first(where: { old[$0.url] == nil || old[$0.url]! != $0.manifest }) {
+            let old = Set(parties.map(\.url))
+            if let arrived = found.first(where: { !old.contains($0.url) }) {
                 toast = arrived.summary?.toastLine ?? "\(arrived.name) couldn’t be opened. See Needs Your Eye."
                 self.arrived = arrived
             }

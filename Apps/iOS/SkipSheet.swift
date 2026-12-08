@@ -102,7 +102,7 @@ struct SkipSheet: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(timing.displayName)
+                    Text(Self.title(for: timing))
                         .font(.body)
                         .foregroundStyle(.primary)
                     Text(detailText(for: timing))
@@ -123,6 +123,24 @@ struct SkipSheet: View {
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
+    /// Sentence case, as the reference shows ("On the next bar").
+    private static func title(for timing: SkipTiming) -> String {
+        switch timing {
+        case .nextBeat: "Right now"
+        case .nextBar: "On the next bar"
+        case .phraseEnd: "At the end of this phrase"
+        }
+    }
+
+    /// Used when no plan was passed in (e.g. a moment is playing and nothing can be planned from it).
+    private static func fallbackSubtitle(for timing: SkipTiming) -> String {
+        switch timing {
+        case .nextBeat: "Cuts in on the next beat"
+        case .nextBar: "Blends in on the next bar"
+        case .phraseEnd: "Waits for the phrase to finish"
+        }
+    }
+
     private func detailText(for timing: SkipTiming) -> String {
         var parts: [String] = []
         if let plan = plans[timing] {
@@ -137,7 +155,7 @@ struct SkipSheet: View {
         } else if let reason = plans[timing]?.reason, parts.isEmpty {
             parts.append(reason)
         }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? Self.fallbackSubtitle(for: timing) : parts.joined(separator: " · ")
     }
 
     private var bottomActions: some View {

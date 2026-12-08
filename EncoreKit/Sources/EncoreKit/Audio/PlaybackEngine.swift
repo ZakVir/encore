@@ -177,6 +177,9 @@ public final class PlaybackEngine {
     public func play() {
         guard package != nil else { return }
         if mic.isOn { setMic(on: false); return }
+        // The night already played to the end (or was stopped there): start it again from the top,
+        // rather than starting the clock past the last song and sitting silent.
+        if !hasStarted, mixTime >= totalDuration - 0.25 { rewindToStart() }
         do {
             if !engine.isRunning { try engine.start() }
             if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
@@ -314,7 +317,16 @@ public final class PlaybackEngine {
             commitSkip(plan, at: at)
         }
         fillSchedule()
-        if now >= totalDuration + 1, isPlaying { stop() }
+        if now >= totalDuration + 1, isPlaying { stop(); rewindToStart() }
+    }
+
+    /// Back to the first song with the original plan: skips, hold points and the mic reset.
+    private func rewindToStart() {
+        if let package { timeline = MixSchedule(manifest: package.manifest).items }
+        mixTime = 0
+        skippedItemIDs = []
+        handledHolds = []
+        mic = MicState()
     }
 
     // MARK: Scheduling

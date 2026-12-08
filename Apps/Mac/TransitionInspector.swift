@@ -62,11 +62,9 @@ struct TransitionInspector: View {
                         .font(.body.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                if !transition.reason.isEmpty {
-                    Text(transition.reason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(styleNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -107,6 +105,10 @@ struct TransitionInspector: View {
             }
 
             Section("Protection") {
+                if transition.locked {
+                    Label("Locked", systemImage: "lock.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
                 Toggle("Lock Transition", isOn: $transition.locked)
 
                 Button(role: .destructive, action: onReset) {
@@ -118,6 +120,20 @@ struct TransitionInspector: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 300)
+    }
+
+    /// What this style does, plus the planner's reason, unless that reason describes a different style.
+    private var styleNote: String {
+        let description = transition.technique.styleDescription
+        let reason = transition.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reason.isEmpty else { return description }
+        let lowered = reason.lowercased()
+        func mentions(_ technique: Technique) -> Bool {
+            lowered.contains(technique.displayName.lowercased())
+                || lowered.contains(technique.rawValue.replacingOccurrences(of: "_", with: " "))
+        }
+        let mentionsOther = Technique.allCases.contains { $0 != transition.technique && mentions($0) }
+        return mentionsOther && !mentions(transition.technique) ? description : "\(description) \(reason)"
     }
 
     // MARK: - Curve Editor
@@ -232,8 +248,21 @@ struct TransitionPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Transition")
-                .font(.headline)
+            HStack {
+                Text("Transition")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    transition.locked.toggle()
+                } label: {
+                    Label(transition.locked ? "Locked" : "Unlocked",
+                          systemImage: transition.locked ? "lock.fill" : "lock.open")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(transition.locked ? .primary : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(transition.locked ? "Unlock this transition to edit it" : "Lock this transition")
+            }
 
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                 GridRow {
@@ -281,6 +310,7 @@ struct TransitionPopover: View {
                     .onChange(of: transition.stems.outgoing) { _, _ in transition.dirty = true }
                 }
             }
+            .tint(.primary)
             .disabled(transition.locked)
 
             HStack(spacing: 10) {
@@ -293,8 +323,28 @@ struct TransitionPopover: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(18)
+        .padding(16)
         .frame(width: 300)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+}
+
+extension Technique {
+    /// One plain sentence on what the style does.
+    var styleDescription: String {
+        switch self {
+        case .blend: "Both songs play together while the bass swaps from one to the other."
+        case .quickBlend: "A short overlap that brings the next song in quickly."
+        case .cut: "A clean cut to the next song on the downbeat."
+        case .echoOut: "The outgoing song trails off in an echo as the next one starts."
+        case .filterSweep: "A filter sweeps the outgoing song away as the next one comes in."
+        case .vocalDrop: "The outgoing vocals drop out before the next song arrives."
+        case .acapellaTease: "Only the vocals of the next song play first, then the full song drops in."
+        case .backspin: "The outgoing song spins back before the next one starts."
+        case .brake: "The outgoing song slows to a stop before the next one starts."
+        case .bridgeEdit: "A short edit bridges the two songs."
+        case .fade: "The outgoing song fades out as the next one fades in."
+        }
     }
 }
 
@@ -318,7 +368,6 @@ struct TransitionPopover: View {
 
     HStack(spacing: 24) {
         TransitionPopover(transition: $transition, onPreview: {}, onEditCurves: {})
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
         TransitionInspector(transition: $transition, onReset: {}, onPreview: {})
             .frame(width: 340, height: 520)
     }

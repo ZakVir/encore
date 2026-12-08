@@ -1,59 +1,50 @@
 # Party Night Guide
 
-Encore plays your entire pre-made mix from start to finish on your Mac. Everything is already planned and rendered, so you only need to think about two live controls during the night: the **Mic button** for announcements and **Emergency Skip** if you need to jump to another song.
+Encore plays your whole pre-made mix from start to finish on your Mac. Everything is already planned and rendered, so during the night you only need two live controls: **Mic** for announcements and **Skip To** if you need to jump to another song.
 
 ## Before guests arrive
 
-Run through the **Party Checklist** in Encore before the room fills up:
+Open **Tonight** (⌘1) and run through the **Party Checklist**:
 
-- **Power:** Plug your Mac into wall power and keep it plugged in all night. Encore automatically prevents the Mac from sleeping while Stage is open.
-- **Wi-Fi:** Turn off regular venue Wi-Fi on your Mac and join only your travel router's main Wi-Fi network (never a Guest network). Join the same network on your iPhone, pause large background syncs, and run **Settings > Computers > Party Network** to confirm both devices see each other.
-- **Focus:** Turn on Focus (Do Not Disturb) on the Mac so notification sounds and banners do not interrupt the room or the screen.
-- **Backup mix:** Confirm `backup/full_mix.m4a` is exported and ready inside the `.encore` package (or export a copy via **File > Export > Backup Mix**).
-- **Sound check:** In **Settings > Audio**, select the venue speakers as your main output, play a few seconds of a track, and test the Mic button once to confirm the fade sounds clean.
-- **Volume:** Set the Mac output and venue mixer to a comfortable starting level with headroom for the dance floor later in the night.
+- **Power:** Keep your Mac plugged in all night. Encore stops the Mac from sleeping while it plays.
+- **Wi-Fi:** Join your travel router's main network (not a Guest network) on both the Mac and the iPhone, and pause big background syncs.
+- **Focus:** Turn on Focus (Do Not Disturb) so notifications stay quiet.
+- **Backup mix:** Make sure `backup/full_mix.m4a` exists. Choose **File › Export › Backup Mix** or **File › Re-render Changes** if it does not.
+- **Sound check:** In **Settings › Audio**, pick the venue speakers, play a few seconds, and try Mic once.
+- **Volume:** Start the Mac and the venue mixer at a comfortable level with room to grow.
 
 ## Starting the night
 
-Open your party from the Library and click **Open Stage**. You can switch between **Mix**, **Lyrics**, and **Queue** in the toolbar, or enter Full Screen. Press **Space** (or click Play) to start the mix. Once playing, Encore moves through every block, transition, and scheduled moment automatically.
+Pick your party on **Tonight** and press **Play** (or **Space**). Open **Now Playing** (⌘2) to see the song, lyrics and queue, and **Studio** (⌘3) to review or change transitions. Encore moves through every block, transition and moment on its own.
 
-## Using the Mic button
+## Using Mic
 
-Whenever someone needs to make an announcement, press the **Mic button** once. Encore fades the music out smoothly over **1.5 seconds** and pauses playback at that exact spot. Encore does not record or route the venue microphone—just speak on the house mic.
+For an announcement, press **Mic** (or the **M** key). Music fades out over 1.5 seconds and pauses on the spot. Encore does not record or route the venue microphone, so speak on the house mic.
 
-Press the button again when the announcement is finished. The music resumes from the exact same spot and fades back in smoothly over **2 seconds**. If you paused mid-transition, the transition finishes cleanly as planned.
+Press **Resume Music** when you finish. The music picks up where it stopped and fades in over 2 seconds. While Mic is on, the button turns red, a timer shows the pause, and upcoming times move later.
 
-You can trigger the Mic button from anywhere:
+You can use Mic from the Now Playing screen, **Playback › Mic On**, the menu bar player, or the iPhone (Now Playing, the Lock Screen, the Dynamic Island, Control Center).
 
-- **On the Mac:** Click the **Mic** button in the transport bar, press the **M** key, use **Playback > Mic On/Off**, or click the menu bar mini player.
-- **On the iPhone:** Tap the **Mic** button on Now Playing, the mini player, the **Lock Screen** Live Activity, the Dynamic Island, or Control Center.
+## Moments
 
-While the mic is active, the button turns red and reads **Resume Music**, a calm timer shows how long the music has been paused, and all upcoming times shift forward automatically.
+Special dances and ceremonies play when the mix reaches them. If a moment has a hold point, the music fades out and waits. The button reads **Start** followed by the moment's name. Press it when everyone is ready, and the mix continues afterward.
 
-## Hold points and moments
+## Skip To
 
-Special dances and ceremonies play automatically when the mix reaches them—the outgoing song clears out as planned, and the performance edit plays exactly as cut with nothing mixed into it.
+To jump to any song, press **⌘→**, use **Skip To…** in the menu bar player, or choose **Playback › Skip To…**. Pick a song, choose the timing, and confirm:
 
-If a moment has a **hold point** before it, Encore fades the music out and pauses by itself when it reaches that spot. The Mic button changes to read **Start <moment>** (for example, **Start Couple Dance**). When everyone is in place, press it once on the Mac or iPhone to begin the moment. When the moment ends, the mix continues in the planned order.
+- **Right Now:** on the next beat.
+- **Next Bar:** on the next downbeat (the default).
+- **End of Phrase:** at the end of the current phrase, the smoothest hand-off.
 
-## Emergency skip
-
-If you need to jump to any song from any point in the night, tap a song in the Queue and choose **Skip Here**, or press **Command-Right Arrow** (or the Skip button) to search every song in the mix.
-
-A confirmation sheet shows the transition technique Encore will build live and lets you choose the timing:
-
-- **Right Now:** Transitions on the next beat.
-- **Next Bar:** Transitions on the next downbeat (default).
-- **End of Phrase:** Transitions at the end of the current musical phrase for the smoothest hand-off.
-
-After you confirm, a countdown appears. You can cancel the skip at any time before it starts by pressing **Esc** (or tapping **Cancel**). After the skip lands, the mix continues in the planned order from that song.
+A countdown appears. Press **Esc** to cancel before it starts. After the skip, the mix continues in order from that song.
 
 ## If something goes wrong
 
-- **Your iPhone disconnects:** The Mac is the source of truth and plays locally from disk, so the music keeps playing without interruption. The Mac's **Mic** (`M`) and **Skip** (`Command-Right Arrow`) controls keep working normally, and the iPhone reconnects automatically when the network returns.
-- **The audio engine fails:** Encore automatically falls back to playing `backup/full_mix.m4a` so the room never goes silent.
-- **Manual backup mix:** If you ever want to switch to the continuous backup mix yourself, press **Option-Command-B** (or choose **Playback > Play Backup Mix**).
+- **iPhone disconnects:** The Mac plays from its own disk, so the music keeps going. Mic (**M**) and Skip To (**⌘→**) still work, and the iPhone reconnects when the network returns.
+- **The audio engine fails:** Encore falls back to `backup/full_mix.m4a`.
+- **Switch to the backup yourself:** Choose **Playback › Play Backup Mix** (⌥⌘B).
 
 ## After the party
 
-Press **Space** to stop playback, turn down the venue mixer before unplugging the Mac, and turn Focus off when you are ready. Your `.encore` file remains untouched in `~/Music/Encore/Mixes/`.
+Press **Space** to stop, turn down the venue mixer before unplugging, and turn Focus off. Your `.encore` file stays in `~/Music/Encore/Mixes/`.

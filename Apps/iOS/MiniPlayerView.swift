@@ -8,6 +8,9 @@ struct MiniPlayerView: View {
     var artURL: URL? = nil
     let isPlaying: Bool
     let micOn: Bool
+    /// At a hold point the mic button is a Start button for the waiting moment ("Start <name>").
+    var isHold: Bool = false
+    var holdMomentName: String? = nil
     let onTap: () -> Void
     let onPlayPause: () -> Void
     let onMicToggle: () -> Void
@@ -90,16 +93,17 @@ struct MiniPlayerView: View {
 
     private var micButton: some View {
         Button(action: onMicToggle) {
-            Image(systemName: micOn ? "mic.fill" : "mic")
+            Image(systemName: isHold ? "play.fill" : (micOn ? "mic.fill" : "mic"))
                 .contentTransition(.symbolEffect(.replace))
                 .modifier(MicBounce(trigger: micOn))
                 .font(micOn ? .body.weight(.semibold) : .body.weight(.medium))
                 .foregroundStyle(micOn ? Color.white : Color.primary)
                 .frame(width: 36, height: 36)
-                .background(micOn ? Color.red : Color.clear, in: .circle)
+                .background(micOn ? (isHold ? Color.pink : Color.red) : Color.clear, in: .circle)
         }
         .buttonStyle(.pressable)
-        .accessibilityLabel(micOn ? "Mic On, Resume Music" : "Mic, Fade Music Out for an Announcement")
+        .accessibilityLabel(isHold ? (holdMomentName.map { "Start \($0)" } ?? "Start")
+                            : (micOn ? "Mic On, Resume Music" : "Mic, Fade Music Out for an Announcement"))
     }
 }
 

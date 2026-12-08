@@ -175,9 +175,18 @@ final class PhoneModel {
             return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
                 .compactMap { manifest.tracks[$0.trackID] }
         }
-        let order = manifest.playOrder
-        guard let id = remoteNowID, let index = order.firstIndex(of: id) else { return order.compactMap { manifest.tracks[$0] } }
-        return order[(index + 1)...].compactMap { manifest.tracks[$0] }
+        // Remote: follow the schedule (moments included), as the Mac does.
+        let items = MixSchedule(manifest: manifest).items
+        guard let id = remoteNowID, let index = items.firstIndex(where: { ($0.momentID ?? $0.trackID) == id || $0.trackID == id }) else {
+            return items.compactMap { manifest.displayTrack(for: $0.momentID ?? $0.trackID) }
+        }
+        return items[(index + 1)...].compactMap { manifest.displayTrack(for: $0.momentID ?? $0.trackID) }
+    }
+
+    /// Opens Now Playing, even if a request is already pending (the flag is reset first so the change always fires).
+    func requestNowPlaying() {
+        nowPlayingRequested = false
+        nowPlayingRequested = true
     }
 
     // MARK: Controls (same in both modes)
@@ -203,8 +212,12 @@ final class PhoneModel {
     func skipPlans(to target: Track) -> [SkipTiming: SkipPlan] {
         guard let manifest, let now = nowTrack else { return [:] }
         let planner = SkipPlanner()
+        let nowIsMoment = manifest.tracks[now.id] == nil
         return Dictionary(uniqueKeysWithValues: SkipTiming.allCases.compactMap { timing in
-            (try? planner.plan(manifest: manifest, from: now.id, at: position, to: target.id, timing: timing)).map { (timing, $0) }
+            var plan = try? planner.plan(manifest: manifest, from: now.id, at: position, to: target.id, timing: timing)
+            // A moment is current: it isn't a manifest track, so plan from its stand-in track (same beat grid as its source).
+            if plan == nil, nowIsMoment { plan = try? planner.plan(from: now, at: position, to: target, timing: timing, outOfPerformance: manifest.moment(id: now.id)?.kind == .performance) }
+            return plan.map { (timing, $0) }
         })
     }
 

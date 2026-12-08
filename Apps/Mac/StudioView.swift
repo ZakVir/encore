@@ -3,9 +3,8 @@ import SwiftUI
 
 struct StudioView: View {
     let party: PartyItem
-    var onUndo: () -> Void = {}
-    var onRedo: () -> Void = {}
-    var onRerender: () -> Void = {}
+    /// Called with the id of the outgoing transition of the clip the user selects, so the editor's card follows it.
+    var onSelectTransition: (String) -> Void = { _ in }
 
     @State private var selectedIndex: Int = 0
     @Environment(AppModel.self) private var model
@@ -44,8 +43,10 @@ struct StudioView: View {
         return manifest.transitions.first { $0.from == activeTrack.id && $0.to == nextTrack.id }
     }
 
-    private var dirtyCount: Int {
-        manifest?.transitions.filter(\.dirty).count ?? 0
+    /// True only when the engine is playing this party and the selected clip is the track it is on right now.
+    private var selectedIsEngineCurrent: Bool {
+        guard model.engine.package?.url == party.url, let current = model.engine.currentItem, let active = activeTrack else { return false }
+        return current.trackID == active.id
     }
 
     var body: some View {
@@ -82,33 +83,9 @@ struct StudioView: View {
                 )
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .automatic) {
-                Button(action: onUndo) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .accessibilityLabel("Undo")
-                }
-                .help("Undo")
-
-                Button(action: onRedo) {
-                    Image(systemName: "arrow.uturn.forward")
-                        .accessibilityLabel("Redo")
-                }
-                .help("Redo")
-            }
-
-            ToolbarSpacer(.fixed)
-
-            ToolbarItem(placement: .primaryAction) {
-                Button(action: onRerender) {
-                    Label(
-                        dirtyCount > 0 ? "Re-render \(dirtyCount) Changes" : "Re-render",
-                        systemImage: "circle.fill"
-                    )
-                }
-                .buttonStyle(.glassProminent)
-                .help("Re-render modified transitions")
-            }
+        .onAppear { if let id = activeTransition?.id { onSelectTransition(id) } }
+        .onChange(of: activeTransition?.id) { _, id in
+            if let id { onSelectTransition(id) }
         }
     }
 
@@ -156,10 +133,10 @@ struct StudioView: View {
                             .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
                             .padding(8)
                     }
-                    .accessibilityLabel("Now Playing artwork")
+                    .accessibilityLabel(selectedIsEngineCurrent ? "Now Playing artwork" : "Selected track artwork")
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Now Playing")
+                    Text(selectedIsEngineCurrent ? "Now Playing" : "Selected")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(activeTrack?.title ?? "No Track Selected")
@@ -214,7 +191,7 @@ struct StudioView: View {
         let label: String
         if let t = activeTransition {
             // Countdown when this is the transition the engine is heading into (reference: "Echo Out · 8 bars · 0:42").
-            if let status = model.engine.transitionStatus, status.transition.id == t.id, status.progress == 0 {
+            if model.engine.package?.url == party.url, let status = model.engine.transitionStatus, status.transition.id == t.id, status.progress == 0 {
                 label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars · \(ManifestSummary.clock(status.secondsUntil))"
             } else {
                 label = "\(displayTechnique(t.technique)) · \(t.lengthBars) bars"

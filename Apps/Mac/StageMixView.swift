@@ -31,6 +31,8 @@ struct StageUpcomingMoment: Identifiable, Hashable, Sendable {
 
 struct StageTransitionInfo: Hashable, Sendable {
     let countdownText: String
+    /// "until mix" before the mix starts, "left in mix" while it is in progress.
+    var caption: String = "until mix"
     let progress: Double
     let techniqueName: String
     let detailText: String
@@ -45,18 +47,34 @@ struct StageMixView: View {
     let upNext: Track?
     let transition: StageTransitionInfo?
     let queue: [Track]
+    /// The party package folder; cover art paths are resolved against it.
+    var partyURL: URL?
     var upcomingMoments: [StageUpcomingMoment] = []
     let elapsed: Double
     var mixStartFraction: Double = 0.78
     let isPlaying: Bool
     let isMicOn: Bool
-    var micPausedElapsed: String = "0:24"
+    /// When the mic went on (drives the live "Music paused at … · m:ss" timer).
+    var micSince: Date?
+    /// Set when the mic is held at a hold point: the moment the button will start.
+    var holdMomentName: String?
     @Binding var stageMode: StageMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onTogglePlayPause: () -> Void
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
     let onSkipToTrack: (Track) -> Void
+
+    private func artURL(_ track: Track?) -> URL? {
+        guard let art = track?.art else { return nil }
+        return partyURL?.appending(path: art)
+    }
+
+    private var micButtonTitle: String {
+        guard isMicOn else { return "Mic" }
+        if let holdMomentName { return "Start \(holdMomentName)" }
+        return "Resume Music"
+    }
 
     var body: some View {
         ZStack {
@@ -169,13 +187,25 @@ struct StageMixView: View {
                 .accessibilityLabel("Mic active")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Mic on")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text("Music paused at \(elapsed.clockString) · \(micPausedElapsed)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                if let holdMomentName {
+                    Text("Hold point")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("Before \(holdMomentName) · waiting")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Mic on")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let seconds = micSince.map { max(0, context.date.timeIntervalSince($0)) } ?? 0
+                        Text("Music paused at \(elapsed.clockString) · \(ManifestSummary.clock(seconds))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
             }
         }
         .padding(.vertical, 8)
@@ -215,7 +245,7 @@ struct StageMixView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            artworkTile(style: style)
+            artworkTile(style: style, track: track)
                 // Mic on: the decks step back (frame MacMic).
                 .opacity(isMicOn ? 0.55 : 1)
                 .saturation(isMicOn ? 0.6 : 1)
@@ -240,7 +270,16 @@ struct StageMixView: View {
     }
 
     @ViewBuilder
-    private func artworkTile(style: DeckArtStyle) -> some View {
+    private func artworkTile(style: DeckArtStyle, track: Track) -> some View {
+        if let url = artURL(track), NSImage(contentsOf: url) != nil {
+            CoverImage(url: url)
+        } else {
+            placeholderTile(style: style)
+        }
+    }
+
+    @ViewBuilder
+    private func placeholderTile(style: DeckArtStyle) -> some View {
         switch style {
         case .nowPlaying:
             ZStack {
@@ -302,14 +341,14 @@ struct StageMixView: View {
                         .font(.title2.bold())
                         .monospacedDigit()
                         .foregroundStyle(.primary)
-                    Text("until mix")
+                    Text(info.caption)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
             .frame(width: 92, height: 92)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(info.countdownText) until mix")
+            .accessibilityLabel("\(info.countdownText) \(info.caption)")
 
             VStack(spacing: 2) {
                 Text(info.techniqueName)
@@ -440,44 +479,47 @@ struct StageMixView: View {
 
     /// Mic · Skip To row (frame Mix); with the mic on, a red "Resume Music  M" capsule appears below it (frame MacMic).
     private var actionRow: some View {
-        GlassEffectContainer(spacing: 10) {
-            VStack(spacing: 18) {
-                HStack(spacing: 10) {
-                    Button(action: onToggleMic) {
-                        Label("Mic", systemImage: "mic.fill")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
-
-                    Button(action: onSkipTo) {
-                        Label("Skip To…", systemImage: "forward.fill")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("Skip To")
-
-                    Text("M fades the music out · press again to fade back in")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        VStack(spacing: 18) {
+            HStack(spacing: 10) {
+                Button(action: onToggleMic) {
+                    Label("Mic", systemImage: "mic.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .accessibilityLabel(micButtonTitle)
 
-                if isMicOn {
-                    Button(action: onToggleMic) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "mic.fill")
-                            Text("Resume Music")
-                            Text("M").font(.caption.weight(.semibold)).opacity(0.7)
-                        }
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.red)
-                    .accessibilityLabel("Resume Music")
-                    .transition(.scale.combined(with: .opacity))
+                Button(action: onSkipTo) {
+                    Label("Skip To…", systemImage: "forward.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .accessibilityLabel("Skip To")
+
+                Text("M fades the music out · press again to fade back in")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if isMicOn {
+                Button(action: onToggleMic) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "mic.fill")
+                        Text(micButtonTitle)
+                        Text("M").font(.caption.weight(.semibold)).opacity(0.7)
+                    }
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(.red)
+                .accessibilityLabel(micButtonTitle)
+                .transition(.scale.combined(with: .opacity))
             }
         }
     }
@@ -491,7 +533,7 @@ struct StageMixView: View {
                     .font(.headline)
                     .foregroundStyle(.primary)
                 Spacer()
-                Text("\(queue.count) tracks")
+                Text(queue.count == 1 ? "1 track" : "\(queue.count) tracks")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -522,6 +564,13 @@ struct StageMixView: View {
                                 }
                                 .foregroundStyle(.secondary)
                                 .frame(width: 22, alignment: .leading)
+
+                                if let url = artURL(track) {
+                                    CoverImage(url: url)
+                                        .frame(width: 34, height: 34)
+                                        .clipShape(.rect(cornerRadius: 6))
+                                        .accessibilityHidden(true)
+                                }
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(track.title)
@@ -554,7 +603,7 @@ struct StageMixView: View {
                             .padding(.vertical, 9)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isCurrent ? Color.primary.opacity(0.14) : .clear)
+                                    .fill(isCurrent ? Color.black.opacity(0.35) : .clear)
                             )
                             .contentShape(Rectangle())
                         }
@@ -614,6 +663,7 @@ private enum StageMixPreviewData {
     ]
     static let transition = StageTransitionInfo(
         countdownText: "0:42",
+        caption: "until mix",
         progress: 0.74,
         techniqueName: "Echo Out",
         detailText: "8 bars, on the next phrase",
@@ -658,7 +708,7 @@ private enum StageMixPreviewData {
         elapsed: 67,
         isPlaying: false,
         isMicOn: true,
-        micPausedElapsed: "0:24",
+        micSince: .now.addingTimeInterval(-24),
         stageMode: $mode,
         onTogglePlayPause: {},
         onToggleMic: {},

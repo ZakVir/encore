@@ -49,6 +49,7 @@ struct MenuBarMiniPlayer: View {
 
             ProgressView(value: min(max(progress, 0), 1))
                 .progressViewStyle(.linear)
+                .tint(Color.encorePink)
                 .accessibilityLabel("Track progress")
 
             GlassEffectContainer(spacing: 16) {
@@ -82,7 +83,7 @@ struct MenuBarMiniPlayer: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(isMicOn ? .red : .accentColor)
+                    .tint(isMicOn ? Color.red : Color.encorePink)
                     .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
                     .help("Fade music out for an announcement (M)")
 

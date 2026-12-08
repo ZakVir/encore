@@ -7,7 +7,8 @@ struct SkipPickerSheet: View {
     let currentTrack: Track
     let currentPosition: Double
     let tracks: [Track]
-    let planner: SkipPlanner
+    /// Builds the plan for a target and timing. The engine supplies this so a skip out of a moment also works.
+    let planFor: (String, SkipTiming) -> SkipPlan?
 
     let onConfirm: (SkipPlan) -> Void
     let onCancel: () -> Void
@@ -20,7 +21,7 @@ struct SkipPickerSheet: View {
         currentTrack: Track,
         currentPosition: Double,
         tracks: [Track],
-        planner: SkipPlanner = SkipPlanner(),
+        planFor: @escaping (String, SkipTiming) -> SkipPlan?,
         initialTargetID: String? = nil,
         onConfirm: @escaping (SkipPlan) -> Void,
         onCancel: @escaping () -> Void
@@ -28,7 +29,7 @@ struct SkipPickerSheet: View {
         self.currentTrack = currentTrack
         self.currentPosition = currentPosition
         self.tracks = tracks
-        self.planner = planner
+        self.planFor = planFor
         self.onConfirm = onConfirm
         self.onCancel = onCancel
         _selectedTrackID = State(initialValue: initialTargetID ?? tracks.first(where: { $0.id != currentTrack.id })?.id)
@@ -48,7 +49,7 @@ struct SkipPickerSheet: View {
     }
 
     private func plan(for track: Track, timing: SkipTiming) -> SkipPlan? {
-        try? planner.plan(from: currentTrack, at: currentPosition, to: track, timing: timing)
+        planFor(track.id, timing)
     }
 
     var body: some View {
@@ -134,7 +135,7 @@ struct SkipPickerSheet: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(timing.displayName)
+                                Text(Self.timingTitle(timing))
                                     .font(.body.weight(.semibold))
                                 if let timingPlan {
                                     Text("· \(Self.timingDetail(timingPlan, timing: timing, currentPosition: currentPosition))")
@@ -148,10 +149,19 @@ struct SkipPickerSheet: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(timing.displayName)
+                .accessibilityLabel(Self.timingTitle(timing))
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Sentence-case titles, as in the MacSkip reference.
+    private static func timingTitle(_ timing: SkipTiming) -> String {
+        switch timing {
+        case .nextBar: "On the next bar"
+        case .nextBeat: "Right now"
+        case .phraseEnd: "At the end of this phrase"
+        }
     }
 
     private static func techniqueSummary(_ plan: SkipPlan) -> String {
@@ -235,6 +245,10 @@ struct SkipPickerSheet: View {
         currentTrack: current,
         currentPosition: 22,
         tracks: [current, dhol, punjab],
+        planFor: { id, timing in
+            guard let target = [dhol, punjab].first(where: { $0.id == id }) else { return nil }
+            return try? SkipPlanner().plan(from: current, at: 22, to: target, timing: timing)
+        },
         onConfirm: { _ in },
         onCancel: {}
     )

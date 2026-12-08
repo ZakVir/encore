@@ -121,7 +121,12 @@ struct TonightView: View {
             }
         }
         .listStyle(.sidebar)
+        .tint(Color.encorePink)
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
+        .onChange(of: searchText) { _, newValue in
+            // Searching from anywhere shows matching songs.
+            if !newValue.isEmpty, selection != .allSongs { selection = .allSongs }
+        }
         .navigationSplitViewColumnWidth(min: 210, ideal: 240)
         .safeAreaInset(edge: .bottom) {
             iPhoneStatusRow
@@ -369,6 +374,7 @@ struct TonightView: View {
                         let isCurrent = block.id == activeBlockID
                         let artURL = firstTrackArtURL(for: block, manifest: manifest, packageURL: party.url)
 
+                        Button { selection = .theNight } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             ZStack(alignment: .topLeading) {
                                 CoverImage(url: artURL)
@@ -400,6 +406,10 @@ struct TonightView: View {
                             }
                         }
                         .frame(width: 164, alignment: .leading)
+                        .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(block.name), show The Night")
                     }
                 }
             }
@@ -426,6 +436,7 @@ struct TonightView: View {
                         ForEach(manifest.moments) { moment in
                             let start = momentStartTime(moment: moment, manifest: manifest, items: items)
 
+                            Button { selection = .moments } label: {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Image(systemName: "sparkles")
@@ -464,6 +475,10 @@ struct TonightView: View {
                                             .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                                     )
                             )
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(moment.name), show Moments")
                         }
                     }
                 }

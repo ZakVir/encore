@@ -70,6 +70,7 @@ struct RootTabView: View {
     private var manifest: Manifest? { model.manifest }
     private var isPlaying: Bool { model.isPlaying }
     private var micOn: Bool { model.mic.isOn }
+    private var isHold: Bool { model.mic.isOn && model.mic.reason == .holdPoint }
     private var playbackPosition: Double { model.position }
     /// iT2 (unfolding) and iT3 (mixing) need more height than the system accessory has.
     private var isExpandedMiniPhase: Bool {
@@ -99,6 +100,7 @@ struct RootTabView: View {
                         }
                     }
                 }
+                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, Artists, Moments")
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -106,11 +108,13 @@ struct RootTabView: View {
         .tabViewBottomAccessory(isEnabled: tracks.first != nil && !isExpandedMiniPhase) {
             if let now = tracks.first {
                 MiniPlayerView(title: now.title,
-                               subtitle: micOn ? "Mic on · music paused · \(ManifestSummary.clock(model.micSeconds))"
+                               subtitle: isHold ? "Waiting · Start \(model.mic.momentName ?? "next moment")"
+                                   : micOn ? "Mic on · music paused · \(ManifestSummary.clock(model.micSeconds))"
                                    : model.miniPlayerPhase == .countdown
                                    ? model.upcomingTransition.map { "Up Next in \(ManifestSummary.clock($0.secondsUntil))" } : nil,
                                artColor: .pink, artURL: model.artURL(for: now),
                                isPlaying: isPlaying, micOn: micOn,
+                               isHold: isHold, holdMomentName: model.mic.momentName,
                                onTap: {
                                    nowPlayingMode = .player
                                    showNowPlaying = true
@@ -165,7 +169,8 @@ struct RootTabView: View {
     @ViewBuilder
     private func nowPlayingSheet(party: PartyItem, manifest: Manifest, now: Track) -> some View {
         let upcoming = Array(tracks.dropFirst())
-        let next = upcoming.first
+        // "Next:" follows the schedule (moments included), not the first queue row.
+        let next = model.nextTrack
         let nextTransition = manifest.transitions.first { $0.from == now.id }
         let blockName = manifest.timeline.first { $0.entries.contains { $0.trackID == now.id } }?.name ?? "Tonight"
 
@@ -539,6 +544,7 @@ struct SearchView: View {
                                 }
                             }
                         }
+                        .tint(.primary)
                         .accessibilityHint("Skip here")
                     }
                 }
@@ -555,7 +561,6 @@ struct SearchView: View {
             if !needle.isEmpty, songs.isEmpty, moments.isEmpty { ContentUnavailableView.search(text: needle) }
         }
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Songs, Artists, Moments")
     }
 }
 
@@ -567,7 +572,7 @@ struct PartiesView: View {
             VStack(alignment: .leading) {
                 Text(party.name).font(.headline)
                 if let summary = party.summary {
-                    Text("\(summary.trackCount) songs · \(ManifestSummary.hoursMinutes(summary.totalDuration))")
+                    Text("\(summary.trackCount) songs · \(PartyClock.length(summary.totalDuration))")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if let error = party.loadError {
                     Text(error).font(.footnote).foregroundStyle(.red)
@@ -587,7 +592,7 @@ struct MomentsTabView: View {
     @Environment(PhoneModel.self) private var model
 
     var body: some View {
-        if let manifest = library.parties.first?.manifest, !manifest.moments.isEmpty {
+        if let manifest = model.manifest ?? library.parties.first?.manifest, !manifest.moments.isEmpty {
             let schedule = MixSchedule(manifest: manifest)
             let items: [MomentRowItem] = manifest.moments.map { moment in
                 let start = schedule.items.first { $0.blockID == moment.blockID }?.start ?? 0
@@ -612,7 +617,7 @@ struct MomentsTabView: View {
                 upNext: items.first,
                 laterTonight: Array(items.dropFirst()),
                 onStartMoment: { _ in if model.mic.reason == .holdPoint { model.setMic(on: false) } },
-                onSelectMoment: { _ in model.nowPlayingRequested = true }
+                onSelectMoment: { _ in model.requestNowPlaying() }
             )
         } else {
             NavigationStack {

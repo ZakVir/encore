@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import EncoreKit
 import SwiftUI
 
@@ -13,11 +14,11 @@ struct EncoreSettingsView: View {
     // General & Safety
     @AppStorage("general.keepAwake") private var keepMacAwake = true
     @AppStorage("general.backupFallback") private var switchToBackupOnFailure = true
-    @AppStorage("general.backupMixPath") private var backupMixPath = "Desktop/FULL_BACKUP_MIX.mp3"
 
     // Audio
-    @AppStorage("audio.mainOutput") private var mainOutputDevice = "PA mixer · USB Audio"
-    @AppStorage("audio.cueOutput") private var headphoneCueDevice = "MacBook headphone jack"
+    // Empty means "System Default". Only stored for now; playback does not route to it yet.
+    @AppStorage("audio.outputDeviceUID") private var outputDeviceUID = ""
+    @AppStorage("audio.cueDeviceUID") private var cueDeviceUID = ""
     @AppStorage("audio.safetyLimiter") private var safetyLimiterEnabled = true
 
     // Mic (B4)
@@ -38,10 +39,15 @@ struct EncoreSettingsView: View {
     // Computers
     @AppStorage("keychain.mac-pairing-code") private var pairingCode = ""
 
-    private let libraryRoot: URL
+    @State private var outputDevices: [AudioOutputDevice] = []
 
-    init(libraryRoot: URL = LibraryStore.defaultRoot) {
+    private let libraryRoot: URL
+    /// The open party's `backup/full_mix.m4a`, if a party is open.
+    private let backupMixURL: URL?
+
+    init(libraryRoot: URL = LibraryStore.defaultRoot, backupMixURL: URL? = nil) {
         self.libraryRoot = libraryRoot
+        self.backupMixURL = backupMixURL
     }
 
     var body: some View {
@@ -68,6 +74,7 @@ struct EncoreSettingsView: View {
         }
         .tint(Color.encorePink)
         .frame(width: 600, height: 500)
+        .onAppear { outputDevices = AudioOutputDevice.all() }
     }
 
     // MARK: - General
@@ -88,21 +95,30 @@ struct EncoreSettingsView: View {
     private var audioTab: some View {
         Form {
             Section {
-                Picker("Speakers (main output)", selection: $mainOutputDevice) {
-                    Text("PA mixer · USB Audio").tag("PA mixer · USB Audio")
-                    Text("System Default").tag("System Default")
-                    Text("Built-in Speakers").tag("Built-in Speakers")
+                Picker("Speakers (main output)", selection: $outputDeviceUID) {
+                    Text(defaultDeviceLabel).tag("")
+                    ForEach(outputDevices) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    if !outputDeviceUID.isEmpty, !outputDevices.contains(where: { $0.uid == outputDeviceUID }) {
+                        Text("Disconnected device").tag(outputDeviceUID)
+                    }
                 }
                 .accessibilityLabel("Speakers, main output")
 
-                Picker("Headphones (preview)", selection: $headphoneCueDevice) {
-                    Text("MacBook headphone jack").tag("MacBook headphone jack")
-                    Text("USB Audio Cue").tag("USB Audio Cue")
-                    Text("None").tag("None")
+                Picker("Headphones (preview)", selection: $cueDeviceUID) {
+                    Text("None").tag("")
+                    ForEach(outputDevices) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    if !cueDeviceUID.isEmpty, !outputDevices.contains(where: { $0.uid == cueDeviceUID }) {
+                        Text("Disconnected device").tag(cueDeviceUID)
+                    }
                 }
                 .accessibilityLabel("Headphones, preview")
 
                 Toggle("Safety limiter", isOn: $safetyLimiterEnabled)
+                    .toggleStyle(.checkbox)
                     .accessibilityLabel("Safety limiter")
             }
 
@@ -131,13 +147,15 @@ struct EncoreSettingsView: View {
 
             Section {
                 Toggle("Keep Mac awake while playing", isOn: $keepMacAwake)
+                    .toggleStyle(.checkbox)
                     .accessibilityLabel("Keep Mac awake while playing")
 
                 Toggle("Switch to backup mix if anything fails", isOn: $switchToBackupOnFailure)
+                    .toggleStyle(.checkbox)
                     .accessibilityLabel("Switch to backup mix if anything fails")
 
                 LabeledContent("Backup mix") {
-                    Text(backupMixPath)
+                    Text(backupMixLabel)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -223,9 +241,13 @@ struct EncoreSettingsView: View {
         Form {
             Section("Default Party Rules") {
                 Toggle("Songs the AI DJ adds must be clean", isOn: $additionsMustBeClean)
+                    .toggleStyle(.checkbox)
                 Toggle("Keep your songs even if explicit", isOn: $userPicksAlwaysAllowed)
+                    .toggleStyle(.checkbox)
                 Toggle("Blur swear words in lyrics on screen", isOn: $lyricBlur)
+                    .toggleStyle(.checkbox)
                 Toggle("Never play the same artist twice in a row", isOn: $noSameArtistBackToBack)
+                    .toggleStyle(.checkbox)
             }
         }
         .formStyle(.grouped)
@@ -258,6 +280,17 @@ struct EncoreSettingsView: View {
 
     // MARK: - Helpers
 
+    private var defaultDeviceLabel: String {
+        if let name = AudioOutputDevice.defaultOutputName() { return "System Default (\(name))" }
+        return "System Default"
+    }
+
+    private var backupMixLabel: String {
+        guard let url = backupMixURL,
+              FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return "Not rendered yet" }
+        return (url.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+    }
+
     private func folderRow(title: String, url: URL) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
@@ -289,6 +322,64 @@ struct EncoreSettingsView: View {
         value.truncatingRemainder(dividingBy: 1) == 0
             ? String(format: "%.0f s", value)
             : String(format: "%.1f s", value)
+    }
+}
+
+/// An output-capable CoreAudio device.
+struct AudioOutputDevice: Identifiable, Hashable {
+    let uid: String
+    let name: String
+    var id: String { uid }
+
+    static func all() -> [AudioOutputDevice] {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr,
+              size > 0 else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.compactMap { id in
+            guard hasOutput(id), let uid = string(id, kAudioDevicePropertyDeviceUID),
+                  let name = string(id, kAudioObjectPropertyName) else { return nil }
+            return AudioOutputDevice(uid: uid, name: name)
+        }
+    }
+
+    static func defaultOutputName() -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != 0 else { return nil }
+        return string(device, kAudioObjectPropertyName)
+    }
+
+    private static func hasOutput(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return false }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, raw) == noErr else { return false }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + Int($1.mNumberChannels) } > 0
+    }
+
+    private static func string(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: selector,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr,
+              let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 }
 

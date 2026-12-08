@@ -79,7 +79,7 @@ struct StageView: View {
             if let manifest = engine.manifest, let now = engine.currentTrack {
                 SkipPickerSheet(currentTrack: now, currentPosition: engine.trackPosition,
                                 tracks: manifest.playOrder.compactMap { manifest.tracks[$0] },
-                                planner: engine.skipPlanner,
+                                planFor: { engine.planSkip(to: $0, timing: $1) },
                                 onConfirm: { plan in engine.confirmSkip(plan); model.showSkipPicker = false },
                                 onCancel: { model.showSkipPicker = false })
             }
@@ -102,15 +102,18 @@ struct StageView: View {
         switch mode {
         case .mix:
             StageMixView(nowPlaying: now, upNext: engine.nextTrack, transition: transitionInfo(manifest),
-                         queue: tracks, upcomingMoments: moments, elapsed: engine.trackPosition,
+                         queue: tracks, partyURL: model.stageParty?.url, upcomingMoments: moments, elapsed: engine.trackPosition,
                          mixStartFraction: mixStartFraction(now),
                          isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
-                         micPausedElapsed: ManifestSummary.clock(engine.micSeconds), stageMode: modeBinding,
+                         micSince: engine.mic.since,
+                         holdMomentName: engine.mic.isOn && engine.mic.reason == .holdPoint ? engine.mic.momentName : nil,
+                         stageMode: modeBinding,
                          onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                          onSkipTo: { model.showSkipPicker = true },
                          onSkipToTrack: { track in skip(to: track.id) })
         case .queue:
-            StageQueueView(nowPlayingTitle: now.title, nowPlayingArtist: now.artist, currentTime: engine.trackPosition,
+            StageQueueView(nowPlayingTitle: now.title, nowPlayingArtist: now.artist,
+                           nowPlayingArtURL: artURL(now), currentTime: engine.trackPosition,
                            duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                            queue: queueRows(manifest), onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
                            onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
@@ -161,16 +164,48 @@ struct StageView: View {
 
     // MARK: Mapping engine → views
 
-    private func skip(to trackID: String) {
+    private func skip(to id: String) {
+        // A queue row id is a timeline item id, and a moment's id is not a track id: resolve to a track.
+        let manifest = engine.manifest
+        let trackID: String
+        if manifest?.tracks[id] != nil {
+            trackID = id
+        } else if let item = engine.timeline.first(where: { $0.id == id }) {
+            trackID = item.trackID
+        } else {
+            trackID = manifest?.moment(id: id)?.audio.compactMap(\.trackID).first ?? id
+        }
         if let plan = engine.planSkip(to: trackID, timing: .nextBar) { engine.confirmSkip(plan) }
     }
 
-    /// The Play Queue: the playing song first (highlighted), then what's coming.
-    private func upcomingTracks(_ manifest: Manifest) -> [Track] {
+    private func artURL(_ track: Track) -> URL? {
+        track.art.flatMap { model.stageParty?.url.appending(path: $0) }
+    }
+
+    /// The Play Queue entries: the current item first, then everything still to come in timeline order.
+    /// Moments are included (shown via `displayTrack`); skipped, passed and repeated items are dropped.
+    private func queueEntries(_ manifest: Manifest) -> [(item: MixSchedule.Item, track: Track)] {
         guard let current = engine.currentItem else { return [] }
-        let upcoming = engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
-            .compactMap { manifest.tracks[$0.trackID] }
-        return (engine.currentTrack.map { [$0] } ?? []) + upcoming
+        var seenItems: Set<String> = []
+        var seenTracks: Set<String> = []
+        var entries: [(item: MixSchedule.Item, track: Track)] = []
+        let ordered = engine.timeline.enumerated()
+            .filter { $0.element.id == current.id || $0.element.start >= current.start }
+            .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+            .map(\.element)
+        for item in [current] + ordered {
+            if item.id != current.id, engine.skippedItemIDs.contains(item.id) { continue }
+            let displayID = item.momentID ?? item.trackID
+            guard seenItems.insert(item.id).inserted, seenTracks.insert(displayID).inserted,
+                  let track = manifest.displayTrack(for: displayID) else { continue }
+            entries.append((item, track))
+        }
+        return entries
+    }
+
+    /// The Play Queue (Mix view): the playing song first (highlighted), then what's coming.
+    private func upcomingTracks(_ manifest: Manifest) -> [Track] {
+        queueEntries(manifest).map(\.track)
     }
 
     private var moments: [StageUpcomingMoment] {
@@ -185,8 +220,9 @@ struct StageView: View {
     private func transitionInfo(_ manifest: Manifest) -> StageTransitionInfo? {
         guard let status = engine.transitionStatus,
               let from = manifest.tracks[status.transition.from], let to = manifest.tracks[status.transition.to] else { return nil }
-        let countdown = status.progress > 0 ? "\(Int((1 - status.progress) * status.length))s left" : ManifestSummary.clock(status.secondsUntil)
-        return StageTransitionInfo(countdownText: countdown, progress: status.progress,
+        let mixing = status.progress > 0
+        let countdown = mixing ? ManifestSummary.clock(((1 - status.progress) * status.length).rounded(.up)) : ManifestSummary.clock(status.secondsUntil)
+        return StageTransitionInfo(countdownText: countdown, caption: mixing ? "left in mix" : "until mix", progress: status.progress,
                                    techniqueName: status.transition.technique.displayName,
                                    detailText: "\(status.transition.lengthBars) bars, on the next phrase",
                                    fromKey: from.camelot, toKey: to.camelot, fromBPM: Int(from.bpm), toBPM: Int(to.bpm))
@@ -194,12 +230,10 @@ struct StageView: View {
 
     private func queueRows(_ manifest: Manifest) -> [StageQueueView.QueueRow] {
         let current = engine.currentItem
-        let items = engine.timeline.filter { $0.momentID == nil }
-        return items.enumerated().compactMap { index, item in
-            guard let track = manifest.tracks[item.trackID] else { return nil }
-            return StageQueueView.QueueRow(id: item.id, index: index, title: track.title, artist: track.artist, duration: item.duration,
-                                           isPlaying: item.id == current?.id, isSkipped: engine.skippedItemIDs.contains(item.id),
-                                           transitionLabel: nil)
+        return queueEntries(manifest).enumerated().map { index, entry in
+            StageQueueView.QueueRow(id: entry.item.id, index: index + 1, title: entry.track.title, artist: entry.track.artist,
+                                    duration: entry.track.duration, isPlaying: entry.item.id == current?.id,
+                                    isSkipped: false, transitionLabel: nil, artURL: artURL(entry.track))
         }
     }
 }

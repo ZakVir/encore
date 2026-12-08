@@ -5,6 +5,13 @@ import SwiftUI
 /// Studio (B2.6): the timeline and waveforms, plus an inspector that edits the selected transition.
 /// Every edit is written back into the `.encore` (rolling backups), with undo/redo and Re-render.
 struct StudioEditor: View {
+    /// One alert for everything Studio has to say (so two alerts never fight over the same view).
+    private struct StudioNotice: Identifiable {
+        let id = UUID()
+        var title: String
+        var message: String
+    }
+
     let party: PartyItem
     @Environment(AppModel.self) private var model
     @State private var manifest: Manifest?
@@ -14,13 +21,13 @@ struct StudioEditor: View {
     @State private var redoStack: [Manifest] = []
     @State private var showCurveEditor = false
     @State private var isRendering = false
-    @State private var saveError: String?
-    @State private var checkReport: String?
+    @State private var notice: StudioNotice?
+    @State private var loadedURL: URL?
     @State private var previewPlayer: AVAudioPlayer?
     @State private var isPreviewing = false
 
     var body: some View {
-        StudioView(party: currentParty, onUndo: undo, onRedo: redo, onRerender: rerender)
+        StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 })
             // The transition inspector floats over the timeline as a glass card, like the reference.
             .overlay(alignment: .top) {
                 transitionCard
@@ -31,22 +38,43 @@ struct StudioEditor: View {
                 curveEditor
                     .frame(minWidth: 520, minHeight: 520)
             }
+            // The only Studio toolbar: StudioView adds none.
             .toolbar {
                 ToolbarItemGroup {
-                    Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
-                        .disabled(undoStack.isEmpty)
-                        .keyboardShortcut("z")
-                    Button("Redo", systemImage: "arrow.uturn.forward", action: redo)
-                        .disabled(redoStack.isEmpty)
-                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                    Button(action: undo) {
+                        Label("Undo", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+                    }
+                    .help("Undo")
+                    .disabled(undoStack.isEmpty)
+                    .keyboardShortcut("z")
+                    Button(action: redo) {
+                        Label("Redo", systemImage: "arrow.uturn.forward").labelStyle(.iconOnly)
+                    }
+                    .help("Redo")
+                    .disabled(redoStack.isEmpty)
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
                 }
                 ToolbarSpacer(.fixed)
                 ToolbarItem {
-                    Button(rerenderTitle, systemImage: "waveform.badge.plus", action: rerender)
-                        .buttonStyle(.glassProminent)
-                        .disabled(dirtyCount == 0 || isRendering)
+                    Button(action: rerender) {
+                        if isRendering {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("Rendering…")
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                if dirtyCount > 0 {
+                                    Circle().fill(.orange).frame(width: 7, height: 7).accessibilityHidden(true)
+                                }
+                                Text(rerenderTitle)
+                            }
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .help("Re-render the changed transitions into the backup mix")
+                    .disabled(dirtyCount == 0 || isRendering)
                 }
-
             }
             .task(id: party.url) { load() }
             .onChange(of: model.studioRequest) { _, request in
@@ -54,12 +82,9 @@ struct StudioEditor: View {
                 handle(request)
                 model.studioRequest = nil
             }
-            .alert("Studio", isPresented: .constant(checkReport != nil)) {
-                Button("OK") { checkReport = nil }
-            } message: { Text(checkReport ?? "") }
-            .alert("Couldn’t Save", isPresented: .constant(saveError != nil)) {
-                Button("OK") { saveError = nil }
-            } message: { Text(saveError ?? "") }
+            .alert(notice?.title ?? "Studio", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Button("OK") { notice = nil }
+            } message: { Text(notice?.message ?? "") }
     }
 
     private var currentParty: PartyItem {
@@ -68,7 +93,11 @@ struct StudioEditor: View {
     }
 
     private var dirtyCount: Int { manifest?.transitions.filter(\.dirty).count ?? 0 }
-    private var rerenderTitle: String { isRendering ? "Rendering…" : "Re-render \(dirtyCount) Changes" }
+    private var rerenderTitle: String {
+        if isRendering { return "Rendering…" }
+        return dirtyCount == 0 ? "Re-render" : "Re-render \(dirtyCount) \(dirtyCount == 1 ? "Change" : "Changes")"
+    }
+    private var originalURL: URL { party.url.appending(path: ".original-manifest.json") }
 
     /// Style, length, tempo and vocals for the selected transition, with Preview and Edit Curves.
     @ViewBuilder private var transitionCard: some View {
@@ -103,12 +132,21 @@ struct StudioEditor: View {
         }
     }
 
+
     // MARK: Editing
 
+    /// Loads the package once per party. The original plan is written next to the manifest the first time, so
+    /// "Reset to Original Plan" still works after this view is recreated or the app restarts.
     private func load() {
+        guard loadedURL != party.url else { return }
         guard let package = try? EncorePackage.load(from: party.url) else { return }
+        loadedURL = party.url
+        if !FileManager.default.fileExists(atPath: originalURL.path),
+           let data = try? EncoreCoding.encoder().encode(package.manifest) {
+            try? data.write(to: originalURL, options: .atomic)
+        }
+        original = (try? Data(contentsOf: originalURL)).flatMap { try? EncorePackage.decodeManifest($0) } ?? package.manifest
         manifest = package.manifest
-        original = package.manifest
         selectedTransitionID = package.manifest.transitions.first?.id
         undoStack = []
         redoStack = []
@@ -118,10 +156,17 @@ struct StudioEditor: View {
         Binding {
             manifest?.transitions[index] ?? original!.transitions[index]
         } set: { newValue in
-            guard var updated = manifest, updated.transitions[index] != newValue, !updated.transitions[index].locked || !newValue.locked else { return }
+            guard var updated = manifest, updated.transitions.indices.contains(index) else { return }
+            let old = updated.transitions[index]
+            guard old != newValue, !old.locked || !newValue.locked else { return }
             var value = newValue
-            value.dirty = true
-            value.qc = QCResult(status: .unchecked, notes: ["Edited in Studio"])
+            // Locking or unlocking changes nothing that needs a re-render.
+            var lockOnly = old
+            lockOnly.locked = newValue.locked
+            if lockOnly != newValue {
+                value.dirty = true
+                value.qc = QCResult(status: .unchecked, notes: ["Edited in Studio"])
+            }
             updated.transitions[index] = value
             commit(updated)
         }
@@ -129,14 +174,16 @@ struct StudioEditor: View {
 
     private func handle(_ request: StudioRequest) {
         guard var updated = manifest, let index = updated.transitions.firstIndex(where: { $0.id == selectedTransitionID }) else {
-            if case .checkEveryTransition = request { runCheck() }
+            if case .checkEveryTransition = request { runCheck() } else {
+                notice = StudioNotice(title: "Studio", message: "Select a transition first.")
+            }
             return
         }
         switch request {
         case .checkEveryTransition:
             runCheck()
         case .changeStyle(let technique):
-            guard !updated.transitions[index].locked else { return }
+            guard !updated.transitions[index].locked else { notice = lockedNotice; return }
             updated.transitions[index].technique = technique
             updated.transitions[index].dirty = true
             commit(updated)
@@ -144,24 +191,126 @@ struct StudioEditor: View {
             updated.transitions[index].locked.toggle()
             commit(updated)
         case .resetToOriginalPlan:
+            guard !updated.transitions[index].locked else { notice = lockedNotice; return }
             reset(index)
         case .swapWithNext:
-            // Swap the transition's incoming song with the song after it, inside its block.
-            let incoming = updated.transitions[index].to
-            guard let b = updated.timeline.firstIndex(where: { $0.entries.contains { $0.trackID == incoming } }),
-                  let e = updated.timeline[b].entries.firstIndex(where: { $0.trackID == incoming }),
-                  e + 1 < updated.timeline[b].entries.count else { return }
-            updated.timeline[b].entries.swapAt(e, e + 1)
-            for t in updated.transitions.indices { updated.transitions[t].dirty = true }
-            commit(updated)
+            guard !updated.transitions[index].locked else { notice = lockedNotice; return }
+            if swapOutgoingTrackWithNext(updated.transitions[index].from, in: &updated) {
+                commit(updated)
+            } else {
+                notice = StudioNotice(title: "Studio", message: "There is no song after this one to swap with.")
+            }
         }
+    }
+
+    private var lockedNotice: StudioNotice {
+        StudioNotice(title: "Transition Locked", message: "Unlock this transition to change it.")
+    }
+
+    /// Swaps `outgoing` with the song after it in its block (or, as the last song of a block, with the first song
+    /// of the next main block), then rebuilds the transitions so each consecutive pair has exactly one.
+    private func swapOutgoingTrackWithNext(_ outgoing: String, in m: inout Manifest) -> Bool {
+        guard let b = m.timeline.firstIndex(where: { $0.kind == .main && $0.entries.contains { $0.trackID == outgoing } }),
+              let e = m.timeline[b].entries.firstIndex(where: { $0.trackID == outgoing }) else { return false }
+        let oldIDs = m.timeline.map(\.transitionIDs)
+        let oldLast = m.timeline.map { $0.entries.last?.trackID }
+
+        if e + 1 < m.timeline[b].entries.count {
+            m.timeline[b].entries.swapAt(e, e + 1)
+        } else if let nb = m.timeline.indices.first(where: { $0 > b && m.timeline[$0].kind == .main && !m.timeline[$0].entries.isEmpty }) {
+            let moved = m.timeline[b].entries[e]
+            m.timeline[b].entries[e] = m.timeline[nb].entries[0]
+            m.timeline[nb].entries[0] = moved
+        } else {
+            return false
+        }
+
+        // A hold point sits after the last song of a block; keep it after whichever song now ends that block.
+        for h in m.holdPoints.indices {
+            if let bi = m.timeline.indices.first(where: { oldLast[$0] == m.holdPoints[h].afterTrackID }),
+               let newLast = m.timeline[bi].entries.last?.trackID {
+                m.holdPoints[h].afterTrackID = newLast
+            }
+        }
+
+        // Reuse the existing transitions in order, retargeted to the new neighbours.
+        var pool: [String: EncoreKit.Transition] = [:]
+        for t in m.transitions { pool[t.id] = t }
+        var referenced = Set<String>()
+        var rebuilt: [EncoreKit.Transition] = []
+        var nextNumber = 1
+        func freshID() -> String {
+            while pool["tr-swap-\(nextNumber)"] != nil { nextNumber += 1 }
+            defer { nextNumber += 1 }
+            return "tr-swap-\(nextNumber)"
+        }
+
+        for bi in m.timeline.indices where m.timeline[bi].kind == .main {
+            let ids = m.timeline[bi].entries.map(\.trackID)
+            var pairs = Array(zip(ids, ids.dropFirst())).map { ($0.0, $0.1) }
+            // A trailing id is the transition out of this block into the next one.
+            if oldIDs[bi].count > max(ids.count - 1, 0), let last = ids.last, bi + 1 < m.timeline.count,
+               m.timeline[bi + 1].kind == .main, let first = m.timeline[bi + 1].entries.first {
+                pairs.append((last, first.trackID))
+            }
+            var newIDs: [String] = []
+            for (k, pair) in pairs.enumerated() {
+                var t: EncoreKit.Transition
+                if k < oldIDs[bi].count, let existing = pool[oldIDs[bi][k]] {
+                    t = existing
+                } else {
+                    t = EncoreKit.Transition(id: freshID(), from: pair.0, to: pair.1, technique: .blend, outBar: 25, inBar: 1,
+                                             lengthBars: 8, reason: "Added when songs were swapped")
+                    pool[t.id] = t
+                }
+                t.from = pair.0
+                t.to = pair.1
+                if let from = m.tracks[pair.0] {
+                    t.outBar = Self.phraseStart(in: from, nearBar: 25, length: t.lengthBars) ?? t.outBar
+                }
+                if let to = m.tracks[pair.1] {
+                    t.inBar = to.phrases.isEmpty || to.phrases.contains(where: { $0.startBar == 1 })
+                        ? 1 : (to.phrases.map(\.startBar).min() ?? 1)
+                }
+                if var plan = t.tempoPlan, let from = m.tracks[pair.0], let to = m.tracks[pair.1] {
+                    plan.fromBPM = from.bpm
+                    plan.toBPM = to.bpm
+                    t.tempoPlan = plan
+                }
+                t.dirty = true
+                t.qc = QCResult(status: .unchecked, notes: ["Songs swapped in Studio"])
+                newIDs.append(t.id)
+                referenced.insert(t.id)
+                rebuilt.append(t)
+            }
+            m.timeline[bi].transitionIDs = newIDs
+        }
+
+        // Write the rebuilt transitions back in place; drop only ones a main block used to own and no longer does.
+        let owned = Set(oldIDs.enumerated().filter { m.timeline[$0.offset].kind == .main }.flatMap { $0.element })
+        var result: [EncoreKit.Transition] = []
+        for t in m.transitions where !owned.contains(t.id) || referenced.contains(t.id) {
+            result.append(rebuilt.first(where: { $0.id == t.id }) ?? t)
+        }
+        for t in rebuilt where !result.contains(where: { $0.id == t.id }) { result.append(t) }
+        for index in result.indices { result[index].dirty = true }
+        m.transitions = result
+        return true
+    }
+
+    /// The phrase start nearest `bar` where a transition of `length` bars still fits, else the last phrase start.
+    private static func phraseStart(in track: Track, nearBar bar: Int, length: Int) -> Int? {
+        let starts = track.phrases.map(\.startBar).sorted()
+        guard let last = starts.last else { return nil }
+        let fitting = starts.filter { $0 + length <= track.barCount + 1 }
+        return fitting.min { abs($0 - bar) < abs($1 - bar) } ?? last
     }
 
     /// Renders a 40 s preview of the edited transition (from the unsaved-or-saved manifest) and plays it.
     private func preview(_ transitionID: String) {
         if let player = previewPlayer, player.isPlaying { player.stop(); previewPlayer = nil; return }
         guard !model.engine.isPlaying else {
-            checkReport = "Pause the party to preview a transition. Previews play through the same speakers."
+            notice = StudioNotice(title: "Studio", message: "Pause the party to preview a transition. Previews play through the same speakers.")
             return
         }
         guard let manifest else { return }
@@ -176,7 +325,7 @@ struct StudioEditor: View {
             }.value
             isPreviewing = false
             guard let url, let player = try? AVAudioPlayer(contentsOf: url) else {
-                checkReport = "Couldn’t render a preview of this transition."
+                notice = StudioNotice(title: "Studio", message: "Couldn’t render a preview of this transition.")
                 return
             }
             previewPlayer = player
@@ -188,13 +337,34 @@ struct StudioEditor: View {
         guard let manifest else { return }
         let report = Validator(packageURL: party.url).validate(manifest)
         let transitionIssues = report.issues.filter { $0.path.hasPrefix("transitions") || $0.code == "E309_MISSING_TRANSITION" }
-        checkReport = transitionIssues.isEmpty ? "All \(manifest.transitions.count) transitions are on phrase boundaries and valid."
+        let message = transitionIssues.isEmpty ? "All \(manifest.transitions.count) transitions are on phrase boundaries and valid."
             : transitionIssues.enumerated().map { "\($0.offset + 1). \($0.element.message)" }.joined(separator: "\n")
+        notice = StudioNotice(title: "Studio", message: message)
     }
 
+    /// Puts the transition back to its original plan (matched by id, so reordering doesn't matter). If the songs
+    /// around it changed since, it keeps its current songs and bars and takes back the style, length, curves and stems.
     private func reset(_ index: Int) {
-        guard var updated = manifest, let original, index < original.transitions.count else { return }
-        updated.transitions[index] = original.transitions[index]
+        guard var updated = manifest, updated.transitions.indices.contains(index) else { return }
+        let current = updated.transitions[index]
+        guard let source = original?.transitions.first(where: { $0.id == current.id }) else {
+            notice = StudioNotice(title: "Studio", message: "This transition isn’t part of the original plan.")
+            return
+        }
+        var restored = source
+        if source.from != current.from || source.to != current.to {
+            restored.from = current.from
+            restored.to = current.to
+            restored.outBar = current.outBar
+            restored.inBar = current.inBar
+        }
+        restored.locked = current.locked
+        var comparable = restored
+        comparable.dirty = current.dirty
+        comparable.qc = current.qc
+        guard comparable != current else { return }
+        restored.dirty = true
+        updated.transitions[index] = restored
         commit(updated)
     }
 
@@ -226,26 +396,43 @@ struct StudioEditor: View {
             try EncorePackage(url: party.url, manifest: manifest).save()
             if model.engine.package?.url == party.url { model.engine.update(manifest: manifest) }
         } catch {
-            saveError = error.localizedDescription
+            notice = StudioNotice(title: "Couldn’t Save", message: error.localizedDescription)
         }
     }
 
-    /// Re-renders changed transitions (the backup mix) without stopping playback.
+    /// Renders the whole mix into `backup/full_mix.m4a` off the main thread, then clears the changed flags.
     private func rerender() {
-        guard var updated = manifest else { return }
+        guard let snapshot = manifest, !isRendering, snapshot.transitions.contains(where: \.dirty) else { return }
         isRendering = true
         let url = party.url
-        let snapshot = updated
         Task {
-            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                let package = EncorePackage(url: url, manifest: snapshot)
-                guard let output = try? MixRenderer().renderMix(package: package) else { return false }
-                return (try? AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: package.resolve("backup/full_mix.m4a"))) != nil
+            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
+                do {
+                    let package = EncorePackage(url: url, manifest: snapshot)
+                    let output = try MixRenderer().renderMix(package: package)
+                    let folder = package.resolve("backup")
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: folder.appending(path: "full_mix.m4a"))
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
             }.value
             isRendering = false
-            guard ok else { saveError = "Rendering failed."; return }
-            for index in updated.transitions.indices { updated.transitions[index].dirty = false }
-            commit(updated)
+            if let failure {
+                notice = StudioNotice(title: "Couldn’t Re-render", message: failure)
+                return
+            }
+            // Clear the flag only on transitions that haven't been edited since the render started.
+            guard var current = manifest else { return }
+            for index in current.transitions.indices {
+                guard let rendered = snapshot.transitions.first(where: { $0.id == current.transitions[index].id }) else { continue }
+                var comparable = current.transitions[index]
+                comparable.dirty = rendered.dirty
+                if comparable == rendered { current.transitions[index].dirty = false }
+            }
+            manifest = current
+            save()
         }
     }
 }
