@@ -42,9 +42,12 @@ final class PhoneModel {
     private(set) var remoteSkipPlan: SkipPlan?
 
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
+    @ObservationIgnored private var system: PhoneSystemIntegration?
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        system = PhoneSystemIntegration(model: self)
         listeners.append(Task { [weak self] in
             guard let self else { return }
             for await macs in remote.discoveredMacs { self.discoveredMacs = macs }
@@ -81,13 +84,13 @@ final class PhoneModel {
     // MARK: Now playing
 
     var nowTrack: Track? {
-        if mode == .remote { return remoteNowID.flatMap { manifest?.tracks[$0] } }
+        if mode == .remote { return remoteNowID.flatMap { manifest?.displayTrack(for: $0) } }
         ensureLoaded()
         return engine.currentTrack ?? manifest?.playOrder.first.flatMap { manifest?.tracks[$0] }
     }
 
     var nextTrack: Track? {
-        if mode == .remote { return remoteNextID.flatMap { manifest?.tracks[$0] } }
+        if mode == .remote { return remoteNextID.flatMap { manifest?.displayTrack(for: $0) } }
         return engine.nextTrack
     }
 

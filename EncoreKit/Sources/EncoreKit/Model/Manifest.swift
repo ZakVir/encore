@@ -61,6 +61,20 @@ public struct Manifest: Codable, Sendable, Equatable {
     public func transition(id: String) -> Transition? { transitions.first { $0.id == id } }
     public func moment(id: String) -> Moment? { moments.first { $0.id == id } }
 
+    /// A track to show for a schedule id: the track itself, or, for a moment (e.g. a performance edit waiting
+    /// at a hold point), a stand-in with the moment's name, length and the first piece's cover art.
+    public func displayTrack(for id: String) -> Track? {
+        if let track = tracks[id] { return track }
+        guard let moment = moment(id: id) ?? moments.first(where: { $0.audio.first?.trackID == id }) else { return nil }
+        let source = moment.audio.compactMap(\.trackID).first.flatMap { tracks[$0] }
+        let subtitle = moment.kind == .performance ? "Plays exactly as cut" : moment.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
+        return Track(id: moment.id, title: moment.name, artist: subtitle, duration: moment.duration + moment.rules.preRollSeconds,
+                     bpm: source?.bpm ?? 120, key: source?.key ?? "", camelot: source?.camelot ?? "8A", energy: source?.energy ?? 5,
+                     genre: source?.genre ?? "Moment", file: moment.audio.first?.file ?? source?.file ?? "",
+                     art: source?.art ?? tracks[playOrder.first ?? ""]?.art,
+                     beatgrid: source?.beatgrid ?? Beatgrid(beats: [], downbeats: []))
+    }
+
     /// Every track id in planned play order (main path), following the timeline blocks.
     public var playOrder: [String] { timeline.flatMap { $0.entries.map(\.trackID) } }
 }

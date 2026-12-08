@@ -18,6 +18,13 @@ public enum EncoreDarwinNotifications {
     }
 }
 
+/// Intents that run in the app's process (Live Activity, Control Center) call straight into the app
+/// with the *desired* state; the Darwin notification is only a fallback.
+public enum EncoreIntentBridge {
+    @MainActor public static var setMic: ((Bool) -> Void)?
+    @MainActor public static var togglePlayback: (() -> Void)?
+}
+
 #if os(iOS)
 import ActivityKit
 
@@ -37,7 +44,10 @@ public struct ToggleMicIntent: LiveActivityIntent {
     }
 
     public func perform() async throws -> some IntentResult {
-        EncoreDarwinNotifications.post(EncoreDarwinNotifications.mic)
+        let on = on
+        await MainActor.run {
+            if let setMic = EncoreIntentBridge.setMic { setMic(on) } else { EncoreDarwinNotifications.post(EncoreDarwinNotifications.mic) }
+        }
         return .result()
     }
 }
@@ -49,12 +59,14 @@ public struct TogglePlaybackIntent: LiveActivityIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult {
-        EncoreDarwinNotifications.post(EncoreDarwinNotifications.playback)
+        await MainActor.run {
+            if let toggle = EncoreIntentBridge.togglePlayback { toggle() } else { EncoreDarwinNotifications.post(EncoreDarwinNotifications.playback) }
+        }
         return .result()
     }
 }
 
-public struct ControlMicIntent: SetValueIntent {
+public struct ControlMicIntent: SetValueIntent, AudioPlaybackIntent {
     public static let title: LocalizedStringResource = "Mic"
     public static let description = IntentDescription("Fades the party music out for an announcement, or resumes it.")
 
@@ -66,7 +78,10 @@ public struct ControlMicIntent: SetValueIntent {
     }
 
     public func perform() async throws -> some IntentResult {
-        EncoreDarwinNotifications.post(EncoreDarwinNotifications.mic)
+        let value = value
+        await MainActor.run {
+            if let setMic = EncoreIntentBridge.setMic { setMic(value) } else { EncoreDarwinNotifications.post(EncoreDarwinNotifications.mic) }
+        }
         return .result()
     }
 }

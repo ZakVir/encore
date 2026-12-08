@@ -191,6 +191,33 @@ func printJSON(_ value: some Encodable) throws {
         engine.stop()
         return abs(paused - engine.mixTime) > 0.5 ? 0 : 1
 
+    case "remotewatch":
+        // Hidden debug tool: connect like an iPhone remote and print what the Mac sends.
+        let host = arguments.first ?? "127.0.0.1"
+        let code = option("--code")
+        let client = RemoteClient()
+        let send = option("--send")
+        client.connect(host: host, port: 52_100, deviceName: "encore-cli", pairingCode: code)
+        if let send {
+            let wait = Date.now.addingTimeInterval(1)
+            while Date.now < wait { RunLoop.main.run(until: .now.addingTimeInterval(0.1)) }
+            switch send {
+            case "mic-on": client.send(.mic(on: true))
+            case "mic-off": client.send(.mic(on: false))
+            case "pause": client.send(.pause)
+            case "play": client.send(.play)
+            default: if send.hasPrefix("skip:") { client.send(.skip(to: String(send.dropFirst(5)), timing: .nextBar)) }
+            }
+        }
+        let end = Date.now.addingTimeInterval(Double(option("--seconds") ?? "4") ?? 4)
+        let printer = Task {
+            for await message in client.serverMessages { print(message) }
+        }
+        while Date.now < end { RunLoop.main.run(until: .now.addingTimeInterval(0.1)) }
+        printer.cancel()
+        print("state:", client.connectionState)
+        return 0
+
     case "--version", "version":
         print("encore 1.0 (format v\(Manifest.currentVersion))")
         return 0

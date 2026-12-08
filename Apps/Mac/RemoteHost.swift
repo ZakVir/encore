@@ -100,7 +100,7 @@ final class RemoteHost {
         guard let engine, let server else { return }
         let track = engine.currentTrack
         let bar = track.map { $0.beatgrid.bar(at: engine.trackPosition) } ?? 0
-        server.broadcast(.state(nowTrackID: engine.currentItem?.trackID, nextTrackID: engine.nextItem?.trackID,
+        server.broadcast(.state(nowTrackID: engine.currentItem.map { $0.momentID ?? $0.trackID }, nextTrackID: engine.nextItem.map { $0.momentID ?? $0.trackID },
                                 position: engine.trackPosition, bpm: track?.bpm ?? 0, bar: bar,
                                 isPlaying: engine.isPlaying, volume: Double(engine.volume), sentAt: .now))
         if engine.mic != lastMic {

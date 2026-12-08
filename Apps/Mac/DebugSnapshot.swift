@@ -167,7 +167,14 @@ enum DebugSnapshot {
 
     @MainActor
     static func capture(window: NSWindow, to url: URL) {
-        guard let contentView = window.contentView else {
+        let targetWindow: NSWindow
+        if window.frame.width < 200 || window.frame.height < 200,
+           let mainWin = NSApp.windows.max(by: { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) }) {
+            targetWindow = mainWin
+        } else {
+            targetWindow = window
+        }
+        guard let contentView = targetWindow.contentView else {
             NSApp.terminate(nil)
             return
         }

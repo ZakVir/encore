@@ -26,6 +26,11 @@ struct EncoreMacApp: App {
                         .task {
                             await library.rescan()
                             library.startWatching()
+                            // Debug: `-autoplay` opens Stage on the first party and plays (used for end-to-end tests).
+                            if CommandLine.arguments.contains("-autoplay"), let party = library.parties.first {
+                                model.openStage(party)
+                                model.engine.play()
+                            }
                         }
                         .frame(minWidth: 960, minHeight: 640)
                 }

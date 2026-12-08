@@ -36,6 +36,7 @@
 		BB9D408B605E307781AB477B /* EncoreMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9529F612E828C404369607 /* EncoreMacApp.swift */; };
 		BE66422566306F64291C1955 /* TransitionInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A37BBA651F52B42ABE1D852 /* TransitionInspector.swift */; };
 		C05C709466BC70FCEE964E83 /* EncoreiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069F6F151DB8580C80AFB809 /* EncoreiOSApp.swift */; };
+		CBA42531049ED1A78D5448D7 /* PhoneSystemIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */; };
 		CF938CC3AE5037538660AF80 /* DebugScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD409932D84230405B42D91 /* DebugScreens.swift */; };
 		D096A50B3415F59AD6B447FD /* EncoreActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DBE308A6253387FE464975F /* EncoreActivityAttributes.swift */; };
 		D213821C32E52B2ABE80FFA5 /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C1142933AAC774F0DE5AA7 /* QueueView.swift */; };
@@ -107,6 +108,7 @@
 		7E3F43CD861EA37466E402FD /* RemoteHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteHost.swift; sourceTree = "<group>"; };
 		804828716BFB746B0C8EE27F /* SkipPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkipPickerSheet.swift; sourceTree = "<group>"; };
 		82911C5003A072A8B655518A /* StudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioView.swift; sourceTree = "<group>"; };
+		865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSystemIntegration.swift; sourceTree = "<group>"; };
 		8D09FB491F6D1B0599E79428 /* MenuBarMiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMiniPlayer.swift; sourceTree = "<group>"; };
 		93B382605237B011B62D707F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		99C1142933AAC774F0DE5AA7 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
@@ -218,6 +220,7 @@
 				6255A177E01294A420AE399E /* MomentsListView.swift */,
 				E3E464497FAD6CB1A43777DC /* NowPlayingView.swift */,
 				CDB9CA980AAC234D02B033AF /* PhoneModel.swift */,
+				865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */,
 				99C1142933AAC774F0DE5AA7 /* QueueView.swift */,
 				5B19FFB3E89BDCF5BFDB4D89 /* SkipSheet.swift */,
 			);
@@ -440,6 +443,7 @@
 				D6F235B47E848DB7171E7A66 /* NowPlayingView.swift in Sources */,
 				92569D04A61A6E4D736748E8 /* PartyBrief.swift in Sources */,
 				F74F03DCBFBE95E853F5DCFD /* PhoneModel.swift in Sources */,
+				CBA42531049ED1A78D5448D7 /* PhoneSystemIntegration.swift in Sources */,
 				D213821C32E52B2ABE80FFA5 /* QueueView.swift in Sources */,
 				EEB968A4BA02A491C5774D4F /* SkipSheet.swift in Sources */,
 			);

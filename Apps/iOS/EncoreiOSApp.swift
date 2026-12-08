@@ -19,6 +19,9 @@ struct EncoreiOSApp: App {
                     .task {
                         await library.rescan()
                         library.startWatching()
+                        // Debug: `-connect <host>` connects to a Mac by IP (end-to-end tests).
+                        let args = CommandLine.arguments
+                        if let index = args.firstIndex(of: "-connect"), index + 1 < args.count { model.connect(host: args[index + 1]) }
                     }
                     .onOpenURL { url in Task { try? await library.importMix(at: url) } }
             }
@@ -233,6 +236,8 @@ struct RootTabView: View {
             selectedTab = 0
         case "iMoments":
             selectedTab = 2
+        case "iConnect":
+            selectedTab = 3
         case "iNowPlaying":
             nowPlayingMode = .player
             showNowPlaying = true

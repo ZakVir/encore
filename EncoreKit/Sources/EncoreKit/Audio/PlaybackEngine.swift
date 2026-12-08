@@ -517,8 +517,8 @@ public final class PlaybackEngine {
         return timeline.first { $0.start > current.start && !skippedItemIDs.contains($0.id) }
     }
 
-    public var currentTrack: Track? { currentItem.flatMap { manifest?.tracks[$0.trackID] } }
-    public var nextTrack: Track? { nextItem.flatMap { manifest?.tracks[$0.trackID] } }
+    public var currentTrack: Track? { currentItem.flatMap { item in manifest?.displayTrack(for: item.momentID ?? item.trackID) } }
+    public var nextTrack: Track? { nextItem.flatMap { item in manifest?.displayTrack(for: item.momentID ?? item.trackID) } }
     public var trackPosition: Double { currentItem?.trackPosition(atMixTime: mixTime) ?? 0 }
 
     /// The planned transition from the current item to the next, with timing.
