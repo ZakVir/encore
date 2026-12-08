@@ -563,6 +563,10 @@ struct SearchView: View {
 
 struct PartiesView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(PhoneModel.self) private var model
+    @State private var partyToDelete: PartyItem?
+    @State private var showDeleteConfirm = false
+    @State private var deleteError: String?
 
     var body: some View {
         List(library.parties) { party in
@@ -575,12 +579,51 @@ struct PartiesView: View {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Delete", systemImage: "trash", role: .destructive) { partyToDelete = party; showDeleteConfirm = true }
+            }
+            .contextMenu {
+                Button("Delete Mix", systemImage: "trash", role: .destructive) { partyToDelete = party; showDeleteConfirm = true }
+            }
+        }
+        .confirmationDialog(
+            "Delete “\(partyToDelete?.name ?? "")”?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Mix", role: .destructive) { if let party = partyToDelete { delete(party) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(partyToDelete.map(isLoaded) == true && model.engine.isPlaying
+                 ? "This mix is playing. The music stops and the mix is removed from this iPhone. This can’t be undone."
+                 : "The mix is removed from this iPhone. This can’t be undone.")
+        }
+        .alert("Couldn’t Delete Mix",
+               isPresented: Binding { deleteError != nil } set: { if !$0 { deleteError = nil } }) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteError ?? "")
         }
         .overlay {
             if library.parties.isEmpty { ContentUnavailableView("No Mixes", systemImage: "square.stack") }
         }
         .navigationTitle("Library")
         .refreshable { await library.rescan() }
+    }
+
+    /// Folder URLs can differ by a trailing slash, so compare paths.
+    private func isLoaded(_ party: PartyItem) -> Bool {
+        model.engine.package?.url.standardizedFileURL.path == party.url.standardizedFileURL.path
+    }
+
+    private func delete(_ party: PartyItem) {
+        partyToDelete = nil
+        let wasLoaded = isLoaded(party)
+        Task {
+            // Delete first: unloading while the party is still listed would just reload it.
+            do { try await library.delete(party) } catch { deleteError = error.localizedDescription; return }
+            if wasLoaded { model.engine.unload() }
+        }
     }
 }
 

@@ -116,6 +116,20 @@ final class LibraryStore {
         await rescan()
     }
 
+    /// Deletes a party from the library. On the Mac it goes to the Trash (recoverable); on iPhone it is removed.
+    func delete(_ party: PartyItem) async throws {
+        let url = party.url
+        try await Task.detached(priority: .userInitiated) {
+            #if os(macOS)
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            #else
+            try FileManager.default.removeItem(at: url)
+            #endif
+        }.value
+        if arrived?.url == url { arrived = nil }
+        await rescan()
+    }
+
     /// Builds the demo mix into the library. Debug harness only (`-screen`, snapshots); not offered in the UI.
     func installDemo() async throws {
         prepareFolders()

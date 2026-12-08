@@ -81,7 +81,7 @@ final class PhoneModel {
     /// The party on screen: the Mac's party in remote mode (matched by name), else the loaded or first local party.
     var party: PartyItem? {
         if mode == .remote, let name = remotePartyName, let match = library.parties.first(where: { $0.name == name }) { return match }
-        if let url = engine.package?.url, let loaded = library.parties.first(where: { $0.url == url }) { return loaded }
+        if let path = engine.package?.url.standardizedFileURL.path, let loaded = library.parties.first(where: { $0.url.standardizedFileURL.path == path }) { return loaded }
         return library.parties.first
     }
 

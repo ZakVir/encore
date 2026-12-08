@@ -158,6 +158,19 @@ public final class PlaybackEngine {
         lastError = nil
     }
 
+    /// Stops and forgets the loaded party (e.g. its file was deleted).
+    public func unload() {
+        stop()
+        package = nil
+        timeline = []
+        mixTime = 0
+        skippedItemIDs = []
+        handledHolds = []
+        mic = MicState()
+        lastError = nil
+        isUsingBackup = false
+    }
+
     public var manifest: Manifest? { package?.manifest }
 
     /// Hot-swaps an edited manifest (Studio) without stopping playback. Pieces not yet scheduled

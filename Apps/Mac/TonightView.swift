@@ -22,6 +22,9 @@ struct TonightView: View {
     @State private var searchText = ""
     @State private var isDropTargeted = false
     @State private var importError: String?
+    @State private var partyToDelete: PartyItem?
+    @State private var showDeleteConfirm = false
+    @State private var deleteError: String?
 
     private var engine: PlaybackEngine { model.engine }
 
@@ -117,10 +120,31 @@ struct TonightView: View {
                         systemImage: party.loadError == nil ? "music.note.list" : "exclamationmark.triangle"
                     )
                     .tag(SidebarDestination.party(party.url))
+                    .contextMenu {
+                        Button("Move to Trash", systemImage: "trash", role: .destructive) { partyToDelete = party; showDeleteConfirm = true }
+                    }
                 }
             }
         }
         .listStyle(.sidebar)
+        .confirmationDialog(
+            "Move “\(partyToDelete?.name ?? "")” to the Trash?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash", role: .destructive) { if let party = partyToDelete { delete(party) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(partyToDelete?.url == model.stagePartyURL && model.engine.isPlaying
+                 ? "This party is playing. The music stops and the mix is removed from Encore. You can get it back from the Trash."
+                 : "The mix is removed from Encore. You can get it back from the Trash.")
+        }
+        .alert("Couldn’t Move to Trash",
+               isPresented: Binding { deleteError != nil } set: { if !$0 { deleteError = nil } }) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteError ?? "")
+        }
         .tint(Color.encorePink)
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
         .onChange(of: searchText) { _, newValue in
@@ -132,6 +156,21 @@ struct TonightView: View {
             iPhoneStatusRow
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
+        }
+    }
+
+    private func delete(_ party: PartyItem) {
+        partyToDelete = nil
+        let wasOpen = party.url == model.stagePartyURL
+        if selection == .party(party.url) { selection = .tonight }
+        Task {
+            // Delete first: unloading while the party is still listed could reopen it.
+            do { try await model.library.delete(party) } catch { deleteError = error.localizedDescription; return }
+            if wasOpen {
+                model.engine.unload()
+                model.stagePartyURL = nil
+                if let next = model.library.parties.first { model.openStage(next) }
+            }
         }
     }
 
