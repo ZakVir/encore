@@ -74,6 +74,12 @@ struct ShoppingListScreen: View {
     }
 
     var body: some View {
+        content
+            .background { PastelBackground() }
+            .environment(\.colorScheme, .dark)
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -278,8 +284,8 @@ struct ShoppingListScreen: View {
 }
 
 #Preview {
-    let b1 = Block(id: "bhangra", name: "Bhangra Peak", kind: .main, plannedStart: 0)
-    let b2 = Block(id: "singalong", name: "Singalong Throwbacks", kind: .main, plannedStart: 2700)
+    let b1 = Block(id: "bhangra", name: "Bhangra Peak", kind: .main, plannedStart: 0, entries: [])
+    let b2 = Block(id: "singalong", name: "Singalong Throwbacks", kind: .main, plannedStart: 2700, entries: [])
     let recs: [Recommendation] = [
         Recommendation(id: "r1", title: "Dhol Diaries", artist: "Sukh Brar", version: "Clean", bpmLow: 127, bpmHigh: 127, why: "Bridges 9A to 10B and lifts the floor", star: true, status: .missing, blockID: "bhangra"),
         Recommendation(id: "r2", title: "Punjab Nights", artist: "Harleen Gill", version: "Radio Edit", bpmLow: 128, bpmHigh: 128, why: "Peak energy, everyone knows the hook", star: true, status: .missing, blockID: "bhangra"),

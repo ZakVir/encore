@@ -170,7 +170,7 @@ struct TonightView: View {
         case .allSongs:
             allSongsTableView
         case .shoppingList:
-            ShoppingListView(parties: model.library.parties)
+            ShoppingListScreen(parties: model.library.parties)
         case .needsReview:
             needsReviewView
         case .importMix:

@@ -249,7 +249,7 @@ struct LibraryView: View {
                     ContentUnavailableView("Party Not Found", systemImage: "questionmark.folder")
                 }
             case .shoppingList:
-                ShoppingListView(parties: library.parties)
+                ShoppingListScreen(parties: library.parties)
             case .allSongs, .needsReview:
                 ContentUnavailableView("Coming in M3", systemImage: "hammer",
                                        description: Text("The song library arrives with auto-import."))

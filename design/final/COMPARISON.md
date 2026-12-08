@@ -209,3 +209,12 @@ Search sits inside the tab bar and "+" sits above the large title. Both are how 
 
 ## iLock
 The Live Activity's Lock Screen view can't be captured automatically (the simulator can't be locked from the command line). The view exists in Apps/Widgets (EncoreWidgetsBundle).
+
+### Setup (`Setup-round1..2.png` vs `Setup.png`)
+Round 1: one long grouped form. Round 2 (agy code, Claude build and capture): two columns of cards (The Event with a 2×2 field grid, Genres with sliders and Add Genre, Announcements | Your Songs, Must-Play Moments, Rules), the "New Party" title and subtitle, Cancel / Plan My Party, and the pastel background. Matches the reference layout.
+
+### Settings (`Settings-round1..2.png` vs `Settings.png`)
+Round 2: tabs General / Audio / Mixing / Clean Rules / Computers (the tab bar is in the toolbar, outside the capture). The Audio tab's three groups match the reference row for row.
+
+### Shopping List (`Shopping-round1..4.png` vs `Shopping.png`)
+Round 1: a plain table. Round 2: rows grouped by block, the column set, status capsules, the Missing / In Folder / All switcher and Copy List. Rounds 3–4: the shared pastel background in dark appearance so the title and subtitle show. Stars are orange in code (the capture washes out vibrant colour).

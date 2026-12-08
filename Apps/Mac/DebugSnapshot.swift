@@ -42,7 +42,7 @@ enum DebugSnapshot {
 
         case "Shopping":
             return AnyView(
-                ShoppingListView(parties: parties)
+                ShoppingListScreen(parties: parties)
             )
 
         case "Import":

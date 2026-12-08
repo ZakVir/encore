@@ -374,3 +374,17 @@ struct StageBackground: View {
             .animation(.easeInOut(duration: 1.5), value: palette)
     }
 }
+
+/// The soft pastel mesh behind Setup and Shopping List (frames Setup, Shopping).
+struct PastelBackground: View {
+    var body: some View {
+        MeshGradient(width: 3, height: 3,
+                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.5, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
+                     colors: [
+                         Color(red: 0.61, green: 0.54, blue: 0.47), Color(red: 0.50, green: 0.54, blue: 0.63), Color(red: 0.50, green: 0.59, blue: 0.55),
+                         Color(red: 0.56, green: 0.52, blue: 0.56), Color(red: 0.63, green: 0.48, blue: 0.53), Color(red: 0.53, green: 0.57, blue: 0.55),
+                         Color(red: 0.49, green: 0.58, blue: 0.50), Color(red: 0.63, green: 0.54, blue: 0.49), Color(red: 0.56, green: 0.54, blue: 0.55),
+                     ])
+            .ignoresSafeArea()
+    }
+}
