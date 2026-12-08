@@ -1,0 +1,254 @@
+import EncoreKit
+import SwiftUI
+
+/// Stage › Queue view: large Now Playing artwork and Liquid Glass transport on the left,
+/// with a Play Queue sidebar on the right showing planned transitions, skipped state, and Skip Here.
+struct StageQueueView: View {
+    struct QueueRow: Identifiable, Sendable, Equatable {
+        let id: String
+        let index: Int
+        let title: String
+        let artist: String
+        let duration: Double
+        let isPlaying: Bool
+        let isSkipped: Bool
+        let transitionLabel: String?
+    }
+
+    let nowPlayingTitle: String
+    let nowPlayingArtist: String
+    let currentTime: Double
+    let duration: Double
+    let isPlaying: Bool
+    let isMicOn: Bool
+    let queue: [QueueRow]
+
+    let onTogglePlay: () -> Void
+    let onToggleMic: () -> Void
+    let onOpenSkipPicker: () -> Void
+    let onSkipTo: (String) -> Void
+    let onSeek: (Double) -> Void
+
+    var body: some View {
+        HSplitView {
+            nowPlayingPane
+                .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+
+            queueSidebar
+                .frame(minWidth: 320, idealWidth: 360, maxWidth: 420, maxHeight: .infinity)
+        }
+    }
+
+    // MARK: - Left: Artwork + Transport
+
+    private var nowPlayingPane: some View {
+        VStack(spacing: 20) {
+            Spacer()
+
+            artworkPlaceholder
+                .frame(width: 340, height: 340)
+                .clipShape(.rect(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
+                .accessibilityLabel("Now playing album art for \(nowPlayingTitle)")
+
+            VStack(spacing: 4) {
+                Text(nowPlayingTitle)
+                    .font(.title2.weight(.semibold))
+                Text(nowPlayingArtist)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            transportCapsule
+                .frame(maxWidth: 380)
+
+            Spacer()
+        }
+        .padding(32)
+    }
+
+    private var artworkPlaceholder: some View {
+        ZStack {
+            AngularGradient(
+                colors: [.pink, .orange, .yellow, .mint, .cyan, .indigo, .purple, .pink],
+                center: .center
+            )
+            Circle()
+                .fill(Color.black.opacity(0.88))
+                .padding(44)
+            Circle()
+                .stroke(Color.orange.opacity(0.85), lineWidth: 3)
+                .padding(80)
+            Circle()
+                .stroke(Color.cyan.opacity(0.85), lineWidth: 3)
+                .padding(108)
+            Circle()
+                .stroke(Color.pink.opacity(0.85), lineWidth: 3)
+                .padding(134)
+            Circle()
+                .fill(Color.yellow.opacity(0.9))
+                .frame(width: 24, height: 24)
+        }
+    }
+
+    private var transportCapsule: some View {
+        GlassEffectContainer(spacing: 16) {
+            VStack(spacing: 10) {
+                HStack(spacing: 20) {
+                    Button(action: onToggleMic) {
+                        Image(systemName: "mic.fill")
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(isMicOn ? .red : nil)
+                    .accessibilityLabel(isMicOn ? "Resume Music" : "Mic: fade music out for an announcement")
+                    .keyboardShortcut("m", modifiers: [])
+
+                    Button(action: onTogglePlay) {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityLabel(isPlaying ? "Pause" : "Play")
+                    .keyboardShortcut(.space, modifiers: [])
+
+                    Button(action: onOpenSkipPicker) {
+                        Image(systemName: "forward.fill")
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Skip To")
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                }
+
+                HStack(spacing: 10) {
+                    Text(Self.formatTime(currentTime))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { currentTime },
+                            set: { onSeek($0) }
+                        ),
+                        in: 0...max(duration, 1)
+                    )
+                    .accessibilityLabel("Playback Position")
+                    Text(Self.formatTime(duration))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        }
+    }
+
+    // MARK: - Right: Play Queue
+
+    private var queueSidebar: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Play Queue")
+                    .font(.headline)
+                Spacer()
+                Text("\(queue.count) tracks")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            List {
+                ForEach(queue) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) {
+                            Group {
+                                if row.isPlaying {
+                                    Image(systemName: "play.fill")
+                                        .font(.caption2)
+                                        .accessibilityLabel("Playing")
+                                } else {
+                                    Text("\(row.index)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(width: 20, alignment: .center)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.title)
+                                    .font(.body.weight(row.isPlaying ? .semibold : .regular))
+                                    .foregroundStyle(row.isSkipped ? .tertiary : .primary)
+                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(row.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
+                                        .lineLimit(1)
+                                    if row.isSkipped {
+                                        Text("Skipped")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+
+                            Spacer()
+
+                            Text(Self.formatTime(row.duration))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
+                        }
+                        .padding(.vertical, 4)
+
+                        if let transitionLabel = row.transitionLabel {
+                            Text(transitionLabel)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .padding(.leading, 30)
+                        }
+                    }
+                    .listRowBackground(row.isPlaying ? Color.accentColor.opacity(0.14) : Color.clear)
+                    .contextMenu {
+                        Button {
+                            onSkipTo(row.id)
+                        } label: {
+                            Label("Skip Here", systemImage: "forward.end.fill")
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+        }
+    }
+
+    private static func formatTime(_ seconds: Double) -> String {
+        let clamped = max(0, Int(seconds.rounded()))
+        return String(format: "%d:%02d", clamped / 60, clamped % 60)
+    }
+}
+
+#Preview {
+    StageQueueView(
+        nowPlayingTitle: "Saffron Skies",
+        nowPlayingArtist: "Arjun Mehra",
+        currentTime: 67,
+        duration: 223,
+        isPlaying: true,
+        isMicOn: false,
+        queue: [
+            .init(id: "saffron-skies", index: 1, title: "Saffron Skies", artist: "Arjun Mehra", duration: 223, isPlaying: true, isSkipped: false, transitionLabel: "Echo Out · 8 bars"),
+            .init(id: "golden-hour-bhangra", index: 2, title: "Golden Hour Bhangra", artist: "Kiran Dhillon", duration: 229, isPlaying: false, isSkipped: false, transitionLabel: "Quick Blend · 4 bars"),
+            .init(id: "dil-nachda", index: 3, title: "Dil Nachda", artist: "Your pick", duration: 258, isPlaying: false, isSkipped: true, transitionLabel: nil),
+            .init(id: "dhol-diaries", index: 4, title: "Dhol Diaries", artist: "Sukh Brar", duration: 282, isPlaying: false, isSkipped: false, transitionLabel: "Filter Sweep · 4 bars")
+        ],
+        onTogglePlay: {},
+        onToggleMic: {},
+        onOpenSkipPicker: {},
+        onSkipTo: { _ in },
+        onSeek: { _ in }
+    )
+    .frame(width: 960, height: 640)
+}

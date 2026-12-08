@@ -68,7 +68,7 @@ Legend: [x] done · [~] in progress · [ ] not started. `agy` = delegated to an 
   `design-src/screens/<platform>/<Screen>.png` + its `.html`, list every difference (layout, spacing, copy,
   colours, components, behaviour), fix, re-capture. At least 3 critique-and-fix rounds; don't stop until it matches.
   - Mac: [ ] Library [ ] Setup (New Party) [ ] Shopping [ ] Import [ ] Main [ ] Mix [ ] Queue [ ] Studio [ ] Settings [ ] MenuBar [ ] MacMic [ ] MacSkip [ ] AppIcon
-  - iPhone: [ ] iHome [ ] iConnect [ ] iMoments [ ] iHold [ ] iNowPlaying [ ] iNP2 [ ] iNP3 [ ] iNP4 [ ] iT1 [ ] iT2 [ ] iT3 [ ] iT4 [ ] iLyrics [ ] iQueue [ ] iSkip [ ] iMic [ ] iMicMini [ ] iLock
+  - iPhone: [~] iHome (3 rounds, see design/final/COMPARISON.md) [ ] iConnect [ ] iMoments [ ] iHold [ ] iNowPlaying [ ] iNP2 [ ] iNP3 [ ] iNP4 [ ] iT1 [ ] iT2 [ ] iT3 [ ] iT4 [ ] iLyrics [ ] iQueue [ ] iSkip [ ] iMic [ ] iMicMini [ ] iLock
 - [ ] Soak test (4 h), network-drop test, corrupt-file test, unplugged-output test, accessibility audit (Reduce Transparency / Motion, Increase Contrast)
 - [ ] TestFlight-ready archive or a direct device install
 

@@ -1,0 +1,648 @@
+import EncoreKit
+import SwiftUI
+
+enum StageMode: String, CaseIterable, Identifiable, Sendable {
+    case mix = "Mix"
+    case lyrics = "Lyrics"
+    case queue = "Queue"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .mix: "waveform.path.ecg"
+        case .lyrics: "quote.bubble"
+        case .queue: "list.bullet"
+        }
+    }
+}
+
+struct StageUpcomingMoment: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let countdown: String
+
+    init(id: String, name: String, countdown: String) {
+        self.id = id
+        self.name = name
+        self.countdown = countdown
+    }
+}
+
+struct StageTransitionInfo: Hashable, Sendable {
+    let countdownText: String
+    let progress: Double
+    let techniqueName: String
+    let detailText: String
+    let fromKey: String
+    let toKey: String
+    let fromBPM: Int
+    let toBPM: Int
+}
+
+struct StageMixView: View {
+    let nowPlaying: Track
+    let upNext: Track?
+    let transition: StageTransitionInfo?
+    let queue: [Track]
+    var upcomingMoments: [StageUpcomingMoment] = []
+    let elapsed: Double
+    var mixStartFraction: Double = 0.78
+    let isPlaying: Bool
+    let isMicOn: Bool
+    var micPausedElapsed: String = "0:24"
+    @Binding var stageMode: StageMode
+    let onTogglePlayPause: () -> Void
+    let onToggleMic: () -> Void
+    let onSkipTo: () -> Void
+    let onSkipToTrack: (Track) -> Void
+
+    var body: some View {
+        ZStack {
+            stageBackground
+                .ignoresSafeArea()
+
+            HStack(spacing: 16) {
+                stageCenterColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                queueSidebar
+                    .frame(width: 340)
+                    .padding(.vertical, 12)
+                    .padding(.trailing, 12)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Stage View", selection: $stageMode) {
+                    ForEach(StageMode.allCases) { mode in
+                        Label(mode.rawValue, systemImage: mode.systemImage)
+                            .tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Stage view mode")
+            }
+        }
+    }
+
+    // MARK: - Background (Content Layer)
+
+    private var stageBackground: some View {
+        MeshGradient(
+            width: 3,
+            height: 3,
+            points: [
+                [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
+                [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
+                [0.0, 1.0], [0.5, 1.0], [1.0, 1.0],
+            ],
+            colors: [
+                Color(red: 0.61, green: 0.54, blue: 0.47),
+                Color(red: 0.50, green: 0.54, blue: 0.63),
+                Color(red: 0.50, green: 0.59, blue: 0.55),
+                Color(red: 0.56, green: 0.45, blue: 0.50),
+                Color(red: 0.63, green: 0.48, blue: 0.53),
+                Color(red: 0.48, green: 0.55, blue: 0.58),
+                Color(red: 0.49, green: 0.58, blue: 0.50),
+                Color(red: 0.58, green: 0.52, blue: 0.49),
+                Color(red: 0.63, green: 0.54, blue: 0.49),
+            ]
+        )
+        .overlay(Color.black.opacity(isMicOn ? 0.28 : 0.14))
+    }
+
+    // MARK: - Center Stage
+
+    private var stageCenterColumn: some View {
+        VStack(spacing: 22) {
+            if isMicOn {
+                micActiveBanner
+            }
+
+            if !upcomingMoments.isEmpty {
+                momentsStrip
+            }
+
+            HStack(alignment: .top, spacing: 28) {
+                deckView(
+                    heading: "Now Playing",
+                    track: nowPlaying,
+                    style: .nowPlaying
+                )
+
+                if let transition {
+                    transitionCard(transition)
+                        .padding(.top, 28)
+                }
+
+                if let upNext {
+                    deckView(
+                        heading: "Up Next",
+                        track: upNext,
+                        style: .upNext
+                    )
+                }
+            }
+
+            transportCapsule
+
+            actionRow
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
+    }
+
+    private var micActiveBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mic.fill")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(.red))
+                .accessibilityLabel("Mic active")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Mic on")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text("Mic on · music paused · \(micPausedElapsed)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 18)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private var momentsStrip: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(upcomingMoments) { moment in
+                    Label {
+                        Text("\(moment.name) · \(moment.countdown)")
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "sparkles")
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .glassEffect(.regular, in: .capsule)
+                }
+            }
+        }
+    }
+
+    private enum DeckArtStyle {
+        case nowPlaying
+        case upNext
+    }
+
+    private func deckView(heading: String, track: Track, style: DeckArtStyle) -> some View {
+        VStack(spacing: 12) {
+            Text(heading)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            artworkTile(style: style)
+                .frame(width: 260, height: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
+                .accessibilityLabel("\(heading) album art for \(track.title)")
+
+            VStack(spacing: 4) {
+                Text(track.title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(track.artist)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: 260)
+        }
+    }
+
+    @ViewBuilder
+    private func artworkTile(style: DeckArtStyle) -> some View {
+        switch style {
+        case .nowPlaying:
+            ZStack {
+                AngularGradient(
+                    colors: [.pink, .orange, .yellow, .mint, .cyan, .indigo, .purple, .pink],
+                    center: .center
+                )
+                Circle()
+                    .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
+                    .padding(32)
+                Circle()
+                    .stroke(Color.orange.opacity(0.9), lineWidth: 3)
+                    .padding(62)
+                Circle()
+                    .stroke(Color.cyan.opacity(0.9), lineWidth: 3)
+                    .padding(84)
+                Circle()
+                    .stroke(Color.pink.opacity(0.9), lineWidth: 3)
+                    .padding(104)
+                Circle()
+                    .fill(Color.yellow)
+                    .frame(width: 18, height: 18)
+            }
+        case .upNext:
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.95, green: 0.65, blue: 0.35),
+                        Color(red: 0.79, green: 0.34, blue: 0.44),
+                        Color(red: 0.42, green: 0.25, blue: 0.66),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Circle()
+                    .stroke(.white.opacity(0.7), lineWidth: 3)
+                    .padding(38)
+                Circle()
+                    .fill(.white.opacity(0.85))
+                    .padding(86)
+            }
+        }
+    }
+
+    // MARK: - Glass Transition Card
+
+    private func transitionCard(_ info: StageTransitionInfo) -> some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .stroke(.primary.opacity(0.2), lineWidth: 5)
+                Circle()
+                    .trim(from: 0, to: min(max(info.progress, 0), 1))
+                    .stroke(.primary, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+
+                VStack(spacing: 1) {
+                    Text(info.countdownText)
+                        .font(.title2.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                    Text("until mix")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 92, height: 92)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(info.countdownText) until mix")
+
+            VStack(spacing: 2) {
+                Text(info.techniqueName)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(info.detailText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            CrossfadeCurveView()
+                .frame(width: 170, height: 40)
+                .accessibilityLabel("Crossfade curve: outgoing track fades out as incoming track enters")
+
+            VStack(spacing: 6) {
+                HStack {
+                    Text("Key")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(info.fromKey) → \(info.toKey)")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.primary)
+                }
+                HStack {
+                    Text("Tempo")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(info.fromBPM) → \(info.toBPM)")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+            }
+            .font(.caption)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 20)
+        .frame(width: 210)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    }
+
+    // MARK: - Transport Capsule
+
+    private var transportCapsule: some View {
+        let fraction = nowPlaying.duration > 0 ? min(max(elapsed / nowPlaying.duration, 0), 1) : 0
+
+        return VStack(spacing: 10) {
+            GlassEffectContainer(spacing: 20) {
+                HStack(spacing: 20) {
+                    Button(action: onToggleMic) {
+                        Image(systemName: "mic.fill")
+                            .frame(width: 22, height: 22)
+                            .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .tint(isMicOn ? .red : .primary)
+                    .help("Mic: fade music out for an announcement (M)")
+
+                    Button(action: onTogglePlayPause) {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                            .frame(width: 32, height: 32)
+                            .accessibilityLabel(isPlaying ? "Pause" : "Play")
+                    }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.circle)
+                    .help(isPlaying ? "Pause (Space)" : "Play (Space)")
+
+                    Button(action: onSkipTo) {
+                        Image(systemName: "forward.fill")
+                            .frame(width: 22, height: 22)
+                            .accessibilityLabel("Skip To")
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .help("Skip To… (Command-Right Arrow)")
+                }
+            }
+
+            HStack(spacing: 10) {
+                Text(elapsed.clockString)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(.primary.opacity(0.25))
+                            .frame(height: 5)
+
+                        Capsule()
+                            .fill(.primary)
+                            .frame(width: geo.size.width * fraction, height: 5)
+
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(.orange)
+                            .frame(width: 3, height: 13)
+                            .offset(x: max(0, geo.size.width * min(max(mixStartFraction, 0), 1) - 1.5))
+                            .help("Mix starts")
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(height: 14)
+                .accessibilityLabel("Playback progress")
+
+                Text(nowPlaying.duration.clockString)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(width: 420)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+    }
+
+    // MARK: - Action Row
+
+    private var actionRow: some View {
+        GlassEffectContainer(spacing: 10) {
+            if isMicOn {
+                Button(action: onToggleMic) {
+                    Label("Resume Music", systemImage: "mic.fill")
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.red)
+                .keyboardShortcut("m", modifiers: [])
+                .accessibilityLabel("Resume Music")
+            } else {
+                HStack(spacing: 10) {
+                    Button(action: onToggleMic) {
+                        Label("Mic", systemImage: "mic.fill")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.glassProminent)
+                    .keyboardShortcut("m", modifiers: [])
+                    .accessibilityLabel("Mic")
+
+                    Button(action: onSkipTo) {
+                        Label("Skip To…", systemImage: "forward.fill")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Skip To")
+
+                    Text("M fades the music out · press again to fade back in")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    // MARK: - Glass Queue Sidebar
+
+    private var queueSidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Play Queue")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("\(queue.count) tracks")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 14)
+
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, track in
+                        let isCurrent = track.id == nowPlaying.id
+                        let isNext = track.id == upNext?.id
+
+                        Button {
+                            onSkipToTrack(track)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Group {
+                                    if isCurrent {
+                                        Image(systemName: "play.fill")
+                                            .font(.caption2)
+                                            .accessibilityLabel("Now playing")
+                                    } else {
+                                        Text("\(index + 1)")
+                                            .font(.caption)
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22, alignment: .leading)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(track.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(track.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 6)
+
+                                if isNext {
+                                    Text("Mixing in")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(.primary.opacity(0.14)))
+                                        .foregroundStyle(.primary)
+                                }
+
+                                Text(track.duration.clockString)
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isCurrent ? Color.primary.opacity(0.14) : .clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
+            }
+        }
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+}
+
+private struct CrossfadeCurveView: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let top = h * 0.14
+            let bottom = h * 0.86
+
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: top))
+                    path.addCurve(
+                        to: CGPoint(x: w, y: bottom),
+                        control1: CGPoint(x: w * 0.39, y: top),
+                        control2: CGPoint(x: w * 0.55, y: bottom)
+                    )
+                }
+                .stroke(.primary, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: bottom))
+                    path.addCurve(
+                        to: CGPoint(x: w, y: top),
+                        control1: CGPoint(x: w * 0.45, y: bottom),
+                        control2: CGPoint(x: w * 0.61, y: top)
+                    )
+                }
+                .stroke(.orange, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            }
+        }
+    }
+}
+
+private enum StageMixPreviewData {
+    static let grid = Beatgrid(beats: [0, 0.5, 1.0, 1.5], downbeats: [0])
+    static let tracks: [Track] = [
+        Track(id: "t1", title: "Saffron Skies", artist: "Arjun Mehra", duration: 223, bpm: 124, key: "A minor", camelot: "8A", energy: 7, genre: "Desi House", file: "tracks/t1.flac", beatgrid: grid),
+        Track(id: "t2", title: "Golden Hour Bhangra", artist: "Kiran Dhillon", duration: 229, bpm: 126, key: "E minor", camelot: "9A", energy: 8, genre: "Bhangra", file: "tracks/t2.flac", beatgrid: grid),
+        Track(id: "t3", title: "Dil Nachda", artist: "Your pick", duration: 258, bpm: 126, key: "G major", camelot: "9B", energy: 8, genre: "Bhangra", cleanStatus: .explicit, userAdded: true, file: "tracks/t3.flac", beatgrid: grid),
+        Track(id: "t4", title: "Dhol Diaries", artist: "Sukh Brar", duration: 282, bpm: 127, key: "D major", camelot: "10B", energy: 9, genre: "Bhangra", file: "tracks/t4.flac", beatgrid: grid),
+        Track(id: "t5", title: "Punjab Nights", artist: "Harleen Gill", duration: 263, bpm: 128, key: "B minor", camelot: "10A", energy: 9, genre: "Bhangra", file: "tracks/t5.flac", beatgrid: grid),
+        Track(id: "t6", title: "Rooftop Giddha", artist: "Mehak & Co.", duration: 267, bpm: 128, key: "F# minor", camelot: "11A", energy: 8, genre: "Bhangra", file: "tracks/t6.flac", beatgrid: grid),
+    ]
+    static let transition = StageTransitionInfo(
+        countdownText: "0:42",
+        progress: 0.74,
+        techniqueName: "Echo Out",
+        detailText: "8 bars, on the next phrase",
+        fromKey: "8A",
+        toKey: "9A",
+        fromBPM: 124,
+        toBPM: 126
+    )
+    static let moments = [
+        StageUpcomingMoment(id: "m1", name: "Couple Dance", countdown: "in 12:40"),
+    ]
+}
+
+#Preview("Stage Mix") {
+    @Previewable @State var mode: StageMode = .mix
+    StageMixView(
+        nowPlaying: StageMixPreviewData.tracks[0],
+        upNext: StageMixPreviewData.tracks[1],
+        transition: StageMixPreviewData.transition,
+        queue: StageMixPreviewData.tracks,
+        upcomingMoments: StageMixPreviewData.moments,
+        elapsed: 67,
+        isPlaying: true,
+        isMicOn: false,
+        stageMode: $mode,
+        onTogglePlayPause: {},
+        onToggleMic: {},
+        onSkipTo: {},
+        onSkipToTrack: { _ in }
+    )
+    .frame(width: 1280, height: 820)
+}
+
+#Preview("Stage Mix — Mic On") {
+    @Previewable @State var mode: StageMode = .mix
+    StageMixView(
+        nowPlaying: StageMixPreviewData.tracks[0],
+        upNext: StageMixPreviewData.tracks[1],
+        transition: StageMixPreviewData.transition,
+        queue: StageMixPreviewData.tracks,
+        upcomingMoments: StageMixPreviewData.moments,
+        elapsed: 67,
+        isPlaying: false,
+        isMicOn: true,
+        micPausedElapsed: "0:24",
+        stageMode: $mode,
+        onTogglePlayPause: {},
+        onToggleMic: {},
+        onSkipTo: {},
+        onSkipToTrack: { _ in }
+    )
+    .frame(width: 1280, height: 820)
+}

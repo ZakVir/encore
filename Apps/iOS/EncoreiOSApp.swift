@@ -19,6 +19,7 @@ struct EncoreiOSApp: App {
 struct RootTabView: View {
     @Environment(LibraryStore.self) private var library
     @State private var search = ""
+    @State private var selectedTab = 0
     @State private var showNowPlaying = false
     // UI state until the live engine and Mac connection arrive (M2, M7).
     @State private var isPlaying = false
@@ -31,12 +32,12 @@ struct RootTabView: View {
     }
 
     var body: some View {
-        TabView {
-            Tab("Home", systemImage: "house.fill") { NavigationStack { HomeView() } }
-            Tab("Library", systemImage: "square.stack.fill") { NavigationStack { PartiesView() } }
-            Tab("Moments", systemImage: "sparkles") { NavigationStack { MomentsView() } }
-            Tab("Mac", systemImage: "macbook") { NavigationStack { MacView() } }
-            Tab(role: .search) {
+        TabView(selection: $selectedTab) {
+            Tab("Home", systemImage: "house.fill", value: 0) { NavigationStack { HomeView() } }
+            Tab("Library", systemImage: "square.grid.2x2", value: 1) { NavigationStack { PartiesView() } }
+            Tab("Moments", systemImage: "star", value: 2) { NavigationStack { MomentsView() } }
+            Tab("Mac", systemImage: "display", value: 3) { NavigationStack { MacView() } }
+            Tab(value: 4, role: .search) {
                 NavigationStack {
                     List {}
                         .navigationTitle("Search")
@@ -47,7 +48,7 @@ struct RootTabView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory(isEnabled: tracks.first != nil) {
             if let now = tracks.first {
-                MiniPlayerView(title: now.title, subtitle: tracks.dropFirst().first.map { "Up Next: \($0.title)" },
+                MiniPlayerView(title: now.title, subtitle: nil,
                                artColor: .pink, isPlaying: isPlaying, micOn: micOn,
                                onTap: { showNowPlaying = true },
                                onPlayPause: { isPlaying.toggle() },
@@ -74,25 +75,47 @@ struct HomeView: View {
     var body: some View {
         Group {
             if let party = library.parties.first, let manifest = party.manifest {
-                List {
-                    Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("TONIGHT").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Text(manifest.event.name).font(.title2.bold())
-                            if let summary = party.summary {
-                                Text("\(summary.trackCount) songs · \(ManifestSummary.hoursMinutes(summary.totalDuration))")
-                                    .font(.subheadline).foregroundStyle(.secondary)
+                let schedule = MixSchedule(manifest: manifest)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        TonightCard(party: party, manifest: manifest, schedule: schedule)
+                            .padding(.horizontal)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionHeader(title: "The Night")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(manifest.timeline.filter { $0.kind == .main }) { block in
+                                        BlockCard(party: party, manifest: manifest, block: block,
+                                                  start: schedule.items.first { $0.blockID == block.id }?.start ?? block.plannedStart)
+                                    }
+                                }
+                                .scrollTargetLayout()
+                            }
+                            .scrollTargetBehavior(.viewAligned)
+                            .contentMargins(.horizontal, 16, for: .scrollContent)
+                        }
+
+                        if !manifest.moments.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                SectionHeader(title: "Moments")
+                                ForEach(Array(manifest.moments.enumerated()), id: \.element.id) { index, moment in
+                                    let start = schedule.items.first { $0.blockID == moment.blockID }?.start ?? 0
+                                    HStack {
+                                        Text(moment.name)
+                                        Spacer()
+                                        Text(PartyClock.time(manifest.event, offset: start)).foregroundStyle(.secondary).monospacedDigit()
+                                    }
+                                    .font(.body)
+                                    .padding(.vertical, 12)
+                                    .padding(.horizontal)
+                                    if index < manifest.moments.count - 1 { Divider().padding(.leading) }
+                                }
                             }
                         }
-                        .padding(.vertical, 6)
                     }
-                    Section("The Night") {
-                        ForEach(manifest.timeline) { block in
-                            LabeledContent(block.name, value: block.kind == .moment ? "Moment" : "\(block.entries.count) songs")
-                        }
-                    }
+                    .padding(.bottom, 24)
                 }
-                .listStyle(.insetGrouped)
             } else {
                 ContentUnavailableView {
                     Label("No Party Yet", systemImage: "music.note.list")
@@ -105,6 +128,122 @@ struct HomeView: View {
             }
         }
         .navigationTitle("Home")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Party", systemImage: "plus") {}
+                    .tint(.primary)
+            }
+        }
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title).font(.title2.bold())
+            Image(systemName: "chevron.right").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The hero card: content (art), not glass; only its play button is a glass control.
+struct TonightCard: View {
+    let party: PartyItem
+    let manifest: Manifest
+    let schedule: MixSchedule
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [Color(red: 0.42, green: 0.2, blue: 0.48), Color(red: 0.72, green: 0.22, blue: 0.38),
+                                    Color(red: 0.55, green: 0.3, blue: 0.25)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("TONIGHT").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
+                    Text(manifest.event.name).font(.title.bold()).foregroundStyle(.white)
+                    Text("\(PartyClock.day(manifest.event)) · \(PartyClock.length(schedule.totalDuration))")
+                        .font(.body).foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer()
+                Button("Play", systemImage: "play.fill") {}
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                    .frame(width: 60, height: 60)
+                    .foregroundStyle(.white)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
+            .padding(20)
+        }
+        .frame(height: 180)
+        .clipShape(.rect(cornerRadius: 22))
+    }
+}
+
+struct BlockCard: View {
+    let party: PartyItem
+    let manifest: Manifest
+    let block: Block
+    let start: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ArtImage(url: block.entries.first.flatMap { manifest.tracks[$0.trackID]?.art }.map { party.url.appending(path: $0) })
+                .frame(width: 140, height: 140)
+                .clipShape(.rect(cornerRadius: 10))
+            Text(block.name).font(.body).lineLimit(1)
+            Text("\(PartyClock.time(manifest.event, offset: start)) · \(block.entries.count) songs")
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 140)
+    }
+}
+
+struct ArtImage: View {
+    let url: URL?
+
+    var body: some View {
+        if let url, let image = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            Rectangle().fill(.quaternary).overlay { Image(systemName: "music.note").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// Clock times for the party, from the event's start time and time zone.
+enum PartyClock {
+    static func startDate(_ event: Event) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: event.timezone)
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.date(from: "\(event.date) \(event.startTime ?? "18:00")")
+    }
+
+    static func time(_ event: Event, offset: Double) -> String {
+        guard let start = startDate(event) else { return ManifestSummary.clock(offset) }
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone(identifier: event.timezone)
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: start.addingTimeInterval(offset))
+    }
+
+    static func day(_ event: Event) -> String {
+        guard let start = startDate(event) else { return event.date }
+        let formatter = DateFormatter()
+        formatter.timeZone = TimeZone(identifier: event.timezone)
+        formatter.dateFormat = "EEE, MMM d"
+        return formatter.string(from: start)
+    }
+
+    static func length(_ seconds: Double) -> String {
+        let minutes = Int(seconds.rounded()) / 60
+        return minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
     }
 }
 
