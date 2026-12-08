@@ -59,8 +59,10 @@ struct MomentsListView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Moments")
+            .scrollContentBackground(.hidden)
+            .background(Color.black)
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
     }
 
     private func upNextCard(for item: MomentRowItem) -> some View {
@@ -145,6 +147,9 @@ struct MomentsListView: View {
             }
         }
         .padding(.vertical, 6)
+        .contentShape(.rect)
+        .onTapGesture { onSelectMoment(item.moment) }
+        .accessibilityAddTraits(.isButton)
     }
 
     private static func formatCueTime(_ seconds: Double) -> String {
