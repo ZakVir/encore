@@ -1,3 +1,4 @@
+import AVFoundation
 import EncoreKit
 import SwiftUI
 
@@ -15,6 +16,8 @@ struct StudioEditor: View {
     @State private var isRendering = false
     @State private var saveError: String?
     @State private var checkReport: String?
+    @State private var previewPlayer: AVAudioPlayer?
+    @State private var isPreviewing = false
 
     var body: some View {
         StudioView(party: currentParty, onUndo: undo, onRedo: redo, onRerender: rerender)
@@ -51,7 +54,7 @@ struct StudioEditor: View {
                 handle(request)
                 model.studioRequest = nil
             }
-            .alert("Every Transition Checked", isPresented: .constant(checkReport != nil)) {
+            .alert("Studio", isPresented: .constant(checkReport != nil)) {
                 Button("OK") { checkReport = nil }
             } message: { Text(checkReport ?? "") }
             .alert("Couldn’t Save", isPresented: .constant(saveError != nil)) {
@@ -70,7 +73,8 @@ struct StudioEditor: View {
     /// Style, length, tempo and vocals for the selected transition, with Preview and Edit Curves.
     @ViewBuilder private var transitionCard: some View {
         if let manifest, let index = manifest.transitions.firstIndex(where: { $0.id == selectedTransitionID }) {
-            TransitionPopover(transition: binding(for: index), onPreview: {}, onEditCurves: { showCurveEditor = true })
+            TransitionPopover(transition: binding(for: index), onPreview: { preview(manifest.transitions[index].id) },
+                              onEditCurves: { showCurveEditor = true })
                 .frame(width: 300)
         }
     }
@@ -86,7 +90,8 @@ struct StudioEditor: View {
                 }
                 .padding(.horizontal)
                 if let index = manifest.transitions.firstIndex(where: { $0.id == selectedTransitionID }) {
-                    TransitionInspector(transition: binding(for: index), onReset: { reset(index) }, onPreview: {})
+                    TransitionInspector(transition: binding(for: index), onReset: { reset(index) },
+                                        onPreview: { preview(manifest.transitions[index].id) })
                     Button("Done") { showCurveEditor = false }
                         .keyboardShortcut(.defaultAction)
                         .padding()
@@ -149,6 +154,33 @@ struct StudioEditor: View {
             updated.timeline[b].entries.swapAt(e, e + 1)
             for t in updated.transitions.indices { updated.transitions[t].dirty = true }
             commit(updated)
+        }
+    }
+
+    /// Renders a 40 s preview of the edited transition (from the unsaved-or-saved manifest) and plays it.
+    private func preview(_ transitionID: String) {
+        if let player = previewPlayer, player.isPlaying { player.stop(); previewPlayer = nil; return }
+        guard !model.engine.isPlaying else {
+            checkReport = "Pause the party to preview a transition. Previews play through the same speakers."
+            return
+        }
+        guard let manifest else { return }
+        isPreviewing = true
+        let package = EncorePackage(url: party.url, manifest: manifest)
+        Task {
+            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
+                guard let output = try? MixRenderer().renderTransitionPreview(transitionID: transitionID, package: package) else { return nil }
+                let file = FileManager.default.temporaryDirectory.appending(path: "encore-preview-\(transitionID).m4a")
+                try? AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: file)
+                return file
+            }.value
+            isPreviewing = false
+            guard let url, let player = try? AVAudioPlayer(contentsOf: url) else {
+                checkReport = "Couldn’t render a preview of this transition."
+                return
+            }
+            previewPlayer = player
+            player.play()
         }
     }
 

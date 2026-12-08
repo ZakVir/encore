@@ -133,13 +133,8 @@ struct StageQueueView: View {
                     Text(Self.formatTime(currentTime))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                    Slider(
-                        value: Binding(
-                            get: { currentTime },
-                            set: { onSeek($0) }
-                        ),
-                        in: 0...max(duration, 1)
-                    )
+                    // Position only: the night is planned (jumping is Emergency Skip's job).
+                    ProgressView(value: min(currentTime, max(duration, 1)), total: max(duration, 1))
                     .accessibilityLabel("Playback Position")
                     Text(Self.formatTime(duration))
                         .font(.caption.monospacedDigit())

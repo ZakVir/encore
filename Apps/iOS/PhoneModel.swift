@@ -18,6 +18,10 @@ final class PhoneModel {
     let remote = RemoteClient()
 
     private(set) var mode: Mode = .local
+    /// The person chose Remote for Mac; connect to the first Mac found (or the last one, by IP).
+    private(set) var wantsRemote = false
+    /// Set by screens that want Now Playing opened (e.g. tapping a moment).
+    var nowPlayingRequested = false
     private(set) var connection: RemoteConnectionState = .disconnected
     private(set) var discoveredMacs: [DiscoveredMac] = []
     private(set) var connectedMacName: String?
@@ -52,7 +56,12 @@ final class PhoneModel {
         system = PhoneSystemIntegration(model: self)
         listeners.append(Task { [weak self] in
             guard let self else { return }
-            for await macs in remote.discoveredMacs { self.discoveredMacs = macs }
+            for await macs in remote.discoveredMacs {
+                self.discoveredMacs = macs
+                if self.wantsRemote, self.connection != .connected, self.connectedMacName == nil, let mac = macs.first {
+                    self.connect(to: mac)
+                }
+            }
         })
         listeners.append(Task { [weak self] in
             guard let self else { return }
@@ -254,7 +263,17 @@ final class PhoneModel {
         syncProgress = nil
     }
 
+    /// "Remote for Mac" chosen: switch right away, then connect to a found Mac or the last address.
+    func chooseRemote() {
+        wantsRemote = true
+        mode = .remote
+        startBrowsing()
+        if let mac = discoveredMacs.first { connect(to: mac) }
+        else if !lastMacHost.isEmpty { connect(host: lastMacHost) }
+    }
+
     func disconnect() {
+        wantsRemote = false
         remote.disconnect()
         mode = .local
         connectedMacName = nil

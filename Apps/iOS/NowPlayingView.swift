@@ -170,15 +170,7 @@ struct NowPlayingView: View {
                         .fill(.white.opacity(0.92))
                         .frame(width: proxy.size.width * progress)
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onEnded { value in
-                            guard proxy.size.width > 0 else { return }
-                            let fraction = min(max(value.location.x / proxy.size.width, 0), 1)
-                            onSeek(fraction * duration)
-                        }
-                )
+                .allowsHitTesting(false)
             }
             .frame(height: 6)
             .accessibilityElement()

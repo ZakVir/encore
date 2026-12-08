@@ -21,7 +21,11 @@ struct EncoreiOSApp: App {
                         library.startWatching()
                         // Debug: `-connect <host>` connects to a Mac by IP (end-to-end tests).
                         let args = CommandLine.arguments
+                        // Debug: `-pairing <code>` sets the Mac's pairing code (end-to-end tests).
+                        if let index = args.firstIndex(of: "-pairing"), index + 1 < args.count { model.pairingCode = args[index + 1] }
                         if let index = args.firstIndex(of: "-connect"), index + 1 < args.count { model.connect(host: args[index + 1]) }
+                        // Debug: `-remote` is the same as choosing "Remote for Mac" (Bonjour discovery, then connect).
+                        if args.contains("-remote") { model.chooseRemote() }
                         // Debug: `-play` starts Play on iPhone right away.
                         if args.contains("-play") {
                             model.ensureLoaded()
@@ -60,6 +64,7 @@ struct RootTabView: View {
     @State private var skipTarget: Track?
     @State private var didApplyLaunchScreen = false
     @State private var volume = 0.68
+    @State private var showMore = false
 
     private var party: PartyItem? { model.party }
     private var manifest: Manifest? { model.manifest }
@@ -134,6 +139,12 @@ struct RootTabView: View {
         .animation(.spring(duration: 0.5), value: isExpandedMiniPhase)
         .sensoryFeedback(.impact(weight: .light), trigger: micOn)
         .onChange(of: volume) { _, value in model.setVolume(value) }
+        .onChange(of: model.nowPlayingRequested) { _, requested in
+            guard requested else { return }
+            model.nowPlayingRequested = false
+            nowPlayingMode = .player
+            showNowPlaying = true
+        }
         .sheet(isPresented: $showNowPlaying) {
             if let party, let manifest, let now = tracks.first {
                 nowPlayingSheet(party: party, manifest: manifest, now: now)
@@ -193,9 +204,9 @@ struct RootTabView: View {
                     onSkip: { nowPlayingMode = .queue },
                     onSeek: { _ in },
                     onLyrics: { nowPlayingMode = .lyrics },
-                    onAirPlay: {},
+                    onAirPlay: { RoutePicker.show() },
                     onQueue: { nowPlayingMode = .queue },
-                    onMore: {},
+                    onMore: { showMore = true },
                     micButtonTitle: model.mic.buttonTitle,
                     micBannerTitle: model.mic.reason == .holdPoint ? "Hold point" : "Mic on",
                     holdMomentName: model.mic.reason == .holdPoint ? model.mic.momentName : nil
@@ -211,9 +222,9 @@ struct RootTabView: View {
                     blurProfanity: manifest.rules.lyricBlur,
                     onSeek: { _ in },
                     onCloseLyrics: { nowPlayingMode = .player },
-                    onAirPlay: {},
+                    onAirPlay: { RoutePicker.show() },
                     onQueue: { nowPlayingMode = .queue },
-                    onMore: {}
+                    onMore: { showMore = true }
                 )
             case .queue:
                 QueueView(
@@ -226,10 +237,17 @@ struct RootTabView: View {
                     onSkipHere: { target in skipTarget = target },
                     onMove: nil,
                     onLyrics: { nowPlayingMode = .lyrics },
-                    onAirPlay: {},
+                    onAirPlay: { RoutePicker.show() },
                     onCloseQueue: { nowPlayingMode = .player }
                 )
             }
+        }
+        .confirmationDialog(now.title, isPresented: $showMore, titleVisibility: .visible) {
+            Button("Skip To…") { nowPlayingMode = .queue }
+            Button(nowPlayingMode == .lyrics ? "Hide Lyrics" : "Lyrics") { nowPlayingMode = nowPlayingMode == .lyrics ? .player : .lyrics }
+            Button(micOn ? model.mic.buttonTitle : "Mic On") { model.toggleMic() }
+            Button("Connect to Mac") { showNowPlaying = false; selectedTab = 3 }
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $skipTarget) { target in
             let pos = playbackPosition
@@ -326,6 +344,8 @@ struct RootTabView: View {
 
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(PhoneModel.self) private var model
+    @State private var showImporter = false
 
     var body: some View {
         Group {
@@ -333,7 +353,7 @@ struct HomeView: View {
                 let schedule = MixSchedule(manifest: manifest)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
-                        TonightCard(party: party, manifest: manifest, schedule: schedule)
+                        tonightCard(party: party, manifest: manifest, schedule: schedule)
                             .padding(.horizontal)
 
                         VStack(alignment: .leading, spacing: 12) {
@@ -385,9 +405,28 @@ struct HomeView: View {
         .navigationTitle("Home")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New Party", systemImage: "plus") {}
+                // Parties are planned on the Mac; on iPhone, "+" adds a mix from Files or AirDrop.
+                Button("Add Mix", systemImage: "plus") { showImporter = true }
                     .tint(.primary)
             }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.init(exportedAs: "app.encore.mix"), .init(exportedAs: "app.encore.mix-zipped")]) { result in
+            guard case .success(let url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            Task {
+                try? await library.importMix(at: url)
+                if access { url.stopAccessingSecurityScopedResource() }
+            }
+        }
+    }
+}
+
+extension HomeView {
+    /// The hero card; its Play button plays tonight's mix and opens Now Playing.
+    func tonightCard(party: PartyItem, manifest: Manifest, schedule: MixSchedule) -> some View {
+        TonightCard(party: party, manifest: manifest, schedule: schedule, isPlaying: model.isPlaying) {
+            if !model.isPlaying { model.nowPlayingRequested = true }
+            model.togglePlayPause()
         }
     }
 }
@@ -410,6 +449,8 @@ struct TonightCard: View {
     let party: PartyItem
     let manifest: Manifest
     let schedule: MixSchedule
+    var isPlaying = false
+    var onPlay: () -> Void = {}
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -424,7 +465,7 @@ struct TonightCard: View {
                         .font(.body).foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()
-                Button("Play", systemImage: "play.fill") {}
+                Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: onPlay)
                     .labelStyle(.iconOnly)
                     .font(.title2)
                     .frame(width: 60, height: 60)
@@ -543,6 +584,7 @@ struct PartiesView: View {
 
 struct MomentsTabView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(PhoneModel.self) private var model
 
     var body: some View {
         if let manifest = library.parties.first?.manifest, !manifest.moments.isEmpty {
@@ -569,8 +611,8 @@ struct MomentsTabView: View {
             MomentsListView(
                 upNext: items.first,
                 laterTonight: Array(items.dropFirst()),
-                onStartMoment: { _ in },
-                onSelectMoment: { _ in }
+                onStartMoment: { _ in if model.mic.reason == .holdPoint { model.setMic(on: false) } },
+                onSelectMoment: { _ in model.nowPlayingRequested = true }
             )
         } else {
             NavigationStack {
@@ -585,6 +627,8 @@ struct MomentsTabView: View {
 struct MacView: View {
     @Environment(PhoneModel.self) private var model
     @Environment(LibraryStore.self) private var library
+    @FocusState private var focusedField: Field?
+    enum Field { case pairing, host }
     @State private var manualHost = ""
     @State private var showImporter = false
 
@@ -657,14 +701,18 @@ struct MacView: View {
                         }
                     }
                     TextField("Pairing Code (shown on the Mac)", text: $model.pairingCode)
+                        .focused($focusedField, equals: .pairing)
                         .keyboardType(.numberPad)
                         .textContentType(.oneTimeCode)
                     HStack {
                         TextField("Connect by IP, e.g. 192.168.8.20", text: $manualHost)
+                            .focused($focusedField, equals: .host)
+                            .submitLabel(.go)
+                            .onSubmit { focusedField = nil; model.connect(host: manualHost) }
                             .keyboardType(.numbersAndPunctuation)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                        Button("Connect") { model.connect(host: manualHost) }
+                        Button("Connect") { focusedField = nil; model.connect(host: manualHost) }
                             .disabled(manualHost.isEmpty)
                     }
                 }
@@ -680,6 +728,13 @@ struct MacView: View {
         }
         .listStyle(.insetGrouped)
         .headerProminence(.standard)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedField = nil }
+            }
+        }
         .navigationTitle("Mac")
         .onAppear {
             model.startBrowsing()
@@ -697,10 +752,10 @@ struct MacView: View {
 
     private var modeBinding: Binding<PhoneModel.Mode> {
         Binding { model.mode } set: { mode in
-            if mode == .local { model.disconnect() } else if let mac = model.discoveredMacs.first { model.connect(to: mac) }
-            else if !model.lastMacHost.isEmpty { model.connect(host: model.lastMacHost) }
+            if mode == .local { model.disconnect() } else { model.chooseRemote() }
         }
     }
+
 
     private var statusLabel: String {
         switch model.connection {
