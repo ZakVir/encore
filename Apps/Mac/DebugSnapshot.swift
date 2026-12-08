@@ -62,90 +62,28 @@ enum DebugSnapshot {
                     .background(Color(nsColor: .underPageBackgroundColor))
             )
 
-        case "Main", "Mix":
+        // The three modes are captured from the real window and the live engine (no stand-ins).
+        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio":
             return AnyView(
-                StageView()
+                MacRootView()
                     .environment(model)
                     .environment(model.library)
                     .task {
                         model.openStage(party)
-                    }
-            )
-
-        case "Queue":
-            let tracks = orderedTracks(from: party.manifest)
-            let current = tracks.first
-            let rows = tracks.enumerated().map { index, track in
-                StageQueueView.QueueRow(
-                    id: track.id,
-                    index: index + 1,
-                    title: track.title,
-                    artist: track.artist,
-                    duration: track.duration,
-                    isPlaying: index == 0,
-                    isSkipped: false,
-                    transitionLabel: index == 1 ? "Echo Out · 8 bars" : nil
-                )
-            }
-            return AnyView(
-                StageQueueView(
-                    nowPlayingTitle: current?.title ?? "Saffron Skies",
-                    nowPlayingArtist: current?.artist ?? "Arjun Mehra",
-                    currentTime: 67,
-                    duration: current?.duration ?? 223,
-                    isPlaying: true,
-                    isMicOn: false,
-                    queue: rows,
-                    onTogglePlay: {},
-                    onToggleMic: {},
-                    onOpenSkipPicker: {},
-                    onSkipTo: { _ in },
-                    onSeek: { _ in }
-                )
-                .background(
-                    MeshGradient(
-                        width: 3, height: 3,
-                        points: [
-                            [0, 0], [0.5, 0], [1, 0],
-                            [0, 0.5], [0.5, 0.5], [1, 0.5],
-                            [0, 1], [0.5, 1], [1, 1],
-                        ],
-                        colors: [
-                            Color(red: 0.61, green: 0.54, blue: 0.47), Color(red: 0.50, green: 0.54, blue: 0.63), Color(red: 0.50, green: 0.59, blue: 0.55),
-                            Color(red: 0.56, green: 0.45, blue: 0.50), Color(red: 0.63, green: 0.48, blue: 0.53), Color(red: 0.48, green: 0.55, blue: 0.58),
-                            Color(red: 0.49, green: 0.58, blue: 0.50), Color(red: 0.58, green: 0.52, blue: 0.49), Color(red: 0.63, green: 0.54, blue: 0.49),
-                        ]
-                    )
-                    .overlay(Color.black.opacity(0.18))
-                )
-                .environment(\.colorScheme, .dark)
-            )
-
-        case "MacMic":
-            return AnyView(
-                StageView()
-                    .environment(model)
-                    .environment(model.library)
-                    .task {
-                        model.openStage(party)
+                        switch screen {
+                        case "Tonight": model.mode = .tonight
+                        case "Studio": model.mode = .studio
+                        default:
+                            model.mode = .nowPlaying
+                            model.stageMode = screen == "Queue" ? .queue : screen == "Lyrics" ? .lyrics : .mix
+                        }
+                        // Start a few seconds before the first planned mix, like the references ("0:42 until mix").
+                        model.engine.cue(at: 4)
                         model.engine.play()
-                        try? await Task.sleep(for: .milliseconds(500))
-                        model.engine.setMic(on: true)
+                        try? await Task.sleep(for: .milliseconds(600))
+                        if screen == "MacMic" { model.engine.setMic(on: true) }
+                        if screen == "MacSkip" { model.showSkipPicker = true }
                     }
-            )
-
-        case "MacSkip":
-            let tracks = orderedTracks(from: party.manifest)
-            let current = tracks.first ?? fallbackTrack
-            return AnyView(
-                SkipPickerSheet(
-                    currentTrack: current,
-                    currentPosition: 67,
-                    tracks: tracks.isEmpty ? [current] : tracks,
-                    initialTargetID: tracks.dropFirst().first?.id,
-                    onConfirm: { _ in },
-                    onCancel: {}
-                )
             )
 
         case "Studio":

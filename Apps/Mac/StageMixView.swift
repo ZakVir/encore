@@ -64,7 +64,12 @@ struct StageMixView: View {
 
             HStack(spacing: 16) {
                 stageCenterColumn
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 110)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    // Upcoming moments sit quietly at the bottom so the decks keep the reference layout.
+                    .overlay(alignment: .bottom) {
+                        if !upcomingMoments.isEmpty { momentsStrip.padding(.bottom, 28) }
+                    }
 
                 queueSidebar
                     .frame(width: 340)
@@ -73,10 +78,12 @@ struct StageMixView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            // The centre of the toolbar holds the Tonight · Now Playing · Studio switcher.
+            ToolbarItem(placement: .automatic) {
                 Picker("Stage View", selection: $stageMode) {
                     ForEach(StageMode.allCases) { mode in
                         Label(mode.rawValue, systemImage: mode.systemImage)
+                            .labelStyle(.iconOnly)
                             .tag(mode)
                     }
                 }
@@ -119,10 +126,6 @@ struct StageMixView: View {
         VStack(spacing: 22) {
             if isMicOn {
                 micActiveBanner
-            }
-
-            if !upcomingMoments.isEmpty {
-                momentsStrip
             }
 
             HStack(alignment: .top, spacing: 28) {
@@ -211,7 +214,7 @@ struct StageMixView: View {
                 .foregroundStyle(.secondary)
 
             artworkTile(style: style)
-                .frame(width: 260, height: 260)
+                .frame(width: 280, height: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
                 .accessibilityLabel("\(heading) album art for \(track.title)")
@@ -520,8 +523,8 @@ struct StageMixView: View {
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
-                                        .background(Capsule().fill(.primary.opacity(0.14)))
-                                        .foregroundStyle(.primary)
+                                        .background(Capsule().fill(.white))
+                                        .foregroundStyle(.black)
                                 }
 
                                 Text(track.duration.clockString)

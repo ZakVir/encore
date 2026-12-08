@@ -1,6 +1,22 @@
 import EncoreKit
 import SwiftUI
 
+/// The Mac app's three top-level modes, switched by the centred segmented control (⌘1, ⌘2, ⌘3).
+enum MacMode: String, CaseIterable, Identifiable {
+    case tonight = "Tonight"
+    case nowPlaying = "Now Playing"
+    case studio = "Studio"
+
+    var id: String { rawValue }
+    var shortcut: KeyEquivalent {
+        switch self {
+        case .tonight: "1"
+        case .nowPlaying: "2"
+        case .studio: "3"
+        }
+    }
+}
+
 /// Shared app state: the library and the one live engine.
 @MainActor @Observable
 final class AppModel {
@@ -9,6 +25,10 @@ final class AppModel {
     let remote = RemoteHost()
     var stagePartyURL: URL?
     var showSkipPicker = false
+    /// The three top-level modes (B2): Tonight, Now Playing, Studio.
+    var mode: MacMode = .tonight
+    /// Now Playing's view: Mix, Lyrics or Queue.
+    var stageMode: StageMode = .mix
 
     var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
 
@@ -28,10 +48,11 @@ final class AppModel {
 /// Stage (B2.5): the party-night window. Mix · Lyrics · Queue, the Mic button and Emergency Skip.
 struct StageView: View {
     @Environment(AppModel.self) private var model
-    @State private var mode: StageMode = .mix
     @State private var showRemote = false
 
     private var engine: PlaybackEngine { model.engine }
+    private var mode: StageMode { model.stageMode }
+    private var modeBinding: Binding<StageMode> { Binding { model.stageMode } set: { model.stageMode = $0 } }
 
     var body: some View {
         @Bindable var model = model
@@ -40,7 +61,7 @@ struct StageView: View {
                 content(manifest: manifest, now: now)
             } else {
                 ContentUnavailableView("Open a Party", systemImage: "music.note.list",
-                                       description: Text("Choose Open Stage on a party in the library."))
+                                       description: Text("When the AI DJ saves a .encore file to the Encore folder, it plays here."))
             }
         }
         .sheet(isPresented: $model.showSkipPicker) {
@@ -73,7 +94,7 @@ struct StageView: View {
                          queue: tracks, upcomingMoments: moments, elapsed: engine.trackPosition,
                          mixStartFraction: mixStartFraction(now),
                          isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
-                         micPausedElapsed: ManifestSummary.clock(engine.micSeconds), stageMode: $mode,
+                         micPausedElapsed: ManifestSummary.clock(engine.micSeconds), stageMode: modeBinding,
                          onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                          onSkipTo: { model.showSkipPicker = true },
                          onSkipToTrack: { track in skip(to: track.id) })
@@ -93,11 +114,12 @@ struct StageView: View {
     }
 
     private var modePicker: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Picker("Stage View", selection: $mode) {
-                ForEach(StageMode.allCases) { Label($0.rawValue, systemImage: $0.systemImage).tag($0) }
+        ToolbarItem(placement: .automatic) {
+            Picker("Stage View", selection: modeBinding) {
+                ForEach(StageMode.allCases) { Label($0.rawValue, systemImage: $0.systemImage).labelStyle(.iconOnly).tag($0) }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
         }
     }
 
@@ -128,10 +150,12 @@ struct StageView: View {
         if let plan = engine.planSkip(to: trackID, timing: .nextBar) { engine.confirmSkip(plan) }
     }
 
+    /// The Play Queue: the playing song first (highlighted), then what's coming.
     private func upcomingTracks(_ manifest: Manifest) -> [Track] {
         guard let current = engine.currentItem else { return [] }
-        return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
+        let upcoming = engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
             .compactMap { manifest.tracks[$0.trackID] }
+        return (engine.currentTrack.map { [$0] } ?? []) + upcoming
     }
 
     private var moments: [StageUpcomingMoment] {
@@ -149,7 +173,7 @@ struct StageView: View {
         let countdown = status.progress > 0 ? "\(Int((1 - status.progress) * status.length))s left" : ManifestSummary.clock(status.secondsUntil)
         return StageTransitionInfo(countdownText: countdown, progress: status.progress,
                                    techniqueName: status.transition.technique.displayName,
-                                   detailText: "\(status.transition.lengthBars) bars",
+                                   detailText: "\(status.transition.lengthBars) bars, on the next phrase",
                                    fromKey: from.camelot, toKey: to.camelot, fromBPM: Int(from.bpm), toBPM: Int(to.bpm))
     }
 

@@ -23,7 +23,7 @@ This file lists every place the build differs from `design-src/prompts/1-encore-
 |---|---|---|
 | FSEvents auto-import (A5) | `FolderWatcher`: kqueue/DispatchSource directory and manifest watching, debounced | It works on macOS and iOS with one code path. FSEvents is macOS-only. |
 | SwiftData index (A5) | The library is rescanned from disk (fast for dozens of parties) | Next step: a SwiftData cache once libraries get large. |
-| Pairing code stored in the Keychain (C4) | Stored in `UserDefaults` | Next step: move it to the Keychain (`SecItemAdd`, kSecClassGenericPassword). |
+| Pairing code stored in the Keychain (C4) | iPhone: Keychain. Mac: `UserDefaults` | Ad-hoc signed development builds change identity on every build, so the login keychain asks for the password on each launch. Next step: the data-protection keychain once the Mac app is signed with a team ID. |
 | TLS-protected live channel (C4) | TCP with length-prefixed JSON and a pairing-code check. TLS-PSK is in progress. | See TODO.md › M7. |
 | `tabViewBottomAccessory(isEnabled:)` on iOS 26.0 | The deployment target is iOS 26.1 | The API needs 26.1. |
 | Mac screen comparisons via XCUITest screenshots (M9) | An in-app snapshot harness (`-snapshot <Screen> -out <png>`) that draws the window with `cacheDisplay` | It needs no Screen Recording permission. Liquid Glass may render flat in these captures. |

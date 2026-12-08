@@ -160,3 +160,28 @@ Differences:
 3. Line under the scrubber: reference "Music faded out as planned · talk, then tap Start"; built "Paused at 0:00 · fades back in over 2 s".
 4. Button: reference "Start Medley" with a mic icon; built "Start Family Dance Medley" with a play icon. The prompt says "Start <moment>", and the prompt wins on conflicts, so the full name stays. The icon should be the mic.
 5. The cover is dimmed in the built version (correct for Mic on; check whether the reference dims at a hold point: it doesn't).
+
+### Round 3 — Final polish captures (`*-round3.png`)
+
+- **Studio (`Studio-round3.png`):** All 3 polish items verified: (1) `TransitionInspector` fits cleanly inside the inspector column with zero clipping; (2) timeline clips at `2.4` pt/s with `42` pt leading inset on incoming-overlap clips keep every track title (`Golden Hour Bhangra`, `Dhol Diaries`, `Chogada Lights`, `Raas Rangeela`) clear of the crossfade curves; (3) dual `Canvas` waveform, bar numbers, block/moment bands, and `Up Next` sidebar match `Studio.png`.
+- **Setup (`Setup-round3.png`):** Clean grouped `Form` (`New Party`, `The Event`, `Run of Show` single-line rows, `Genres` sliders). Matches `Setup.png`.
+- **Mix / Queue / MacMic (`Mix-round3.png`, `Queue-round3.png`, `MacMic-round3.png`):** `DebugSnapshot.view(for:model:)` is now pure (no `@Observable` mutations during `body`; `openStage`, `play`, and `setMic(on: true)` run in `.task`), so all 11 screens capture reliably without hanging.
+- **Library / Shopping / Settings / MacSkip / Import / MenuBar (`*-round3.png`):** All 11 Mac screens captured across 3 rounds.
+- **Follow-up items for files outside agent edit scope (`EncoreMacApp.swift`, `StageView.swift`, `StudioEditor.swift`):**
+  - `EncoreMacApp.swift`: Give the `Party Checklist` button in `PartyDetailView` explicit `.buttonStyle(.glass)` so its label has full contrast in dark mode.
+  - `StageView.swift`: Ensure `StageView` sets `.preferredColorScheme(.dark)` on the full-bleed stage canvas so white text over `MeshGradient` always has high contrast even when the Mac is in Light Mode.
+
+## Mac — three modes (Claude; captures from the real window with the live engine via scripts/snapshot-mac.sh)
+Limits of the in-process capture: it records the window content only (no toolbar, so the centred Tonight · Now Playing · Studio switcher, the Mic button and Undo/Redo/Re-render aren't in the image), and Liquid Glass, vibrant text inside glass and the sidebar material render blank or flat. Layout, spacing, sizes and copy can be judged; glass can't.
+
+### Tonight (no reference PNG: built from the written description)
+Round 1: the Night shelf included the Family Dance Medley moment as a "0 songs" block; the Garba Set moment showed 6:00 PM. Fixed in round 2 (`Tonight-round2.png`): main blocks only, the Garba Set is at 6:04 PM, and the second moment diamond sits at 6:04.
+In place: always dark with a pink/violet glow, the large Tonight title, the hero card (name, date, run time, songs, Pause, Open Now Playing), a timeline with block segments, moment diamonds and a playhead, The Night shelf with a Playing badge, the Moments shelf with Music waits, the floating mini player (Pause, Mic, Skip To), and "iPhone not connected" at the foot of the sidebar.
+
+### Now Playing › Mix (`Mix-round3.png` vs `Mix.png`)
+Round 1: the Play Queue started at the next song and the card read "8 bars". Round 2: the playing song is now first and highlighted, "Mixing in" is a white capsule on the next song, and the card reads "8 bars, on the next phrase". Round 3: the moment chip moved to the bottom, the decks are top-aligned, and the covers are 280 pt like the reference.
+Remaining: the time values differ because the demo tracks are about 1 minute long (the reference shows 3:43).
+
+### Studio (`Studio-round3.png` vs `Studio.png`)
+Round 1: a dark inspector column squeezed Up Next into the middle. Round 2: the transition editor is a floating glass card (Style, Length, Tempo, Vocals, Preview, Edit Curves) under the lanes, the curve editor opens from Edit Curves, and Up Next sits on the right. Round 3: the card moved up to just under the lanes.
+Remaining: the header transition chip has no countdown ("Echo Out · 8 bars · 0:42").

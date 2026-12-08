@@ -17,12 +17,14 @@ struct EncoreMacApp: App {
                     DebugSnapshot.view(for: snapshot.screen, model: model)
                         .frame(width: 1440, height: 900)
                         .task {
+                            FileHandle.standardError.write(Data("[snap] task started\n".utf8))
                             await library.rescan()
                             try? await Task.sleep(for: .seconds(2))
+                            FileHandle.standardError.write(Data("[snap] windows: \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width))x\(Int($0.frame.height))" })\n".utf8))
                             if let window = NSApp.keyWindow ?? NSApp.windows.first { DebugSnapshot.capture(window: window, to: snapshot.out) }
                         }
                 } else {
-                    LibraryView()
+                    MacRootView()
                         .task {
                             await library.rescan()
                             library.startWatching()
@@ -32,33 +34,13 @@ struct EncoreMacApp: App {
                                 model.engine.play()
                             }
                         }
-                        .frame(minWidth: 960, minHeight: 640)
+                        .frame(minWidth: 1100, minHeight: 720)
                 }
             }
             .environment(library)
             .environment(model)
         }
         .commands { EncoreCommands(model: model) }
-
-        Window("Stage", id: "stage") {
-            StageView()
-                .environment(model)
-                .environment(library)
-                .frame(minWidth: 1100, minHeight: 720)
-        }
-
-        Window("Studio", id: "studio") {
-            Group {
-                if let party = model.stageParty ?? library.parties.first {
-                    StudioEditor(party: party)
-                } else {
-                    ContentUnavailableView("No Party", systemImage: "slider.horizontal.3")
-                }
-            }
-            .environment(model)
-            .environment(library)
-            .frame(minWidth: 1100, minHeight: 720)
-        }
 
         Window("New Party Brief", id: "new-brief") {
             NewPartyBriefView(saveFolder: library.briefsFolder)
@@ -79,7 +61,7 @@ struct EncoreMacApp: App {
                               progress: engine.currentTrack.map { engine.trackPosition / max($0.duration, 1) } ?? 0,
                               isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                               onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                              onSkipTo: { model.showSkipPicker = true; openWindow(id: "stage") })
+                              onSkipTo: { model.mode = .nowPlaying; model.showSkipPicker = true })
                 .padding()
                 .frame(width: 320)
         }
@@ -132,7 +114,7 @@ struct EncoreCommands: Commands {
                 .keyboardShortcut(.space, modifiers: [])
             Button(model.engine.mic.isOn ? model.engine.mic.buttonTitle : "Mic On") { model.toggleMic() }
                 .keyboardShortcut("m", modifiers: [])
-            Button("Skip To…") { model.showSkipPicker = true; openWindow(id: "stage") }
+            Button("Skip To…") { model.mode = .nowPlaying; model.showSkipPicker = true }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
             Button("Cancel Skip") { model.engine.cancelSkip() }
                 .keyboardShortcut(.escape, modifiers: [])
@@ -141,11 +123,12 @@ struct EncoreCommands: Commands {
             Button("Play Backup Mix") { model.engine.playBackupMix() }
                 .keyboardShortcut("b", modifiers: [.command, .option])
         }
-        CommandGroup(after: .sidebar) {
-            Button("Stage") { openWindow(id: "stage") }
-                .keyboardShortcut("1", modifiers: [.command, .option])
-            Button("Studio") { openWindow(id: "studio") }
-                .keyboardShortcut("2", modifiers: [.command, .option])
+        CommandGroup(before: .sidebar) {
+            ForEach(MacMode.allCases) { mode in
+                Button(mode.rawValue) { model.mode = mode }
+                    .keyboardShortcut(mode.shortcut, modifiers: .command)
+            }
+            Divider()
         }
         CommandGroup(replacing: .help) {
             Button("Party Night Guide") { openWindow(id: "guide") }
@@ -315,18 +298,6 @@ struct PartyDetailView: View {
                         Stat(value: "\(manifest.transitions.count)", label: "Transitions")
                     }
                     .padding(.vertical, 8)
-                    HStack {
-                        Button("Open Stage", systemImage: "play.fill") {
-                            model.openStage(party)
-                            openWindow(id: "stage")
-                        }
-                        .buttonStyle(.glassProminent)
-                        Button("Edit in Studio", systemImage: "slider.horizontal.3") {
-                            model.openStage(party)
-                            openWindow(id: "studio")
-                        }
-                        .buttonStyle(.glass)
-                    }
                     Button("Party Checklist", systemImage: "checklist") { showChecklist = true }
                         .buttonStyle(.glass)
                 }

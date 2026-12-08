@@ -245,7 +245,8 @@ public final class PlaybackEngine {
     private func step() {
         guard isPlaying || micRamp != nil else { return }
         let now = currentMixTime()
-        mixTime = now
+        // The UI observes mixTime: publish ~30 times a second, not on every 120 Hz tick.
+        if abs(now - mixTime) >= 1.0 / 30 || now < mixTime { mixTime = now }
 
         // Mic ramp (master).
         if let ramp = micRamp {

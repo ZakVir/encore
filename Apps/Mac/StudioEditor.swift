@@ -11,15 +11,21 @@ struct StudioEditor: View {
     @State private var selectedTransitionID: String?
     @State private var undoStack: [Manifest] = []
     @State private var redoStack: [Manifest] = []
-    @State private var showInspector = true
+    @State private var showCurveEditor = false
     @State private var isRendering = false
     @State private var saveError: String?
 
     var body: some View {
         StudioView(party: currentParty, onUndo: undo, onRedo: redo, onRerender: rerender)
-            .inspector(isPresented: $showInspector) {
-                inspector
-                    .inspectorColumnWidth(min: 300, ideal: 340, max: 420)
+            // The transition inspector floats over the timeline as a glass card, like the reference.
+            .overlay(alignment: .top) {
+                transitionCard
+                    .padding(.top, 540)
+                    .padding(.trailing, 380)
+            }
+            .sheet(isPresented: $showCurveEditor) {
+                curveEditor
+                    .frame(minWidth: 520, minHeight: 520)
             }
             .toolbar {
                 ToolbarItemGroup {
@@ -36,9 +42,7 @@ struct StudioEditor: View {
                         .buttonStyle(.glassProminent)
                         .disabled(dirtyCount == 0 || isRendering)
                 }
-                ToolbarItem {
-                    Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                }
+
             }
             .task(id: party.url) { load() }
             .alert("Couldn’t Save", isPresented: .constant(saveError != nil)) {
@@ -54,7 +58,15 @@ struct StudioEditor: View {
     private var dirtyCount: Int { manifest?.transitions.filter(\.dirty).count ?? 0 }
     private var rerenderTitle: String { isRendering ? "Rendering…" : "Re-render \(dirtyCount) Changes" }
 
-    @ViewBuilder private var inspector: some View {
+    /// Style, length, tempo and vocals for the selected transition, with Preview and Edit Curves.
+    @ViewBuilder private var transitionCard: some View {
+        if let manifest, let index = manifest.transitions.firstIndex(where: { $0.id == selectedTransitionID }) {
+            TransitionPopover(transition: binding(for: index), onPreview: {}, onEditCurves: { showCurveEditor = true })
+                .frame(width: 300)
+        }
+    }
+
+    @ViewBuilder private var curveEditor: some View {
         if let manifest {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Transition", selection: $selectedTransitionID) {
@@ -66,6 +78,9 @@ struct StudioEditor: View {
                 .padding(.horizontal)
                 if let index = manifest.transitions.firstIndex(where: { $0.id == selectedTransitionID }) {
                     TransitionInspector(transition: binding(for: index), onReset: { reset(index) }, onPreview: {})
+                    Button("Done") { showCurveEditor = false }
+                        .keyboardShortcut(.defaultAction)
+                        .padding()
                 } else {
                     ContentUnavailableView("No Transition Selected", systemImage: "slider.horizontal.3")
                 }
