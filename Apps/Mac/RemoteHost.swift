@@ -23,12 +23,12 @@ final class RemoteHost {
     @ObservationIgnored private var lastTransitionBar: (id: String, bar: Int)?
 
     init() {
-        let key = "remote.pairingCode"
-        if let saved = UserDefaults.standard.string(forKey: key) {
+        KeychainStore.migrate(defaultsKey: "remote.pairingCode", to: "mac-pairing-code")
+        if let saved = KeychainStore.string(for: "mac-pairing-code") {
             pairingCode = saved
         } else {
             let code = String(format: "%06d", Int.random(in: 0...999_999))
-            UserDefaults.standard.set(code, forKey: key)
+            KeychainStore.set(code, for: "mac-pairing-code")
             pairingCode = code
         }
     }

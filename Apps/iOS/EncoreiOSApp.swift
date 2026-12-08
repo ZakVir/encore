@@ -159,7 +159,7 @@ struct RootTabView: View {
                                   styleName: model.upcomingTransition?.style ?? "",
                                   barPosition: model.mixProgress!.barPosition, totalBars: model.mixProgress!.totalBars,
                                   beatFraction: model.beatFraction, timeRemainingSeconds: model.mixSecondsRemaining,
-                                  elapsedSeconds: playbackPosition, durationSeconds: now.duration,
+                                  elapsedSeconds: model.incomingPosition, durationSeconds: next!.duration,
                                   isPlaying: isPlaying, isMicOn: micOn,
                                   onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic,
                                   onSkip: { nowPlayingMode = .queue })

@@ -120,3 +120,25 @@ Phases now switch on the audio clock: countdown ("Up Next in 0:26"), unfold at 1
 Remaining:
 1. iT2 layout: the reference has the title row "Saffron Skies / 0:12 left" + Pause, then a divider, then "Up Next · Golden Hour Bhangra" with the small next cover and "Echo Out" on the right. The built panel puts a "Next: … · Echo Out / in 0:07" header above the title row and shows a Mic button.
 2. The panel sat ~6 pt higher than the reference; bottom padding is now 62.
+
+
+## Mac screens
+
+### Round 1 — Initial captures (`*-round1.png`)
+
+- **Library (`Library-round1.png`):** Detail pane renders stats (`6 Songs · 0:05 Run Time · 2 Moments · 4 Transitions`), `The Night` blocks with energy bars, and `Moments` list. Left sidebar renders flat/white under `cacheDisplay` (expected for Liquid Glass sidebar). *Note for `EncoreMacApp.swift`*: `Party Checklist` button has low-contrast dark text on dark background.
+- **Setup (`Setup-round1.png`):** Clean grouped `Form` matching `Setup.png` hierarchy (`New Party`, `The Event`, `Run of Show`, `Genres` with share sliders). **Bug found:** `HH:mm` label in `Run of Show` wraps onto two lines (`HH:m` / `m`) due to 80 pt width without `.labelsHidden()`.
+- **Shopping (`Shopping-round1.png`):** Crisp native `Table` with columns `Song`, `Artist`, `Version`, `BPM`, `Why It Fits`, `Status` (green `In Folder`, orange `Missing`, yellow stars). Matches reference closely.
+- **Import (`Import-round1.png`):** Rendered black in `cacheDisplay` due to missing explicit window background surface in snapshot wrapper. Fixed in Round 2.
+- **Mix & MacMic (`Mix-round1.png`, `MacMic-round1.png`):** Right-hand `Play Queue` renders with `Mixing in` tag, but the left stage area renders blank white under `cacheDisplay` in `StageView`. *Note for `StageView.swift`*: `StageView` glass/mesh layers need solid fallback or non-translucent backing for `cacheDisplay`.
+- **Queue (`Queue-round1.png`):** Right `Play Queue` sidebar and bottom scrubber render cleanly; left glass transport/art area renders flat white under `cacheDisplay`.
+- **MacSkip (`MacSkip-round1.png`):** Track list with BPM/Camelot keys renders crisply, though outer sheet background is transparent in `cacheDisplay`.
+- **Studio (`Studio-round1.png`):** `StudioView` renders mesh gradient, Now/Next header, transition chip, dual `Canvas` waveform with bar numbers, `Tonight` block/moment bands, A/B lanes, crossfade curves, and `Up Next` sidebar. **Bugs found:** (1) `TransitionInspector` clipped horizontally (`chnique`, `ngth`, `ol Out`, `ck Transition`) because the 5-item segmented `Picker` exceeded inspector width; (2) timeline clips slightly tight at `1.6` pt/s.
+- **Settings (`Settings-round1.png`):** Clean grouped `Form` (`Playback Safety` toggles and `Backup Mix` path).
+- **MenuBar (`MenuBar-round1.png`):** Rendered black in `cacheDisplay` due to transparent popover background. Fixed in Round 2.
+
+### iNP2–iNP4 live (Claude, `iNP2-iNP4-live.png`, real Play on iPhone playback)
+The sequence runs on the audio clock: step back (diagonal covers), glass card with bar segments counting down (0:08 → 0:01), title hand-off "mixing from Saffron Skies", then settle on Golden Hour Bhangra.
+Remaining:
+1. The covers in the animation are placeholder motifs; they must be the real cover art (pass art URLs).
+2. The scrubber during the mix shows the outgoing song's time; spec C3 step 3: "The scrubber switches to the new track". Fixed by Claude: the incoming position is now passed in.

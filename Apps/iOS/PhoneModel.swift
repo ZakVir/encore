@@ -25,9 +25,9 @@ final class PhoneModel {
         get { UserDefaults.standard.string(forKey: "remote.lastHost") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "remote.lastHost") }
     }
-    var pairingCode: String {
-        get { UserDefaults.standard.string(forKey: "remote.pairingCode") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "remote.pairingCode") }
+    /// The Mac's 6-digit code, kept in the Keychain.
+    var pairingCode: String = KeychainStore.string(for: "phone-pairing-code") ?? "" {
+        didSet { KeychainStore.set(pairingCode, for: "phone-pairing-code") }
     }
 
     // Remote mirror (from the Mac's `state` messages).
@@ -45,6 +45,8 @@ final class PhoneModel {
     @ObservationIgnored private var system: PhoneSystemIntegration?
 
     init() {
+        KeychainStore.migrate(defaultsKey: "remote.pairingCode", to: "phone-pairing-code")
+        pairingCode = KeychainStore.string(for: "phone-pairing-code") ?? ""
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         system = PhoneSystemIntegration(model: self)
@@ -135,6 +137,13 @@ final class PhoneModel {
         if mode == .local, let status = engine.transitionStatus { return Int(((1 - status.progress) * status.length).rounded()) }
         guard let progress = mixProgress, let bpm = nowTrack?.bpm else { return 0 }
         return Int((Double(progress.totalBars) - progress.barPosition) * 4 * 60 / bpm)
+    }
+
+    /// Position in the incoming track during a mix (the scrubber switches to the new song, C3 step 3).
+    var incomingPosition: Double {
+        if mode == .local, let next = engine.nextItem { return max(0, next.trackPosition(atMixTime: engine.mixTime)) }
+        guard let progress = mixProgress, let bpm = nowTrack?.bpm else { return 0 }
+        return progress.barPosition * 4 * 60 / bpm
     }
 
     /// Fraction of the current beat, for pulsing the current bar on the beat.

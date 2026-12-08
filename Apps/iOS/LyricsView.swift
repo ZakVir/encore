@@ -21,8 +21,7 @@ struct LyricsView: View {
 
     var body: some View {
         ZStack {
-            meshBackground
-                .ignoresSafeArea()
+            ArtMeshBackground(url: artURL)
 
             VStack(spacing: 0) {
                 compactHeader
@@ -74,30 +73,6 @@ struct LyricsView: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-
-    private var meshBackground: some View {
-        ZStack {
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: [
-                    [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
-                    [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
-                    [0.0, 1.0], [0.5, 1.0], [1.0, 1.0]
-                ],
-                colors: [
-                    artColor.opacity(0.6), artColor.opacity(0.32), Color.indigo.opacity(0.48),
-                    artColor.opacity(0.42), Color.purple.opacity(0.42), Color.indigo.opacity(0.42),
-                    Color.black.opacity(0.86), artColor.opacity(0.28), Color.black.opacity(0.92)
-                ]
-            )
-            LinearGradient(
-                colors: [.black.opacity(0.15), .black.opacity(0.55)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
     }
 
     private var compactHeader: some View {

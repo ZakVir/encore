@@ -24,8 +24,7 @@ struct QueueView: View {
 
     var body: some View {
         ZStack {
-            meshBackground
-                .ignoresSafeArea()
+            ArtMeshBackground(url: currentArtURL)
 
             VStack(spacing: 0) {
                 currentHeader
@@ -74,30 +73,6 @@ struct QueueView: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-
-    private var meshBackground: some View {
-        ZStack {
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: [
-                    [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
-                    [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
-                    [0.0, 1.0], [0.5, 1.0], [1.0, 1.0]
-                ],
-                colors: [
-                    currentArtColor.opacity(0.55), currentArtColor.opacity(0.3), Color.indigo.opacity(0.45),
-                    currentArtColor.opacity(0.4), Color.purple.opacity(0.4), Color.indigo.opacity(0.4),
-                    Color.black.opacity(0.88), currentArtColor.opacity(0.25), Color.black.opacity(0.92)
-                ]
-            )
-            LinearGradient(
-                colors: [.black.opacity(0.15), .black.opacity(0.55)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
     }
 
     private var currentHeader: some View {

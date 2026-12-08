@@ -31,8 +31,7 @@ struct NowPlayingView: View {
 
     var body: some View {
         ZStack {
-            meshBackground
-                .ignoresSafeArea()
+            ArtMeshBackground(url: artURL)
 
             VStack(spacing: 0) {
                 if micOn {
@@ -66,30 +65,6 @@ struct NowPlayingView: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-
-    private var meshBackground: some View {
-        ZStack {
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: [
-                    [0.0, 0.0], [0.5, 0.0], [1.0, 0.0],
-                    [0.0, 0.5], [0.5, 0.5], [1.0, 0.5],
-                    [0.0, 1.0], [0.5, 1.0], [1.0, 1.0]
-                ],
-                colors: [
-                    artColor.opacity(0.65), artColor.opacity(0.35), Color.indigo.opacity(0.5),
-                    artColor.opacity(0.45), Color.purple.opacity(0.45), Color.indigo.opacity(0.45),
-                    Color.black.opacity(0.85), artColor.opacity(0.3), Color.black.opacity(0.9)
-                ]
-            )
-            LinearGradient(
-                colors: [.black.opacity(0.15), .black.opacity(0.55)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
     }
 
     private var micBanner: some View {
