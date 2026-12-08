@@ -91,10 +91,13 @@ encore schema                                # Print the manifest JSON Schema
 encore new --brief brief.json out.encore     # Create an empty skeleton from a brief
 encore pack "<file.encore>" [out.encorez]    # Zip for AirDrop / sharing
 encore unpack "<file.encorez>" [dir]         # Unzip a shared mix
+encore render "<file.encore>" [--only-dirty] # Render backup/full_mix.m4a with the app's renderer
+encore preview "<file.encore>" --transition <id>  # 40 s preview of one transition → previews/<id>.m4a
+encore skipplan "<file.encore>" --from <id> --at <s> --to <id> [--timing next_bar]  # One skip plan
 encore demo [out.encore]                     # Generate the reference demo mix
 ```
 
-> Note: `encore render` and `encore preview` (native offline audio renderer) are coming in milestone **M2**.
+> The app renders anything you don't pre-render. `tempo_plan` is applied during the overlap (the incoming track is time-stretched to `to_bpm` with Apple's time-pitch, then returns to its natural tempo when the overlap ends; `ramp_back_bars` is not used yet). Pre-rendered `segments/` are preferred when they're listed in `render.valid_segments`.
 
 ---
 

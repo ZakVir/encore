@@ -111,6 +111,38 @@ public final class PlaybackEngine {
         // −1 dB ceiling on the master.
         AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, 0, 0)
         engine.prepare()
+        // Output unplugged or switched (speakers, headphones, USB interface): AVAudioEngine stops itself.
+        // Restart at the same point in the mix so the party never goes silent (B3 Safety).
+        configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                                                      object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverFromConfigurationChange() }
+        }
+    }
+
+    @ObservationIgnored private var configurationObserver: NSObjectProtocol?
+    /// How many times playback recovered from an output change (for tests and diagnostics).
+    public private(set) var outputRecoveries = 0
+
+    /// Rebuilds playback at the current mix time after the audio route or device changed.
+    public func recoverFromConfigurationChange() {
+        let wasPlaying = isPlaying
+        let resumeAt = mixTime
+        for deck in decks { deck.player.stop(); deck.itemID = nil; deck.ramp = nil; deck.mixer.outputVolume = 1; deck.delay.wetDryMix = 0 }
+        clock.stop()
+        scheduled = []
+        rendering = []
+        hasStarted = false
+        mixTime = resumeAt
+        outputRecoveries += 1
+        guard wasPlaying else { return }
+        do {
+            if !engine.isRunning { try engine.start() }
+            startClock(at: resumeAt)
+            hasStarted = true
+            fillSchedule()
+        } catch {
+            fail("The audio output changed and the engine couldn’t restart: \(error.localizedDescription)")
+        }
     }
 
     // MARK: Loading

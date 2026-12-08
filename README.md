@@ -51,16 +51,16 @@ encore skiptest demo-out/Demo.encore
 
 ## Milestones
 
-- [ ] **M0 — Foundation (in progress):** Xcode project with macOS + iOS targets, the EncoreKit Swift package, the `encore` CLI target, CI-style `xcodebuild test` script, design references loaded, and the SwiftLint/format setup.
-- [ ] **M1 — The `.encore` format (in progress):** Schema, spec, models, validation, migrations, pack/unpack, the CLI, and a generated demo `.encore` (4 synthetic tracks, 1 hold point, 1 performance moment, 1 garba block) with golden tests.
-- [ ] **M2 — Audio core (shared):** Native renderer and live engine in EncoreKit, used by both apps. Offline render tests (no gaps/clicks, loudness), Mic fade-out/pause/fade-in with no clicks, hold points, the Emergency Skip engine with its 500-skip fuzz test, exact moment playback, and backup fallback.
-- [ ] **M3 — Mac app: Library, auto-import and Stage:** Mix, Lyrics, Queue, moments, the Mic button, Skip Here + skip picker, with dynamic colour and full screen.
-- [ ] **M4 — Mac app: Studio editing:** Write-back, re-render and hot-swap, plus the New Party brief, Shopping List, Settings, Checklist, menus, and MenuBarExtra.
-- [ ] **M5 — iPhone app shell:** Tab bar, mini player accessory, Now Playing zoom sheet, Queue, Moments, Mac tab, and Lyrics, running against the demo file in Play on iPhone mode.
-- [ ] **M6 — The signature transition animation:** Diagonal cover choreography and beat-locked bar segments, with SwiftUI Previews and a Reduce Motion version.
-- [ ] **M7 — Mac ↔ iPhone connection:** Discovery, pairing, live protocol, remote control, shared Mic toggle and remote skips, clock sync, file sync, and the `.encore` UTI on iOS.
-- [ ] **M8 — Live Activity, widgets and icon:** Live Activity, Dynamic Island, Lock Screen, widget, Control Center Mic control, layered Liquid Glass app icon, and `.encore` document icon.
-- [ ] **M9 — Polish & hardening:** Apple doc audit (`docs/apple/REVIEW.md`), XCUITest screenshot comparisons (`design/final/`), 4-hour soak test, network-drop/corrupt-file/unplugged-output tests, accessibility audit, and TestFlight/device archive.
+- [x] **M0 — Foundation:** Xcode project with macOS + iOS targets, the EncoreKit Swift package, the `encore` CLI target, CI-style `xcodebuild test` script, design references loaded, and the SwiftLint/format setup.
+- [x] **M1 — The `.encore` format:** Schema, spec, models, validation, migrations, pack/unpack, the CLI, and a generated demo `.encore` (4 synthetic tracks, 1 hold point, 1 performance moment, 1 garba block) with golden tests.
+- [x] **M2 — Audio core (shared):** Native renderer and live engine in EncoreKit, used by both apps. Offline render tests (no gaps/clicks, loudness), Mic fade-out/pause/fade-in with no clicks, hold points, the Emergency Skip engine with its 500-skip fuzz test, exact moment playback, and backup fallback.
+- [x] **M3 — Mac app: Tonight, auto-import and Now Playing:** Mix, Lyrics, Queue, moments, the Mic button, Skip Here + skip picker, with dynamic colour and full screen.
+- [x] **M4 — Mac app: Studio editing:** Write-back, re-render and hot-swap, plus the New Party brief, Shopping List, Settings, Checklist, menus, and MenuBarExtra.
+- [x] **M5 — iPhone app shell:** Tab bar, mini player accessory, Now Playing zoom sheet, Queue, Moments, Mac tab, and Lyrics, running against the demo file in Play on iPhone mode.
+- [x] **M6 — The signature transition animation:** Diagonal cover choreography and beat-locked bar segments, with SwiftUI Previews and a Reduce Motion version.
+- [x] **M7 — Mac ↔ iPhone connection:** Discovery, pairing, live protocol, remote control, shared Mic toggle and remote skips, clock sync, file sync, and the `.encore` UTI on iOS.
+- [x] **M8 — Live Activity, widgets and icon:** Live Activity, Dynamic Island, Lock Screen, widget, Control Center Mic control, layered Liquid Glass app icon, and `.encore` document icon.
+- [~] **M9 — Polish & hardening (see TODO.md for what remains):** Apple doc audit (`docs/apple/REVIEW.md`), XCUITest screenshot comparisons (`design/final/`), 4-hour soak test, network-drop/corrupt-file/unplugged-output tests, accessibility audit, and TestFlight/device archive.
 
 ## Docs
 

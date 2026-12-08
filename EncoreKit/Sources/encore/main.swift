@@ -16,6 +16,7 @@ USAGE
   encore skipplan <file> --from <id> --at <seconds> --to <id> [--timing next_beat|next_bar|phrase_end]
                                            Show the Emergency Skip plan the engine would use.
   encore skiptest <file> [--count 500]     Plan random emergency skips and report any problems.
+  encore soak <file> [--loops N] [--no-skip]   Play the whole mix with mic, skip, holds and an output change.
   encore demo [out.encore]                 Build the demo mix (Cousin's Party).
   encore render <file.encore> [--only-dirty]  Render the backup mix (backup/full_mix.m4a).
   encore preview <file.encore> --transition <id>  Render a 40 s transition preview (previews/<id>.m4a).
@@ -206,6 +207,49 @@ func printJSON(_ value: some Encodable) throws {
         if let error = engine.lastError { print("error:", error) }
         engine.stop()
         return abs(paused - engine.mixTime) > 0.5 ? 0 : 1
+
+    case "soak":
+        // Hidden test tool (M9 soak): plays the whole mix N times with mic pauses, a skip, holds resumed
+        // automatically and a simulated output change, checking the clock never stalls and nothing errors.
+        guard let path = arguments.first else { throw CLIError("usage: encore soak <file.encore> [--loops 1]") }
+        let loops = Int(option("--loops") ?? "1") ?? 1
+        let noSkip = flag("--no-skip")
+        var problems: [String] = []
+        for loop in 1...loops {
+            let engine = PlaybackEngine()
+            engine.load(try EncorePackage.load(from: fileURL(path)))
+            engine.fader = MicFader(fadeOutSeconds: 0.5, fadeInSeconds: 0.5)
+            engine.play()
+            var lastTime = -1.0, stalled = 0.0, didMic = false, didSkip = false, didUnplug = false
+            let deadline = Date.now.addingTimeInterval(engine.totalDuration * 1.5 + 60)
+            while Date.now < deadline {
+                RunLoop.main.run(until: .now.addingTimeInterval(0.25))
+                let t = engine.mixTime
+                if engine.mic.isOn {
+                    // Hold point or our mic test: resume after a moment, as the person would.
+                    RunLoop.main.run(until: .now.addingTimeInterval(1))
+                    engine.setMic(on: false)
+                    continue
+                }
+                if engine.isPlaying {
+                    stalled = t > lastTime + 0.01 ? 0 : stalled + 0.25
+                    if stalled > 3 { problems.append(String(format: "loop %d: clock stalled at %.1fs", loop, t)); break }
+                }
+                lastTime = t
+                if !didMic, t > 10 { didMic = true; engine.setMic(on: true) }
+                if !didUnplug, t > 20 { didUnplug = true; engine.recoverFromConfigurationChange() }
+                if !noSkip, !didSkip, t > 30, let target = engine.manifest?.playOrder.last, let plan = engine.planSkip(to: target, timing: .nextBar) {
+                    didSkip = true; engine.confirmSkip(plan)
+                }
+                if !engine.isPlaying, !engine.mic.isOn, t >= engine.totalDuration - 1 { break }
+                if let error = engine.lastError { problems.append("loop \(loop): \(error)"); break }
+            }
+            print(String(format: "loop %d: reached %.1fs of %.1fs, output recoveries %d, holds passed %d", loop, engine.mixTime,
+                         engine.totalDuration, engine.outputRecoveries, engine.timeline.filter { ($0.holdAt ?? .infinity) < engine.mixTime }.count))
+            engine.stop()
+        }
+        print(problems.isEmpty ? "Soak passed." : problems.joined(separator: "\n"))
+        return problems.isEmpty ? 0 : 1
 
     case "remotewatch":
         // Hidden debug tool: connect like an iPhone remote and print what the Mac sends.
