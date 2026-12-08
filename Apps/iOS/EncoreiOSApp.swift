@@ -118,6 +118,7 @@ struct RootTabView: View {
                                          barPosition: model.mixProgress?.barPosition ?? 0,
                                          totalBars: model.mixProgress?.totalBars ?? 8, beatFraction: model.beatFraction,
                                          isPlaying: isPlaying, isMicOn: micOn,
+                                         outgoingArtURL: model.artURL(for: now), incomingArtURL: model.artURL(for: next),
                                          onTap: { nowPlayingMode = .player; showNowPlaying = true },
                                          onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic)
                     .padding(.horizontal, 20)
@@ -164,6 +165,7 @@ struct RootTabView: View {
                                   beatFraction: model.beatFraction, timeRemainingSeconds: model.mixSecondsRemaining,
                                   elapsedSeconds: model.incomingPosition, durationSeconds: next!.duration,
                                   isPlaying: isPlaying, isMicOn: micOn,
+                                  outgoingArtURL: model.artURL(for: now), incomingArtURL: model.artURL(for: next),
                                   onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic,
                                   onSkip: { nowPlayingMode = .queue })
             case .player:
@@ -190,7 +192,8 @@ struct RootTabView: View {
                     onQueue: { nowPlayingMode = .queue },
                     onMore: {},
                     micButtonTitle: model.mic.buttonTitle,
-                    micBannerTitle: model.mic.reason == .holdPoint ? (model.mic.momentName ?? "Waiting") : "Mic On"
+                    micBannerTitle: model.mic.reason == .holdPoint ? "Hold point" : "Mic On",
+                    holdMomentName: model.mic.reason == .holdPoint ? model.mic.momentName : nil
                 )
             case .lyrics:
                 LyricsView(

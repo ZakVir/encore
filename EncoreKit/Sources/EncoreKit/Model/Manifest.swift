@@ -67,7 +67,7 @@ public struct Manifest: Codable, Sendable, Equatable {
         if let track = tracks[id] { return track }
         guard let moment = moment(id: id) ?? moments.first(where: { $0.audio.first?.trackID == id }) else { return nil }
         let source = moment.audio.compactMap(\.trackID).first.flatMap { tracks[$0] }
-        let subtitle = moment.kind == .performance ? "Plays exactly as cut" : moment.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
+        let subtitle = moment.kind == .performance ? "Performance · plays exactly as cut" : moment.kind.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
         return Track(id: moment.id, title: moment.name, artist: subtitle, duration: moment.duration + moment.rules.preRollSeconds,
                      bpm: source?.bpm ?? 120, key: source?.key ?? "", camelot: source?.camelot ?? "8A", energy: source?.energy ?? 5,
                      genre: source?.genre ?? "Moment", file: moment.audio.first?.file ?? source?.file ?? "",

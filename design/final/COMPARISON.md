@@ -185,3 +185,6 @@ Remaining: the time values differ because the demo tracks are about 1 minute lon
 ### Studio (`Studio-round3.png` vs `Studio.png`)
 Round 1: a dark inspector column squeezed Up Next into the middle. Round 2: the transition editor is a floating glass card (Style, Length, Tempo, Vocals, Preview, Edit Curves) under the lanes, the curve editor opens from Edit Curves, and Up Next sits on the right. Round 3: the card moved up to just under the lanes.
 Remaining: the header transition chip has no countdown ("Echo Out · 8 bars · 0:42").
+### iHold rounds 2–3 (Claude, `iHold-round2.png`, `iHold-round3.png`)
+Fixed: "Hold point" / "Before Family Dance Medley · waiting" banner, "Performance · plays exactly as cut", "Music faded out as planned · talk, then tap Start", mic icon on the button, no dimming at a hold. Engine: the published clock now snaps to the hold point so the waiting moment is "now" (the 30 Hz throttle had left the outgoing song current).
+Remaining: the subtitle truncated at Apple Music's title3 size; it now scales down to fit. "Start Family Dance Medley" vs "Start Medley": the prompt's "Start <moment>" wins.

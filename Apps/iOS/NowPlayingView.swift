@@ -26,8 +26,10 @@ struct NowPlayingView: View {
     let onMore: () -> Void
     /// "Resume Music", or "Start <moment>" at a hold point (B4).
     var micButtonTitle: String = "Resume Music"
-    /// Banner text: "Mic On" for announcements, the moment's name at a hold point.
+    /// Banner text: "Mic On" for announcements, "Hold point" when the plan paused the music.
     var micBannerTitle: String = "Mic On"
+    /// Set at a hold point: the moment that's waiting (frame iHold).
+    var holdMomentName: String? = nil
 
     var body: some View {
         ZStack {
@@ -83,7 +85,7 @@ struct NowPlayingView: View {
                 Text(micBannerTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("Music paused · \(Self.formatTime(micElapsed))")
+                Text(holdMomentName.map { "Before \($0) · waiting" } ?? "Music paused · \(Self.formatTime(micElapsed))")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -125,8 +127,8 @@ struct NowPlayingView: View {
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .shadow(color: .black.opacity(0.38), radius: 24, y: 14)
-        .opacity(micOn ? 0.55 : 1.0)
-        .saturation(micOn ? 0.6 : 1.0)
+        .opacity(micOn && holdMomentName == nil ? 0.55 : 1.0)
+        .saturation(micOn && holdMomentName == nil ? 0.6 : 1.0)
         .accessibilityLabel("Album Artwork for \(title)")
     }
 
@@ -141,6 +143,7 @@ struct NowPlayingView: View {
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
             Button(action: onMore) {
@@ -195,7 +198,8 @@ struct NowPlayingView: View {
     @ViewBuilder
     private var statusLine: some View {
         if micOn {
-            Text("Paused at \(Self.formatTime(elapsed)) · fades back in over 2 s")
+            Text(holdMomentName != nil ? "Music faded out as planned · talk, then tap Start"
+                 : "Paused at \(Self.formatTime(elapsed)) · fades back in over 2 s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -222,7 +226,7 @@ struct NowPlayingView: View {
         Group {
             if micOn {
                 Button(action: onMicToggle) {
-                    Label(micButtonTitle, systemImage: micButtonTitle == "Resume Music" ? "mic.fill" : "play.fill")
+                    Label(micButtonTitle, systemImage: "mic.fill")
                         .font(.headline)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)

@@ -160,6 +160,7 @@ public final class PlaybackEngine {
     public func pause() {
         pauseNodes()
         isPlaying = false
+        mixTime = currentMixTime()
     }
 
     /// Pauses every player together; their timelines (and so the mix clock) stop at the same sample.
@@ -254,7 +255,7 @@ public final class PlaybackEngine {
             if ramp.isDone(at: now) {
                 micMixer.outputVolume = ramp.to
                 micRamp = nil
-                if ramp.to == 0 { pauseNodes(); isPlaying = false }
+                if ramp.to == 0 { pauseNodes(); isPlaying = false; mixTime = now }
             }
         }
         // Deck ramps (skips).
@@ -270,6 +271,7 @@ public final class PlaybackEngine {
             handledHolds.insert(item.id)
             pauseNodes()
             isPlaying = false
+            mixTime = max(now, item.holdAt!) // exact, so "now" is the waiting moment
             let hold = manifest?.holdPoints.first { $0.id == item.holdPointID }
             let momentName = hold?.momentID.flatMap { manifest?.moment(id: $0)?.name } ?? hold?.label
             mic = MicState(isOn: true, since: .now, reason: .holdPoint, momentName: momentName)
