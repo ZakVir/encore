@@ -188,3 +188,12 @@ Remaining: the header transition chip has no countdown ("Echo Out · 8 bars · 0
 ### iHold rounds 2–3 (Claude, `iHold-round2.png`, `iHold-round3.png`)
 Fixed: "Hold point" / "Before Family Dance Medley · waiting" banner, "Performance · plays exactly as cut", "Music faded out as planned · talk, then tap Start", mic icon on the button, no dimming at a hold. Engine: the published clock now snaps to the hold point so the waiting moment is "now" (the 30 Hz throttle had left the outgoing song current).
 Remaining: the subtitle truncated at Apple Music's title3 size; it now scales down to fit. "Start Family Dance Medley" vs "Start Medley": the prompt's "Start <moment>" wins.
+
+### Now Playing › Queue (`Queue-round1..3.png` vs `Queue.png`)
+Round 1: light background and an opaque split-view sidebar. Rounds 2–3: the cover-colour mesh background, dark appearance, no transition lines in the rows (like the reference), and the Play Queue is a floating glass panel with 12 pt margins like Mix.
+
+### Now Playing › Mic on (`MacMic-round1..5.png` vs `MacMic.png`)
+Fixed: the banner reads "Music paused at <time> · <timer>"; the Mic and Skip To row stays, with the red "Resume Music  M" capsule below; the decks and transition card dim while the mic is on.
+
+### Now Playing › Skip To (`MacSkip-round1..3.png` vs `MacSkip.png`)
+The harness now composites the attached sheet (sheets are separate windows). The sheet shows the title, search, songs with their auto-chosen style, the three timings (On the Next Bar / Right Now / At the End of This Phrase, each with its technique), the "Afterwards the mix carries on…" footer, and Cancel / Skip. It matches the reference structure.

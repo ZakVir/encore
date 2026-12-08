@@ -103,12 +103,16 @@ struct StageView: View {
                            duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                            queue: queueRows(manifest), onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
                            onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
+                .background { StageBackground(artURL: now.art.flatMap { model.stageParty?.url.appending(path: $0) }) }
+                .environment(\.colorScheme, .dark)
                 .toolbar { modePicker }
         case .lyrics:
             StageLyricsView(party: model.stageParty, track: now, position: engine.trackPosition,
                             blurProfanity: manifest.rules.lyricBlur, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                             onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
                             onSkip: { model.showSkipPicker = true })
+                .background { StageBackground(artURL: now.art.flatMap { model.stageParty?.url.appending(path: $0) }) }
+                .environment(\.colorScheme, .dark)
                 .toolbar { modePicker }
         }
     }
@@ -182,11 +186,9 @@ struct StageView: View {
         let items = engine.timeline.filter { $0.momentID == nil }
         return items.enumerated().compactMap { index, item in
             guard let track = manifest.tracks[item.trackID] else { return nil }
-            let next = index + 1 < items.count ? items[index + 1] : nil
-            let transition = next.flatMap { n in manifest.transitions.first { $0.from == item.trackID && $0.to == n.trackID } }
             return StageQueueView.QueueRow(id: item.id, index: index, title: track.title, artist: track.artist, duration: item.duration,
                                            isPlaying: item.id == current?.id, isSkipped: engine.skippedItemIDs.contains(item.id),
-                                           transitionLabel: transition.map { "\($0.technique.displayName) · \($0.lengthBars) bars" })
+                                           transitionLabel: nil)
         }
     }
 }
@@ -342,5 +344,22 @@ struct RemotePairingView: View {
         let addresses = Host.current().addresses.filter { $0.contains(".") && !$0.hasPrefix("127.") && !$0.hasPrefix("169.254") }
         let port = remote.port.map(String.init) ?? "52100"
         return (addresses.first ?? "this Mac") + ":" + port
+    }
+}
+
+/// The Stage background: a soft mesh from the current cover's colours (B1 dynamic colour), cross-fading on song change.
+struct StageBackground: View {
+    let artURL: URL?
+
+    var body: some View {
+        let palette = ArtPalette.from(url: artURL) ?? .fallback
+        MeshGradient(width: 3, height: 3,
+                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.5, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
+                     colors: [palette.topLeading, palette.average, palette.topTrailing,
+                              palette.average, palette.average, palette.average,
+                              palette.bottomLeading, palette.average, palette.bottomTrailing])
+            .overlay(Color.black.opacity(0.12))
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 1.5), value: palette)
     }
 }

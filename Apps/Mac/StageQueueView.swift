@@ -30,12 +30,17 @@ struct StageQueueView: View {
     let onSeek: (Double) -> Void
 
     var body: some View {
-        HSplitView {
+        // Same structure as Mix: content on the left, a floating glass Play Queue on the right.
+        HStack(spacing: 16) {
             nowPlayingPane
-                .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             queueSidebar
-                .frame(minWidth: 320, idealWidth: 360, maxWidth: 420, maxHeight: .infinity)
+                .frame(width: 340)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                .padding(.vertical, 12)
+                .padding(.trailing, 12)
         }
     }
 
@@ -220,7 +225,8 @@ struct StageQueueView: View {
                     }
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 

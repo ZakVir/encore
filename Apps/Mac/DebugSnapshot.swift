@@ -148,6 +148,25 @@ enum DebugSnapshot {
             return
         }
         contentView.cacheDisplay(in: bounds, to: rep)
+        // Sheets are separate windows: draw an attached sheet on top, centred near the top like macOS does.
+        if let sheet = targetWindow.attachedSheet, let sheetView = sheet.contentView,
+           let sheetRep = sheetView.bitmapImageRepForCachingDisplay(in: sheetView.bounds) {
+            sheetView.cacheDisplay(in: sheetView.bounds, to: sheetRep)
+            NSGraphicsContext.saveGraphicsState()
+            if let context = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.current = context
+                let size = sheetView.bounds.size
+                let origin = NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 60)
+                NSColor.black.withAlphaComponent(0.25).setFill()
+                bounds.fill(using: .sourceAtop)
+                // Sheet material doesn't render in cacheDisplay; back it with the dark sheet colour so its text shows.
+                NSColor(white: 0.17, alpha: 1).setFill()
+                NSBezierPath(roundedRect: NSRect(origin: origin, size: size), xRadius: 16, yRadius: 16).fill()
+                sheetRep.draw(in: NSRect(origin: origin, size: size), from: .zero, operation: .sourceOver, fraction: 1,
+                              respectFlipped: true, hints: nil)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
         if let png = rep.representation(using: .png, properties: [:]) {
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),

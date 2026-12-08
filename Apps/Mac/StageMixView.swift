@@ -138,6 +138,7 @@ struct StageMixView: View {
                 if let transition {
                     transitionCard(transition)
                         .padding(.top, 28)
+                        .opacity(isMicOn ? 0.6 : 1)
                 }
 
                 if let upNext {
@@ -170,7 +171,7 @@ struct StageMixView: View {
                 Text("Mic on")
                     .font(.headline)
                     .foregroundStyle(.primary)
-                Text("Mic on · music paused · \(micPausedElapsed)")
+                Text("Music paused at \(elapsed.clockString) · \(micPausedElapsed)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -214,6 +215,10 @@ struct StageMixView: View {
                 .foregroundStyle(.secondary)
 
             artworkTile(style: style)
+                // Mic on: the decks step back (frame MacMic).
+                .opacity(isMicOn ? 0.55 : 1)
+                .saturation(isMicOn ? 0.6 : 1)
+                .animation(.easeInOut(duration: 0.4), value: isMicOn)
                 .frame(width: 280, height: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
@@ -426,28 +431,17 @@ struct StageMixView: View {
 
     // MARK: - Action Row
 
+    /// Mic · Skip To row (frame Mix); with the mic on, a red "Resume Music  M" capsule appears below it (frame MacMic).
     private var actionRow: some View {
         GlassEffectContainer(spacing: 10) {
-            if isMicOn {
-                Button(action: onToggleMic) {
-                    Label("Resume Music", systemImage: "mic.fill")
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(.red)
-                .keyboardShortcut("m", modifiers: [])
-                .accessibilityLabel("Resume Music")
-            } else {
+            VStack(spacing: 18) {
                 HStack(spacing: 10) {
                     Button(action: onToggleMic) {
                         Label("Mic", systemImage: "mic.fill")
                             .font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut("m", modifiers: [])
-                    .accessibilityLabel("Mic")
+                    .buttonStyle(.glass)
+                    .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
 
                     Button(action: onSkipTo) {
                         Label("Skip To…", systemImage: "forward.fill")
@@ -459,6 +453,23 @@ struct StageMixView: View {
                     Text("M fades the music out · press again to fade back in")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                if isMicOn {
+                    Button(action: onToggleMic) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "mic.fill")
+                            Text("Resume Music")
+                            Text("M").font(.caption.weight(.semibold)).opacity(0.7)
+                        }
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+                    .accessibilityLabel("Resume Music")
+                    .transition(.scale.combined(with: .opacity))
                 }
             }
         }
