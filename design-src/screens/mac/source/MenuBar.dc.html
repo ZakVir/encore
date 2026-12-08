@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Encore — Menu bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#ddd}
+button,select{font-family:inherit;cursor:pointer}
+.lg,.lg-clear,.lg-tint,.lg-light{position:relative;isolation:isolate;overflow:hidden;box-shadow:0 6px 6px rgba(0,0,0,0.18),0 0 22px rgba(0,0,0,0.1)}
+.lg::before,.lg-clear::before,.lg-tint::before,.lg-light::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%);filter:url(#glass-distortion)}
+.lg-clear::before{-webkit-backdrop-filter:blur(2px) saturate(160%);backdrop-filter:blur(2px) saturate(160%)}
+.lg::after,.lg-clear::after,.lg-tint::after,.lg-light::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.2);box-shadow:inset 2px 2px 1px 0 rgba(255,255,255,0.5),inset -1px -1px 1px 1px rgba(255,255,255,0.45)}
+.lg-clear::after{background:rgba(255,255,255,0.1)}
+.lg-tint::after{background:rgba(38,33,29,0.66);box-shadow:inset 1px 1px 1px 0 rgba(255,255,255,0.35),inset -1px -1px 1px 0 rgba(255,255,255,0.2)}
+.lg-light::after{background:rgba(255,255,255,0.62)}
+button.lg,button.lg-clear,button.lg-tint,button.lg-light{border:0;background:transparent}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:Inter,-apple-system,system-ui,sans-serif;color:#fff;background:#5b5f6e">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <filter id="glass-distortion" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
+      <feTurbulence type="fractalNoise" baseFrequency="0.01 0.01" numOctaves="1" seed="5" result="turbulence"></feTurbulence>
+      <feGaussianBlur in="turbulence" stdDeviation="3" result="softMap"></feGaussianBlur>
+      <feDisplacementMap in="SourceGraphic" in2="softMap" scale="70" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(800px 600px at 10% 0%, #c9566f, transparent 70%), radial-gradient(800px 600px at 90% 10%, #3f7f9a, transparent 70%), radial-gradient(900px 700px at 50% 100%, #f2a65a, transparent 70%), #5b5f6e"></div>
+
+  <div style="position:absolute;left:0;right:0;top:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:13px;background:rgba(255,255,255,0.08)">
+    <div style="display:flex;align-items:center;gap:4px">
+      <span style="padding:4px 10px;font-weight:700">Encore</span>
+      <span style="padding:4px 10px;border-radius:6px;background:rgba(255,255,255,0.28)">File</span>
+      <span style="padding:4px 10px">Edit</span><span style="padding:4px 10px">Mix</span><span style="padding:4px 10px">Playback</span><span style="padding:4px 10px">View</span><span style="padding:4px 10px">Window</span><span style="padding:4px 10px">Help</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px">
+      <span style="padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.28);display:inline-flex;align-items:center;gap:6px">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M3 12c3 0 3-6 6-6s3 12 6 12 3-6 6-6"/></svg>0:42
+      </span>
+      <span style="font-variant-numeric:tabular-nums">Sat 9:42 PM</span>
+    </div>
+  </div>
+
+  <div class="lg-light" role="menu" aria-label="File menu" style="position:absolute;left:96px;top:36px;width:300px;padding:6px;border-radius:14px;color:#26211d;font-size:13px">
+    <sc-for list="{{fileMenu}}" as="m" hint-placeholder-count="12">
+      <sc-if value="{{m.sep}}" hint-placeholder-val="{{false}}"><div style="height:1px;margin:5px 10px;background:rgba(0,0,0,0.12)"></div></sc-if>
+      <sc-if value="{{m.item}}" hint-placeholder-val="{{true}}">
+        <div role="menuitem" style="display:flex;justify-content:space-between;align-items:center;height:28px;padding:0 10px;border-radius:7px;background:{{m.bg}};color:{{m.fg}}"><span>{{m.label}}</span><span style="opacity:0.6">{{m.key}}</span></div>
+      </sc-if>
+    </sc-for>
+  </div>
+
+  <div class="lg-light" role="menu" aria-label="Export submenu" style="position:absolute;left:390px;top:228px;width:270px;padding:6px;border-radius:14px;color:#26211d;font-size:13px">
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">Encore File for AirDrop (.encorez)…</div>
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">Backup Mix (MP3)…</div>
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">rekordbox Library (XML)…</div>
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">REAPER Project…</div>
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">Playlists (M3U8)…</div>
+    <div role="menuitem" style="height:28px;padding:0 10px;display:flex;align-items:center;border-radius:7px">Tracklist with Times…</div>
+  </div>
+
+  <div style="position:absolute;left:96px;top:540px;display:flex;gap:24px">
+    <div>
+      <div style="font-size:12px;font-weight:600;margin-bottom:8px">Mix menu</div>
+      <div class="lg-light" style="width:270px;padding:6px;border-radius:14px;color:#26211d;font-size:13px">
+        <sc-for list="{{mixMenu}}" as="m" hint-placeholder-count="7">
+          <div style="display:flex;justify-content:space-between;align-items:center;height:28px;padding:0 10px"><span>{{m.label}}</span><span style="opacity:0.6">{{m.key}}</span></div>
+        </sc-for>
+      </div>
+    </div>
+    <div>
+      <div style="font-size:12px;font-weight:600;margin-bottom:8px">Playback menu</div>
+      <div class="lg-light" style="width:270px;padding:6px;border-radius:14px;color:#26211d;font-size:13px">
+        <sc-for list="{{playMenu}}" as="m" hint-placeholder-count="8">
+          <div style="display:flex;justify-content:space-between;align-items:center;height:28px;padding:0 10px"><span>{{m.label}}</span><span style="opacity:0.6">{{m.key}}</span></div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <div class="lg" style="position:absolute;right:28px;top:40px;width:320px;padding:16px;border-radius:24px;box-sizing:border-box">
+    <div style="font-size:11px;font-weight:600;color:rgba(255,255,255,0.85)">Menu bar mini player</div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:10px">
+      <div aria-hidden="true" style="width:52px;height:52px;border-radius:10px;background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#56e39f,#3ec7f0,#6a5af9,#d65db1,#ff5f6d)"></div>
+      <div><div style="font-size:14px;font-weight:600">Saffron Skies</div><div style="font-size:12px;color:rgba(255,255,255,0.85)">Next: Golden Hour Bhangra · 0:42</div></div>
+    </div>
+    <div style="margin-top:12px;height:5px;border-radius:999px;background:rgba(255,255,255,0.25)"><div style="width:30%;height:100%;border-radius:999px;background:#fff"></div></div>
+    <div style="margin-top:12px;display:flex;align-items:center;justify-content:center;gap:16px">
+      <button class="lg-tint" aria-label="Pause" style="width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
+      <button aria-label="Skip To…" style="width:36px;height:36px;border:0;background:transparent;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12.5 6v12L21 12zM3 6v12l8.5-6z"/></svg></button>
+    </div>
+    <div style="margin-top:12px;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px">
+      <button class="lg-clear" style="height:32px;border-radius:999px;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg>Mic</button>
+      <button class="lg-clear" style="height:32px;border-radius:999px;color:#fff;font-size:12px;font-weight:600">Skip To…</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const I = (label, key, hot) => ({ item: true, sep: false, label, key: key || '', bg: hot ? '#26211d' : 'transparent', fg: hot ? '#fff' : '#26211d' });
+    const SEP = { item: false, sep: true };
+    return {
+      fileMenu: [ I('New Party Brief…', '⌘N'), I('Open Mix…', '⌘O'), I('Open Recent', '›'), SEP,
+        I('Import Mix…', '⇧⌘I'), I('Show Library Folder', ''), I('Copy Mixing Prompt', ''), SEP, I('Export', '›', true), SEP,
+        I('Validate Mix', ''), I('Re-render Changes', '⇧⌘R'), SEP, I('Close Window', '⌘W') ],
+      mixMenu: [ { label: 'Plan Set Again', key: '' }, { label: 'Suggest Songs…', key: '' }, { label: 'Check Every Transition', key: '⌘K' },
+        { label: 'Change Transition Style', key: '›' }, { label: 'Lock Transition', key: '⌘L' }, { label: 'Swap With Next Song', key: '⌥⌘↓' }, { label: 'Reset to Original Plan', key: '' } ],
+      playMenu: [ { label: 'Play / Pause', key: 'Space' }, { label: 'Mic On / Off', key: 'M' }, { label: 'Skip To…', key: '⌘→' },
+        { label: 'Cancel Skip', key: 'Esc' }, { label: 'Play Backup Mix', key: '⌥⌘B' } ]
+    };
+  }
+}
+</script>
+</body>
+</html>

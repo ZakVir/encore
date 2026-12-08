@@ -1,0 +1,129 @@
+{
+ "nodes": [
+  {
+   "id": "22fcc39a64a98d9c",
+   "type": "text",
+   "x": 0,
+   "y": -460,
+   "width": 2700,
+   "height": 360,
+   "text": "# Encore — design file\n\nAn AI party DJ: Claude mixes the songs into one `.encore` file, and the native Mac and iPhone apps (SwiftUI + Liquid Glass) play and edit it.\n\nOpen each board below. For AI agents: read `AGENTS.md` first.",
+   "color": "6"
+  },
+  {
+   "id": "e11b8aa5ec0b67d5",
+   "type": "file",
+   "x": 0,
+   "y": 0,
+   "width": 640,
+   "height": 480,
+   "file": "1-AI-DJ.canvas",
+   "color": "1"
+  },
+  {
+   "id": "1e401a8a61cd984e",
+   "type": "file",
+   "x": 700,
+   "y": 0,
+   "width": 640,
+   "height": 480,
+   "file": "2-Mac-App.canvas",
+   "color": "4"
+  },
+  {
+   "id": "55ba5f8f893db80f",
+   "type": "file",
+   "x": 1400,
+   "y": 0,
+   "width": 640,
+   "height": 480,
+   "file": "3-iPhone-App.canvas",
+   "color": "5"
+  },
+  {
+   "id": "a2c2daf917311af9",
+   "type": "file",
+   "x": 2100,
+   "y": 0,
+   "width": 640,
+   "height": 480,
+   "file": "4-Prompts-and-Notes.canvas",
+   "color": "2"
+  },
+  {
+   "id": "8af3faf7da15a276",
+   "type": "file",
+   "x": 0,
+   "y": 560,
+   "width": 1300,
+   "height": 870,
+   "file": "screens/mac/Mix.png"
+  },
+  {
+   "id": "cb0215045d00c009",
+   "type": "file",
+   "x": 1400,
+   "y": 560,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNowPlaying.png"
+  },
+  {
+   "id": "aa821fb4de7025cf",
+   "type": "file",
+   "x": 1860,
+   "y": 560,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNP3.png"
+  },
+  {
+   "id": "6b028e78eea676af",
+   "type": "file",
+   "x": 2320,
+   "y": 560,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iHome.png"
+  },
+  {
+   "id": "1fb8125b43f1fd00",
+   "type": "file",
+   "x": 0,
+   "y": 1500,
+   "width": 1300,
+   "height": 800,
+   "file": "notes/01-project-overview.md"
+  }
+ ],
+ "edges": [
+  {
+   "id": "20d1a408f0f1c721",
+   "fromNode": "22fcc39a64a98d9c",
+   "fromSide": "bottom",
+   "toNode": "e11b8aa5ec0b67d5",
+   "toSide": "top"
+  },
+  {
+   "id": "61992a16fe9417dd",
+   "fromNode": "22fcc39a64a98d9c",
+   "fromSide": "bottom",
+   "toNode": "1e401a8a61cd984e",
+   "toSide": "top"
+  },
+  {
+   "id": "72810176754739a2",
+   "fromNode": "22fcc39a64a98d9c",
+   "fromSide": "bottom",
+   "toNode": "55ba5f8f893db80f",
+   "toSide": "top"
+  },
+  {
+   "id": "b1e18860f7884108",
+   "fromNode": "22fcc39a64a98d9c",
+   "fromSide": "bottom",
+   "toNode": "a2c2daf917311af9",
+   "toSide": "top"
+  }
+ ]
+}

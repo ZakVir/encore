@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Encore — Stage, lyrics</title>
+<script>
+/* Minimal standalone renderer for Encore design screens (.dc.html).
+   It expands {{holes}}, <sc-for> and <sc-if> using the screen's own Component.renderVals(),
+   so each screen opens in any browser without the design-canvas runtime. */
+(function () {
+  function get(scope, path) {
+    path = path.trim();
+    if (path === 'true') return true;
+    if (path === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, scope);
+  }
+  function fill(str, scope) {
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, p) {
+      var v = get(scope, p);
+      return v == null ? '' : String(v);
+    });
+  }
+  function renderInto(parent, src, scope) {
+    src.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { parent.appendChild(document.createTextNode(fill(n.nodeValue, scope))); return; }
+      if (n.nodeType !== 1) return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'sc-for') {
+        var m = (n.getAttribute('list') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        var list = m ? get(scope, m[1]) : [];
+        var as = n.getAttribute('as') || 'item';
+        (list || []).forEach(function (item, i) {
+          var s = Object.create(scope); s[as] = item; s.$index = i;
+          renderInto(parent, n, s);
+        });
+        return;
+      }
+      if (tag === 'sc-if') {
+        var mv = (n.getAttribute('value') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        if (mv && get(scope, mv[1])) renderInto(parent, n, scope);
+        return;
+      }
+      var el = n.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS(n.namespaceURI, n.tagName) : document.createElement(n.tagName);
+      for (var a = 0; a < n.attributes.length; a++) {
+        var at = n.attributes[a];
+        if (/^on/i.test(at.name) || /^hint-/.test(at.name)) continue;
+        el.setAttribute(at.name, fill(at.value, scope));
+      }
+      if (tag === 'textarea') { el.textContent = fill(n.value || n.textContent, scope); parent.appendChild(el); return; }
+      renderInto(el, n, scope);
+      parent.appendChild(el);
+    });
+  }
+  function boot() {
+    var host = document.querySelector('x-dc');
+    if (!host) return;
+    var helmet = host.querySelector('helmet');
+    if (helmet) { Array.prototype.slice.call(helmet.children).forEach(function (c) { document.head.appendChild(c); }); helmet.remove(); }
+    var vals = {};
+    var sc = document.querySelector('script[data-dc-script]');
+    if (sc) {
+      var props = {};
+      try {
+        var decl = JSON.parse(sc.getAttribute('data-props') || '{}');
+        Object.keys(decl).forEach(function (k) { if (decl[k] && 'default' in decl[k]) props[k] = decl[k].default; });
+      } catch (e) {}
+      var DCLogic = function (p) { this.props = p || {}; this.state = {}; };
+      DCLogic.prototype.setState = function () {}; DCLogic.prototype.forceUpdate = function () {};
+      try {
+        var Comp = new Function('DCLogic', sc.textContent + '\nreturn Component;')(DCLogic);
+        var inst = new Comp(props); vals = inst.renderVals() || {};
+      } catch (e) { console.error(e); }
+    }
+    var out = document.createElement('div');
+    out.setAttribute('data-rendered', 'encore');
+    renderInto(out, host, vals);
+    host.replaceWith(out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#ddd}
+button,select{font-family:inherit;cursor:pointer}
+.lg,.lg-clear,.lg-tint,.lg-light{position:relative;isolation:isolate;overflow:hidden;box-shadow:0 6px 6px rgba(0,0,0,0.18),0 0 22px rgba(0,0,0,0.1)}
+.lg::before,.lg-clear::before,.lg-tint::before,.lg-light::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%);filter:url(#glass-distortion)}
+.lg-clear::before{-webkit-backdrop-filter:blur(2px) saturate(160%);backdrop-filter:blur(2px) saturate(160%)}
+.lg::after,.lg-clear::after,.lg-tint::after,.lg-light::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.2);box-shadow:inset 2px 2px 1px 0 rgba(255,255,255,0.5),inset -1px -1px 1px 1px rgba(255,255,255,0.45)}
+.lg-clear::after{background:rgba(255,255,255,0.1)}
+.lg-tint::after{background:rgba(38,33,29,0.66);box-shadow:inset 1px 1px 1px 0 rgba(255,255,255,0.35),inset -1px -1px 1px 0 rgba(255,255,255,0.2)}
+.lg-light::after{background:rgba(255,255,255,0.62)}
+button.lg,button.lg-clear,button.lg-tint,button.lg-light{border:0;background:transparent}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:Inter,-apple-system,system-ui,sans-serif;color:#fff;background:#1e1e1f">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <filter id="glass-distortion" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
+      <feTurbulence type="fractalNoise" baseFrequency="0.01 0.01" numOctaves="1" seed="5" result="turbulence"></feTurbulence>
+      <feGaussianBlur in="turbulence" stdDeviation="3" result="softMap"></feGaussianBlur>
+      <feDisplacementMap in="SourceGraphic" in2="softMap" scale="70" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+
+  <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(760px 620px at 0% 0%, #8f3a44, transparent 70%), radial-gradient(700px 600px at 0% 100%, #7a6a2c, transparent 70%), radial-gradient(800px 560px at 52% 0%, #1f6a7a, transparent 70%), radial-gradient(700px 520px at 60% 45%, #1e3a68, transparent 70%), radial-gradient(600px 500px at 100% 0%, #5a6e5e, transparent 70%), #1e1e1f"></div>
+  <div aria-hidden="true" style="position:absolute;left:120px;top:80px;width:560px;height:560px;border-radius:50%;background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#56e39f,#3ec7f0,#6a5af9,#d65db1,#ff5f6d);filter:blur(80px);opacity:0.35"></div>
+
+  <div style="position:absolute;top:16px;right:18px;display:flex;gap:10px">
+    <div class="lg-clear" style="display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px">
+      <button aria-label="Mix view" style="width:34px;height:34px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M3 12c3 0 3-6 6-6s3 12 6 12 3-6 6-6"/></svg>
+      </button>
+      <button aria-label="Lyrics" aria-pressed="true" style="width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,0.9);display:flex;align-items:center;justify-content:center">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#26211d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <button aria-label="Queue" style="width:34px;height:34px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      </button>
+    </div>
+    <div class="lg-clear" style="display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px">
+      <button aria-label="Exit full screen" style="width:34px;height:34px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:180px;top:118px;width:450px;display:flex;flex-direction:column;align-items:center">
+    <div role="img" aria-label="Album art" style="width:450px;height:450px;border-radius:14px;position:relative;overflow:hidden;box-shadow:0 30px 70px rgba(0,0,0,0.4);background:#151418">
+      <div style="position:absolute;inset:0;background:conic-gradient(from 0deg, #ff5f6d, #ffc371, #f9f871, #56e39f, #3ec7f0, #6a5af9, #d65db1, #ff5f6d);opacity:0.9"></div>
+      <div style="position:absolute;left:55px;top:55px;width:340px;height:340px;border-radius:50%;background:#151418"></div>
+      <div style="position:absolute;left:105px;top:105px;width:240px;height:240px;border-radius:50%;border:3px solid #ffc371"></div>
+      <div style="position:absolute;left:140px;top:140px;width:170px;height:170px;border-radius:50%;border:3px solid #3ec7f0"></div>
+      <div style="position:absolute;left:175px;top:175px;width:100px;height:100px;border-radius:50%;border:3px solid #d65db1"></div>
+      <div style="position:absolute;left:210px;top:210px;width:30px;height:30px;border-radius:50%;background:#f9f871"></div>
+    </div>
+
+    <div style="margin-top:30px;text-align:center">
+      <div style="font-size:18px;font-weight:600">Saffron Skies</div>
+      <div style="margin-top:6px;font-size:16px;color:rgba(255,255,255,0.72)">Arjun Mehra — Monsoon Sessions</div>
+    </div>
+
+    <div class="lg" style="width:420px;margin-top:24px;padding:14px 18px 10px;box-sizing:border-box;border-radius:28px">
+      <div style="display:flex;align-items:center;gap:14px;font-size:12px;color:rgba(255,255,255,0.8);font-variant-numeric:tabular-nums">
+        <span style="width:30px">1:57</span>
+        <div style="flex:1;height:6px;border-radius:999px;background:rgba(255,255,255,0.22)">
+          <div style="width:29%;height:100%;border-radius:999px;background:#fff"></div>
+        </div>
+        <span style="width:36px;text-align:right">-2:49</span>
+      </div>
+      <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">
+        <button aria-label="Volume" style="width:40px;height:40px;border:0;background:transparent;display:flex;align-items:center;justify-content:center">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+        </button>
+        <div style="display:flex;align-items:center;gap:16px">
+          <button class="lg" aria-label="Mic: fade music out for an announcement (M)" style="width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg></button>
+          <button aria-label="Pause" style="width:44px;height:44px;border:0;background:transparent;display:flex;align-items:center;justify-content:center">
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          </button>
+          <button aria-label="Skip To… (choose any song)" style="width:44px;height:44px;border:0;background:transparent;display:flex;align-items:center;justify-content:center">
+            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M12.5 6v12L21 12zM3 6v12l8.5-6z"/></svg>
+          </button>
+        </div>
+        <button aria-label="More" style="width:40px;height:40px;border:0;background:transparent;display:flex;align-items:center;justify-content:center">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:755px;top:290px;width:560px;display:flex;flex-direction:column;gap:30px;font-weight:700;letter-spacing:-0.015em;line-height:1.16">
+    <div style="font-size:34px;color:rgba(255,255,255,0.95)">Hands up, the dhol is calling,<br>everybody find the light</div>
+    <div style="font-size:34px;color:rgba(255,255,255,0.32)">Spin me round until the morning, we don't stop until it's right</div>
+    <div style="font-size:34px;color:rgba(255,255,255,0.2)">Saffron skies</div>
+    <div style="font-size:34px;color:rgba(255,255,255,0.08)">Golden light across the city, every heartbeat on the floor</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

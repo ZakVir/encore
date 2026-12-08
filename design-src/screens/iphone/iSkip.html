@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emergency skip - choose any song</title>
+<script>
+/* Minimal standalone renderer for Encore design screens (.dc.html).
+   It expands {{holes}}, <sc-for> and <sc-if> using the screen's own Component.renderVals(),
+   so each screen opens in any browser without the design-canvas runtime. */
+(function () {
+  function get(scope, path) {
+    path = path.trim();
+    if (path === 'true') return true;
+    if (path === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, scope);
+  }
+  function fill(str, scope) {
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, p) {
+      var v = get(scope, p);
+      return v == null ? '' : String(v);
+    });
+  }
+  function renderInto(parent, src, scope) {
+    src.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { parent.appendChild(document.createTextNode(fill(n.nodeValue, scope))); return; }
+      if (n.nodeType !== 1) return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'sc-for') {
+        var m = (n.getAttribute('list') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        var list = m ? get(scope, m[1]) : [];
+        var as = n.getAttribute('as') || 'item';
+        (list || []).forEach(function (item, i) {
+          var s = Object.create(scope); s[as] = item; s.$index = i;
+          renderInto(parent, n, s);
+        });
+        return;
+      }
+      if (tag === 'sc-if') {
+        var mv = (n.getAttribute('value') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        if (mv && get(scope, mv[1])) renderInto(parent, n, scope);
+        return;
+      }
+      var el = n.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS(n.namespaceURI, n.tagName) : document.createElement(n.tagName);
+      for (var a = 0; a < n.attributes.length; a++) {
+        var at = n.attributes[a];
+        if (/^on/i.test(at.name) || /^hint-/.test(at.name)) continue;
+        el.setAttribute(at.name, fill(at.value, scope));
+      }
+      if (tag === 'textarea') { el.textContent = fill(n.value || n.textContent, scope); parent.appendChild(el); return; }
+      renderInto(el, n, scope);
+      parent.appendChild(el);
+    });
+  }
+  function boot() {
+    var host = document.querySelector('x-dc');
+    if (!host) return;
+    var helmet = host.querySelector('helmet');
+    if (helmet) { Array.prototype.slice.call(helmet.children).forEach(function (c) { document.head.appendChild(c); }); helmet.remove(); }
+    var vals = {};
+    var sc = document.querySelector('script[data-dc-script]');
+    if (sc) {
+      var props = {};
+      try {
+        var decl = JSON.parse(sc.getAttribute('data-props') || '{}');
+        Object.keys(decl).forEach(function (k) { if (decl[k] && 'default' in decl[k]) props[k] = decl[k].default; });
+      } catch (e) {}
+      var DCLogic = function (p) { this.props = p || {}; this.state = {}; };
+      DCLogic.prototype.setState = function () {}; DCLogic.prototype.forceUpdate = function () {};
+      try {
+        var Comp = new Function('DCLogic', sc.textContent + '\nreturn Component;')(DCLogic);
+        var inst = new Comp(props); vals = inst.renderVals() || {};
+      } catch (e) { console.error(e); }
+    }
+    var out = document.createElement('div');
+    out.setAttribute('data-rendered', 'encore');
+    renderInto(out, host, vals);
+    host.replaceWith(out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#fff}
+button{font-family:inherit;cursor:pointer;color:#fff}
+button.g{background:transparent}
+.g,.gt{position:relative;isolation:isolate;overflow:hidden}
+.g::before,.gt::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
+.g::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(120,120,128,0.24);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.45),inset 0 -0.5px 0 rgba(255,255,255,0.12),0 8px 24px rgba(0,0,0,0.18)}
+.gt::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.86);box-shadow:inset 0 0.5px 0 #fff,0 8px 24px rgba(0,0,0,0.18)}
+@keyframes lit{0%,100%{opacity:1}50%{opacity:0.45}}
+</style>
+</helmet>
+<div style="width:402px;height:874px;position:relative;overflow:hidden;border-radius:55px;font-family:Inter,-apple-system,'SF Pro Display','SF Pro Text',system-ui,sans-serif;color:#fff;background:#000;-webkit-font-smoothing:antialiased">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0"><filter id="gd" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.012" numOctaves="1" seed="7" result="t"></feTurbulence><feGaussianBlur in="t" stdDeviation="3" result="m"></feGaussianBlur><feDisplacementMap in="SourceGraphic" in2="m" scale="28" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap></filter></svg>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(130% 70% at 20% 10%, #5b2b55, transparent 70%), radial-gradient(120% 70% at 90% 55%, #3a2c6a, transparent 70%), radial-gradient(120% 60% at 30% 100%, #4a1f2c, transparent 70%), #101012"></div>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35))"></div>
+  <div aria-hidden="true" style="position:absolute;left:181px;top:12px;width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,0.4)"></div>
+  <div style="position:absolute;left:24px;right:24px;top:52px;display:flex;align-items:center;gap:12px"><div role="img" aria-label="Album art" style="width:64px;height:64px;border-radius:8px;position:relative;overflow:hidden;flex:none;box-shadow:0 4px 10px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 25%, #ffb37a, transparent 55%), radial-gradient(circle at 75% 80%, #c2365a, transparent 60%), linear-gradient(160deg,#5a2a6e,#1e2a5a)"></div><div style="position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%, #fff3d6, #ff9e6a 60%, rgba(255,158,106,0) 72%)"></div></div><div style="flex:1"><div style="font-size:17px;font-weight:600">Saffron Skies</div><div style="font-size:14px;color:rgba(235,235,245,0.6)">Arjun Mehra</div></div></div>
+  <div style="position:absolute;left:24px;right:24px;top:142px"><div style="display:flex;justify-content:space-between;align-items:baseline"><div style="font-size:20px;font-weight:700">Playing Next</div><div style="font-size:14px;color:rgba(235,235,245,0.6)">Bhangra Peak</div></div><div style="margin-top:4px"><div style="display:flex;align-items:center;gap:6px;height:26px;padding-left:2px;font-size:12px;color:rgba(235,235,245,0.3)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"></path></svg>Echo Out · 8 bars</div><div style="display:flex;align-items:center;gap:12px;height:56px"><div role="img" aria-label="Album art" style="width:48px;height:48px;border-radius:6px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 8px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:linear-gradient(200deg,#f6c26b,#e2724a 45%,#7a2d52)"></div><div style="position:absolute;left:-10%;right:-10%;bottom:-18%;height:60%;border-radius:50%;background:#2a1430;opacity:0.85"></div><div style="position:absolute;left:58%;top:22%;width:18%;height:18%;border-radius:50%;background:#fff6e0"></div></div><div style="flex:1;min-width:0;border-bottom:0.5px solid rgba(84,84,88,0.6);height:56px;display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:16px">Golden Hour Bhangra</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Kiran Dhillon</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14M5 15h14"></path></svg></div></div><div style="display:flex;align-items:center;gap:6px;height:26px;padding-left:2px;font-size:12px;color:rgba(235,235,245,0.3)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"></path></svg>Quick Blend · 4 bars</div><div style="display:flex;align-items:center;gap:12px;height:56px"><div role="img" aria-label="Album art" style="width:48px;height:48px;border-radius:6px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 8px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 25%, #ffb37a, transparent 55%), radial-gradient(circle at 75% 80%, #c2365a, transparent 60%), linear-gradient(160deg,#5a2a6e,#1e2a5a)"></div><div style="position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%, #fff3d6, #ff9e6a 60%, rgba(255,158,106,0) 72%)"></div></div><div style="flex:1;min-width:0;border-bottom:0.5px solid rgba(84,84,88,0.6);height:56px;display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:16px">Dil Nachda</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Your pick</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14M5 15h14"></path></svg></div></div><div style="display:flex;align-items:center;gap:6px;height:26px;padding-left:2px;font-size:12px;color:rgba(235,235,245,0.3)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"></path></svg>Bass Swap · 16 bars</div><div style="display:flex;align-items:center;gap:12px;height:56px"><div role="img" aria-label="Album art" style="width:48px;height:48px;border-radius:6px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 8px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:linear-gradient(200deg,#f6c26b,#e2724a 45%,#7a2d52)"></div><div style="position:absolute;left:-10%;right:-10%;bottom:-18%;height:60%;border-radius:50%;background:#2a1430;opacity:0.85"></div><div style="position:absolute;left:58%;top:22%;width:18%;height:18%;border-radius:50%;background:#fff6e0"></div></div><div style="flex:1;min-width:0;border-bottom:0.5px solid rgba(84,84,88,0.6);height:56px;display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:16px">Dhol Diaries</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Sukh Brar</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14M5 15h14"></path></svg></div></div><div style="display:flex;align-items:center;gap:6px;height:26px;padding-left:2px;font-size:12px;color:rgba(235,235,245,0.3)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"></path></svg>Cut on the Drop</div><div style="display:flex;align-items:center;gap:12px;height:56px"><div role="img" aria-label="Album art" style="width:48px;height:48px;border-radius:6px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 8px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 25%, #ffb37a, transparent 55%), radial-gradient(circle at 75% 80%, #c2365a, transparent 60%), linear-gradient(160deg,#5a2a6e,#1e2a5a)"></div><div style="position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%, #fff3d6, #ff9e6a 60%, rgba(255,158,106,0) 72%)"></div></div><div style="flex:1;min-width:0;border-bottom:0.5px solid rgba(84,84,88,0.6);height:56px;display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:16px">Punjab Nights</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Harleen Gill</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14M5 15h14"></path></svg></div></div><div style="display:flex;align-items:center;gap:6px;height:26px;padding-left:2px;font-size:12px;color:rgba(235,235,245,0.3)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0"></path></svg>Filter Sweep · 8 bars</div><div style="display:flex;align-items:center;gap:12px;height:56px"><div role="img" aria-label="Album art" style="width:48px;height:48px;border-radius:6px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 8px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:linear-gradient(200deg,#f6c26b,#e2724a 45%,#7a2d52)"></div><div style="position:absolute;left:-10%;right:-10%;bottom:-18%;height:60%;border-radius:50%;background:#2a1430;opacity:0.85"></div><div style="position:absolute;left:58%;top:22%;width:18%;height:18%;border-radius:50%;background:#fff6e0"></div></div><div style="flex:1;min-width:0;border-bottom:0.5px solid rgba(84,84,88,0.6);height:56px;display:flex;align-items:center;justify-content:space-between"><div><div style="font-size:16px">Rooftop Giddha</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Mehak & Co.</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h14M5 15h14"></path></svg></div></div></div></div>
+  <div style="position:absolute;left:30px;right:30px;bottom:44px;display:flex;justify-content:space-between;padding:0 18px"><button aria-label="Lyrics" style="width:44px;height:44px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.6)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h4v4c0 3-1.5 5-4 6M15 7h4v4c0 3-1.5 5-4 6"></path></svg></button><button aria-label="Output" style="width:44px;height:44px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.6)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16H4.5A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H18M12 14l5 6H7z"></path></svg></button><button aria-label="Queue" style="width:44px;height:44px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.18);border-radius:10px;"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></button></div>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:rgba(0,0,0,0.35)"></div>
+  <div style="position:absolute;left:8px;right:8px;bottom:8px;border-radius:44px;background:#1c1c1e;padding:10px 0 22px"><div style="width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,0.3);margin:0 auto 12px"></div><div style="display:flex;align-items:center;gap:14px;padding:4px 20px 16px"><div role="img" aria-label="Album art" style="width:64px;height:64px;border-radius:8px;position:relative;overflow:hidden;flex:none;box-shadow:0 4px 10px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 25%, #ffb37a, transparent 55%), radial-gradient(circle at 75% 80%, #c2365a, transparent 60%), linear-gradient(160deg,#5a2a6e,#1e2a5a)"></div><div style="position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%, #fff3d6, #ff9e6a 60%, rgba(255,158,106,0) 72%)"></div></div><div style="flex:1"><div style="font-size:13px;color:rgba(235,235,245,0.6)">Skip to</div><div style="font-size:20px;font-weight:700">Dhol Diaries</div><div style="font-size:14px;color:rgba(235,235,245,0.6)">Sukh Brar · 102 BPM · enters at the hook</div></div></div><div style="margin:0 16px;border-radius:14px;background:#2c2c2e"><div style="display:flex;align-items:center;justify-content:space-between;height:58px;padding:0 16px;border-bottom:0.5px solid rgba(84,84,88,0.6)"><div><div style="font-size:16px">On the next bar</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Echo Out · 2 bars · best match from here</div></div><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF375F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></div><div style="display:flex;align-items:center;justify-content:space-between;height:58px;padding:0 16px;border-bottom:0.5px solid rgba(84,84,88,0.6)"><div><div style="font-size:16px">Right now</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Quick fade on the next beat</div></div></div><div style="display:flex;align-items:center;justify-content:space-between;height:58px;padding:0 16px"><div><div style="font-size:16px">At the end of this phrase</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Smoothest · in 0:09</div></div></div></div><div style="margin:12px 20px 0;font-size:13px;color:rgba(235,235,245,0.6)">Afterwards the mix carries on from Dhol Diaries in the planned order.</div><div style="display:flex;gap:10px;padding:16px 16px 0"><button style="flex:1;height:52px;border:0;border-radius:999px;background:#3a3a3c;font-size:17px;font-weight:600">Cancel</button><button style="flex:2;height:52px;border:0;border-radius:999px;background:#FF375F;font-size:17px;font-weight:600">Skip</button></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":402,"height":874}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

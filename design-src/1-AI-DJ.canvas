@@ -1,0 +1,199 @@
+{
+ "nodes": [
+  {
+   "id": "fb0ec7ba12934f65",
+   "type": "text",
+   "x": 0,
+   "y": -560,
+   "width": 2600,
+   "height": 440,
+   "text": "# 1 · AI DJ — how Encore mixes\n\nClaude Code (Opus 5.5) acts as a $500–1,000/hour open-format DJ and audio engineer. Input: a folder of songs + a party brief. Output: one `.encore` file.\n\nFull prompt: [[prompts/2-encore-dj-mixing-prompt.md]] · Research: [[notes/04-dj-knowledge.md]]",
+   "color": "1"
+  },
+  {
+   "id": "3964dea4fd854264",
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "width": 600,
+   "height": 340,
+   "text": "**0 · Toolkit**\nFree tools only: beat_this, madmom, Essentia, allin1, Demucs, mlx-whisper, Rubber Band, pedalboard, pyloudnorm. Claude writes its own skills.",
+   "color": "3"
+  },
+  {
+   "id": "f9b73ad5c4f2acf6",
+   "type": "text",
+   "x": 660,
+   "y": 0,
+   "width": 600,
+   "height": 340,
+   "text": "**A · Shopping list**\nIt recommends clean songs (≈3× what's needed) and STOPS while you get them.",
+   "color": "3"
+  },
+  {
+   "id": "32b44bb9bc4aa034",
+   "type": "text",
+   "x": 1320,
+   "y": 0,
+   "width": 600,
+   "height": 340,
+   "text": "**1 · Analysis**\nBeats/downbeats, phrases, sections, key/Camelot, LUFS, energy, vocal regions, lyrics, profanity, cue points, and skip data (entry cues, vocal activity per bar) for Emergency Skip.",
+   "color": "3"
+  },
+  {
+   "id": "5a562e2d11d64b30",
+   "type": "text",
+   "x": 1980,
+   "y": 0,
+   "width": 600,
+   "height": 340,
+   "text": "**2 · Plan the night**\nBlocks and energy waves, Camelot + ≤6% BPM steps, a technique for every transition, special dances, hold points. One fully pre-made order, no crowd reactions.",
+   "color": "3"
+  },
+  {
+   "id": "7427884f24dd67f5",
+   "type": "text",
+   "x": 0,
+   "y": 420,
+   "width": 600,
+   "height": 340,
+   "text": "**3 · Render**\nPhrase-aligned segments, Rubber Band only inside transitions, consistent loudness, previews, backup mix.",
+   "color": "3"
+  },
+  {
+   "id": "e6e22a78b48a674e",
+   "type": "text",
+   "x": 660,
+   "y": 420,
+   "width": 600,
+   "height": 340,
+   "text": "**4 · QC loop**\nPropose → render → verify → repair: vocal collisions, energy holes, clipping, drift, phrase alignment, nothing inside moments.",
+   "color": "3"
+  },
+  {
+   "id": "3e82b4654fbbbb44",
+   "type": "text",
+   "x": 1320,
+   "y": 420,
+   "width": 600,
+   "height": 340,
+   "text": "**5 · Compile .encore**\nPackage + manifest, validated with the `encore` CLI, saved to ~/Music/Encore/Mixes/ so the app auto-imports it.",
+   "color": "3"
+  },
+  {
+   "id": "4d963b37aff535a5",
+   "type": "text",
+   "x": 1980,
+   "y": 420,
+   "width": 600,
+   "height": 340,
+   "text": "**6 · Report**\nRun time, blocks, moments with cue sheets, WARNs to listen to, and a Please confirm list.",
+   "color": "3"
+  },
+  {
+   "id": "7b8161ccafa8a6e9",
+   "type": "file",
+   "x": 0,
+   "y": 900,
+   "width": 1250,
+   "height": 1600,
+   "file": "prompts/2-encore-dj-mixing-prompt.md"
+  },
+  {
+   "id": "b7418a3e2a527793",
+   "type": "file",
+   "x": 1330,
+   "y": 900,
+   "width": 1250,
+   "height": 1600,
+   "file": "notes/04-dj-knowledge.md"
+  },
+  {
+   "id": "39429d0ed7d40f0a",
+   "type": "text",
+   "x": 2700,
+   "y": -560,
+   "width": 900,
+   "height": 300,
+   "text": "## Inspiration\nAutodeck, posted on r/ClaudeAI: a Mac app where Claude runs the queue over MCP, with 13 transition effects. It beat-matches only within 5% and sources music from YouTube."
+  },
+  {
+   "id": "3633eb75e9053767",
+   "type": "file",
+   "x": 2700,
+   "y": -200,
+   "width": 900,
+   "height": 560,
+   "file": "references/autodeck-reddit-f43f9b03.png"
+  },
+  {
+   "id": "5592e96c63f9f39b",
+   "type": "file",
+   "x": 2700,
+   "y": 420,
+   "width": 900,
+   "height": 560,
+   "file": "references/autodeck-reddit-c2d15e30.png"
+  },
+  {
+   "id": "f750e31901092264",
+   "type": "file",
+   "x": 2700,
+   "y": 1040,
+   "width": 900,
+   "height": 1200,
+   "file": "references/autodeck-reddit-39ba4173.png"
+  }
+ ],
+ "edges": [
+  {
+   "id": "b8c0c5a26a11e87d",
+   "fromNode": "3964dea4fd854264",
+   "fromSide": "right",
+   "toNode": "f9b73ad5c4f2acf6",
+   "toSide": "left"
+  },
+  {
+   "id": "a926a3e7c93c8ef2",
+   "fromNode": "f9b73ad5c4f2acf6",
+   "fromSide": "right",
+   "toNode": "32b44bb9bc4aa034",
+   "toSide": "left"
+  },
+  {
+   "id": "c52e79a6c3e02bff",
+   "fromNode": "32b44bb9bc4aa034",
+   "fromSide": "right",
+   "toNode": "5a562e2d11d64b30",
+   "toSide": "left"
+  },
+  {
+   "id": "971ff9ef5442fe45",
+   "fromNode": "7427884f24dd67f5",
+   "fromSide": "right",
+   "toNode": "e6e22a78b48a674e",
+   "toSide": "left"
+  },
+  {
+   "id": "52b9efe68677efed",
+   "fromNode": "e6e22a78b48a674e",
+   "fromSide": "right",
+   "toNode": "3e82b4654fbbbb44",
+   "toSide": "left"
+  },
+  {
+   "id": "3287e05f614f70c4",
+   "fromNode": "3e82b4654fbbbb44",
+   "fromSide": "right",
+   "toNode": "4d963b37aff535a5",
+   "toSide": "left"
+  },
+  {
+   "id": "24545b4043fd5e0d",
+   "fromNode": "5a562e2d11d64b30",
+   "fromSide": "bottom",
+   "toNode": "7427884f24dd67f5",
+   "toSide": "top"
+  }
+ ]
+}

@@ -1,0 +1,491 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Main.dc.html": {
+   "h": 900,
+   "title": "Stage \u2014 lyrics (full screen)",
+   "w": 1440,
+   "x": 0,
+   "y": 0,
+   "page": "mac"
+  },
+  "Queue.dc.html": {
+   "h": 960,
+   "title": "Stage \u2014 queue (window)",
+   "w": 1440,
+   "x": 0,
+   "y": 1020,
+   "page": "mac"
+  },
+  "Studio.dc.html": {
+   "h": 960,
+   "title": "Studio mode \u2014 editing",
+   "w": 1440,
+   "x": 1520,
+   "y": 0,
+   "page": "mac"
+  },
+  "Mix.dc.html": {
+   "h": 960,
+   "title": "Stage \u2014 mix view",
+   "w": 1440,
+   "x": 3040,
+   "y": 0,
+   "page": "mac"
+  },
+  "Library.dc.html": {
+   "h": 960,
+   "title": "Library \u2014 party home",
+   "w": 1440,
+   "x": 1520,
+   "y": 1020,
+   "page": "mac"
+  },
+  "Import.dc.html": {
+   "h": 960,
+   "title": "Import \u2014 getting songs ready",
+   "w": 1440,
+   "x": 3040,
+   "y": 1020,
+   "page": "mac"
+  },
+  "Setup.dc.html": {
+   "h": 960,
+   "title": "New Party \u2014 setup",
+   "w": 1440,
+   "x": 0,
+   "y": 2100,
+   "page": "mac"
+  },
+  "Shopping.dc.html": {
+   "h": 960,
+   "title": "Shopping List \u2014 suggested songs",
+   "w": 1440,
+   "x": 1520,
+   "y": 2100,
+   "page": "mac"
+  },
+  "Settings.dc.html": {
+   "h": 960,
+   "title": "Settings \u2014 audio",
+   "w": 1440,
+   "x": 3040,
+   "y": 2100,
+   "page": "mac"
+  },
+  "MenuBar.dc.html": {
+   "h": 900,
+   "title": "Menu bar \u2014 File, Mix, Playback, mini player",
+   "w": 1440,
+   "x": 0,
+   "y": 3180,
+   "page": "mac"
+  },
+  "iHome.dc.html": {
+   "x": 0,
+   "y": 0,
+   "title": "Home",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iNowPlaying.dc.html": {
+   "x": 482,
+   "y": 0,
+   "title": "Now Playing",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iLyrics.dc.html": {
+   "x": 964,
+   "y": 0,
+   "title": "Lyrics",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iQueue.dc.html": {
+   "x": 1446,
+   "y": 0,
+   "title": "Queue \u2014 transitions between songs",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iMoments.dc.html": {
+   "x": 1928,
+   "y": 0,
+   "title": "Moments",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iConnect.dc.html": {
+   "x": 2410,
+   "y": 0,
+   "title": "Mac \u2014 remote & sync",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iNP2.dc.html": {
+   "x": 0,
+   "y": 1180,
+   "title": "Mix 1 \u00b7 current cover steps back",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iNP3.dc.html": {
+   "x": 482,
+   "y": 1180,
+   "title": "Mix 2 \u00b7 diagonal, transition card live",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iNP4.dc.html": {
+   "x": 964,
+   "y": 1180,
+   "title": "Mix 3 \u00b7 new song settles",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iT1.dc.html": {
+   "x": 0,
+   "y": 2360,
+   "title": "Mini 1 \u00b7 Up Next in 0:42",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iT2.dc.html": {
+   "x": 482,
+   "y": 2360,
+   "title": "Mini 2 \u00b7 Up Next unfolds",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iT3.dc.html": {
+   "x": 964,
+   "y": 2360,
+   "title": "Mini 3 \u00b7 mixing",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "iT4.dc.html": {
+   "x": 1446,
+   "y": 2360,
+   "title": "Mini 4 \u00b7 settled",
+   "w": 402,
+   "h": 874,
+   "page": "iphone",
+   "radius": 55
+  },
+  "DocPrompt2.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1200,
+   "h": 4638,
+   "title": "AI DJ \u2014 Prompt 2 (mixing)",
+   "page": "aidj"
+  },
+  "DocDJ.dc.html": {
+   "x": 1280,
+   "y": 0,
+   "w": 960,
+   "h": 1416,
+   "title": "AI DJ \u2014 research summary",
+   "page": "aidj"
+  },
+  "DocPrompt1.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1960,
+   "h": 7727,
+   "title": "App builder \u2014 Prompt 1",
+   "page": "docs"
+  },
+  "DocOverview.dc.html": {
+   "x": 2040,
+   "y": 0,
+   "w": 960,
+   "h": 1420,
+   "title": "Project overview",
+   "page": "docs"
+  },
+  "DocDesign.dc.html": {
+   "x": 3080,
+   "y": 0,
+   "w": 960,
+   "h": 1326,
+   "title": "Design language",
+   "page": "docs"
+  },
+  "DocAnim.dc.html": {
+   "x": 4120,
+   "y": 0,
+   "w": 960,
+   "h": 1445,
+   "title": "Mix animation spec",
+   "page": "docs"
+  },
+  "DocSources.dc.html": {
+   "x": 5160,
+   "y": 0,
+   "w": 960,
+   "h": 2196,
+   "title": "Sources & references",
+   "page": "docs"
+  },
+  "iMic.dc.html": {
+   "x": 0,
+   "y": 3540,
+   "title": "Mic on \u00b7 music paused for an announcement",
+   "w": 402,
+   "h": 874,
+   "radius": 55,
+   "page": "iphone"
+  },
+  "iHold.dc.html": {
+   "x": 482,
+   "y": 3540,
+   "title": "Hold point \u00b7 music waits for a moment",
+   "w": 402,
+   "h": 874,
+   "radius": 55,
+   "page": "iphone"
+  },
+  "iMicMini.dc.html": {
+   "x": 964,
+   "y": 3540,
+   "title": "Mic on \u00b7 mini player",
+   "w": 402,
+   "h": 874,
+   "radius": 55,
+   "page": "iphone"
+  },
+  "iLock.dc.html": {
+   "x": 1446,
+   "y": 3540,
+   "title": "Lock Screen \u00b7 Live Activity with Mic",
+   "w": 402,
+   "h": 874,
+   "radius": 55,
+   "page": "iphone"
+  },
+  "iSkip.dc.html": {
+   "x": 1928,
+   "y": 3540,
+   "title": "Emergency skip \u00b7 any song, any point",
+   "w": 402,
+   "h": 874,
+   "radius": 55,
+   "page": "iphone"
+  },
+  "MacMic.dc.html": {
+   "x": 1520,
+   "y": 3180,
+   "title": "Mic on \u2014 announcement",
+   "w": 1440,
+   "h": 960,
+   "page": "mac"
+  },
+  "MacSkip.dc.html": {
+   "x": 3040,
+   "y": 3180,
+   "title": "Emergency skip \u2014 Skip To\u2026",
+   "w": 1440,
+   "h": 960,
+   "page": "mac"
+  },
+  "AppIcon.dc.html": {
+   "x": 0,
+   "y": 4260,
+   "w": 1440,
+   "h": 960,
+   "page": "mac",
+   "title": "App icon \u2014 Liquid Glass (Mac + iPhone)"
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-12-07T02:45:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas",
+  "page": "aidj"
+ },
+ "notes": {
+  "t1": {
+   "kind": "title1",
+   "maxW": 2960,
+   "text": "Encore \u2014 Stage & Studio",
+   "w": 240,
+   "x": 0,
+   "y": -260,
+   "page": "mac"
+  },
+  "ip1": {
+   "kind": "title1",
+   "maxW": 3296,
+   "text": "Encore for iPhone",
+   "x": 0,
+   "y": -260,
+   "page": "iphone"
+  },
+  "ip2": {
+   "kind": "title1",
+   "maxW": 1850,
+   "text": "Now Playing \u2014 the mix animation",
+   "x": 0,
+   "y": 920,
+   "page": "iphone"
+  },
+  "ip3": {
+   "x": 1446,
+   "y": 1180,
+   "w": 402,
+   "size": "m",
+   "fill": "gray",
+   "page": "iphone",
+   "text": "Motion \u2014 Now Playing\n\nStarts 1 bar before the planned mix, all on the beat clock.\n\n1 \u00b7 The cover eases back and up to the top-left (spring, 0.6 s) while the next cover glides in from the right edge, lower down. The two end up diagonal.\n\n2 \u00b7 A glass transition card fades in, in the open corner: style name, time left, and one segment per bar. The current bar breathes, and finished bars fill in.\n\n3 \u00b7 The title area cross-fades to the incoming song ('mixing from \u2026').\n\n4 \u00b7 On the last bar, the old cover fades away, the new cover grows to full size in the centre (matched geometry), the card dissolves, and the background colour cross-fades to the new art over 1.5 s.\n\nReduce Motion: a simple cross-fade of covers and text."
+  },
+  "ip4": {
+   "kind": "title1",
+   "maxW": 1850,
+   "text": "Mini player \u2014 the mix animation",
+   "x": 0,
+   "y": 2100,
+   "page": "iphone"
+  },
+  "ip5": {
+   "x": 1928,
+   "y": 2360,
+   "w": 402,
+   "size": "m",
+   "fill": "gray",
+   "page": "iphone",
+   "text": "Motion \u2014 mini player\n\n1 \u00b7 'Up Next in 0:42' replaces the subtitle.\n\n2 \u00b7 About 15 s out, the mini player unfolds upward (glass morph) to reveal the next song and the transition style.\n\n3 \u00b7 During the mix, both covers sit diagonally, and the same bar segments and time left show beside them.\n\n4 \u00b7 It folds back into a normal mini player with the new song."
+  },
+  "a1": {
+   "kind": "title1",
+   "maxW": 2440,
+   "text": "AI DJ \u2014 how Encore mixes",
+   "x": 0,
+   "y": -260,
+   "page": "aidj"
+  },
+  "d1": {
+   "kind": "title1",
+   "maxW": 5600,
+   "text": "Prompts, notes & sources",
+   "x": 0,
+   "y": -260,
+   "page": "docs"
+  },
+  "ip6": {
+   "kind": "title1",
+   "maxW": 2330,
+   "text": "Mic button & emergency skip \u2014 the only live controls",
+   "x": 0,
+   "y": 3280,
+   "page": "iphone"
+  },
+  "ip7": {
+   "x": 2410,
+   "y": 3540,
+   "w": 402,
+   "size": "m",
+   "fill": "gray",
+   "page": "iphone",
+   "text": "Mic & Skip\n\nThe mix is fully pre-made: no vibe buttons, no crowd reactions.\n\nMic \u00b7 one tap (Mac or iPhone) fades the music out over 1.5 s and pauses it. Tap again on either device: it resumes from the same spot and fades in over 2 s. Both apps always show the same state.\n\nHold point \u00b7 planned by the AI DJ before a performance or speech: the music fades out by itself and waits; the button reads 'Start \u2026'.\n\nSkip \u00b7 pick any song. The engine waits for the next bar (or beat, or phrase end), picks the technique (blend, filter sweep or echo out) from tempo and key, lands on the song's best entry point, then carries on in the planned order."
+  },
+  "m2": {
+   "x": 4560,
+   "y": 3180,
+   "w": 402,
+   "size": "m",
+   "fill": "gray",
+   "page": "mac",
+   "text": "Mic & Skip on Mac\n\nMic \u00b7 transport button, key M, Playback menu and menu bar mini player. Fades out 1.5 s and pauses; press again to fade back in from the same spot. Synced with the iPhone.\n\nSkip To\u2026 \u00b7 \u2318\u2192 or 'Skip Here' on any queue row. Searchable list, timing choice (next bar / right now / end of phrase), live beat-matched transition into the song's best entry point, cancellable with Esc."
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Studio.dc.html",
+  "Queue.dc.html",
+  "Mix.dc.html",
+  "Library.dc.html",
+  "Import.dc.html",
+  "Setup.dc.html",
+  "Shopping.dc.html",
+  "Settings.dc.html",
+  "MenuBar.dc.html",
+  "MacMic.dc.html",
+  "MacSkip.dc.html",
+  "iHome.dc.html",
+  "iNowPlaying.dc.html",
+  "iLyrics.dc.html",
+  "iQueue.dc.html",
+  "iMoments.dc.html",
+  "iConnect.dc.html",
+  "iNP2.dc.html",
+  "iNP3.dc.html",
+  "iNP4.dc.html",
+  "iT1.dc.html",
+  "iT2.dc.html",
+  "iT3.dc.html",
+  "iT4.dc.html",
+  "DocPrompt2.dc.html",
+  "DocDJ.dc.html",
+  "DocPrompt1.dc.html",
+  "DocOverview.dc.html",
+  "DocDesign.dc.html",
+  "DocAnim.dc.html",
+  "DocSources.dc.html",
+  "iMic.dc.html",
+  "iHold.dc.html",
+  "iMicMini.dc.html",
+  "iLock.dc.html",
+  "iSkip.dc.html",
+  "AppIcon.dc.html"
+ ],
+ "pages": [
+  {
+   "id": "aidj",
+   "name": "1 \u00b7 AI DJ"
+  },
+  {
+   "id": "mac",
+   "name": "2 \u00b7 Mac app"
+  },
+  {
+   "id": "iphone",
+   "name": "3 \u00b7 iPhone app"
+  },
+  {
+   "id": "docs",
+   "name": "4 \u00b7 Prompts & notes"
+  }
+ ],
+ "title": "Encore \u2014 App Mockup"
+}

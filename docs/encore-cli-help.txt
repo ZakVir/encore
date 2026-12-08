@@ -1,0 +1,15 @@
+encore — tools for Encore mix files (.encore / .encorez)
+
+USAGE
+  encore validate <file> [--json]          Check a mix; numbered errors. Exit 1 if invalid.
+  encore info <file> [--json]              Summary: event, blocks, moments, run time.
+  encore schema                            Print the manifest JSON Schema.
+  encore new --brief <brief.json> <out.encore>   Create an empty skeleton from a brief.
+  encore pack <file.encore> [out.encorez]  Zip a mix for AirDrop / sharing.
+  encore unpack <file.encorez> [dir]       Unzip a shared mix.
+  encore skipplan <file> --from <id> --at <seconds> --to <id> [--timing next_beat|next_bar|phrase_end]
+                                           Show the Emergency Skip plan the engine would use.
+  encore skiptest <file> [--count 500]     Plan random emergency skips and report any problems.
+  encore demo [out.encore]                 Build the demo mix (Cousin's Party).
+  encore render | preview                  Native renderer (coming in milestone M2).
+  encore --version

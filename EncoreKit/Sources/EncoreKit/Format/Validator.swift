@@ -1,0 +1,308 @@
+import Foundation
+
+public struct ValidationIssue: Codable, Sendable, Equatable, CustomStringConvertible {
+    public enum Severity: String, Codable, Sendable { case error, warning }
+
+    public var severity: Severity
+    /// Stable machine code, e.g. `E104_MISSING_FILE`.
+    public var code: String
+    /// JSON path, e.g. `transitions[3].out_bar`.
+    public var path: String
+    public var message: String
+
+    public var description: String { "\(severity == .error ? "Error" : "Warning") \(code) at \(path): \(message)" }
+}
+
+public struct ValidationReport: Codable, Sendable {
+    public var issues: [ValidationIssue]
+    public var errors: [ValidationIssue] { issues.filter { $0.severity == .error } }
+    public var warnings: [ValidationIssue] { issues.filter { $0.severity == .warning } }
+    public var isValid: Bool { errors.isEmpty }
+
+    /// Numbered, plain-English text for the "Copy Errors" button and the CLI.
+    public var readableText: String {
+        guard !issues.isEmpty else { return "Valid. No problems found." }
+        return issues.enumerated().map { index, issue in "\(index + 1). \(issue)" }.joined(separator: "\n")
+    }
+}
+
+/// Integrity checks for a manifest, and optionally the files in its package.
+public struct Validator: Sendable {
+    public var packageURL: URL?
+    /// Phrase-boundary tolerance for transitions, in bars.
+    public var phraseToleranceBars = 0
+
+    public init(packageURL: URL? = nil) {
+        self.packageURL = packageURL
+    }
+
+    public static func validate(package url: URL) -> ValidationReport {
+        do {
+            let package = try EncorePackage.load(from: url)
+            return Validator(packageURL: url).validate(package.manifest)
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            return ValidationReport(issues: [ValidationIssue(severity: .error, code: "E001_UNREADABLE", path: "(file)", message: message)])
+        }
+    }
+
+    // swiftlint:disable:next function_body_length cyclomatic_complexity
+    public func validate(_ manifest: Manifest) -> ValidationReport {
+        var issues: [ValidationIssue] = []
+        func error(_ code: String, _ path: String, _ message: String) {
+            issues.append(ValidationIssue(severity: .error, code: code, path: path, message: message))
+        }
+        func warn(_ code: String, _ path: String, _ message: String) {
+            issues.append(ValidationIssue(severity: .warning, code: code, path: path, message: message))
+        }
+
+        if manifest.format != Manifest.formatName { error("E002_FORMAT", "format", "must be \"encore\"") }
+        if manifest.version < 1 || manifest.version > Manifest.currentVersion {
+            error("E003_VERSION", "version", "unsupported version \(manifest.version)")
+        }
+        if manifest.event.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            error("E010_EVENT_NAME", "event.name", "the party needs a name")
+        }
+        if TimeZone(identifier: manifest.event.timezone) == nil {
+            warn("W011_TIMEZONE", "event.timezone", "“\(manifest.event.timezone)” isn’t a known IANA time zone")
+        }
+
+        // Tracks
+        let referencedTracks = Set(manifest.playOrder)
+            .union(manifest.moments.flatMap { $0.audio.compactMap(\.trackID) })
+        for (key, track) in manifest.tracks.sorted(by: { $0.key < $1.key }) {
+            let path = "tracks.\(key)"
+            if track.id != key { error("E100_TRACK_ID", "\(path).id", "id “\(track.id)” must match its key “\(key)”") }
+            if track.duration <= 0 { error("E101_DURATION", "\(path).duration", "must be greater than 0") }
+            if !(40...220).contains(track.bpm) { error("E102_BPM", "\(path).bpm", "\(track.bpm) is outside 40–220") }
+            if Camelot(track.camelot) == nil { error("E103_CAMELOT", "\(path).camelot", "“\(track.camelot)” isn’t a Camelot code like 8A") }
+            if !(1...10).contains(track.energy) { error("E105_ENERGY", "\(path).energy", "must be 1–10") }
+            checkFile(track.file, "\(path).file", required: true, &issues)
+            for (name, file) in [("analysis", track.analysis), ("lyrics", track.lyrics), ("waveform", track.waveform), ("art", track.art)] {
+                if let file { checkFile(file, "\(path).\(name)", required: true, &issues) }
+            }
+            for stem in track.stems?.allPaths ?? [] { checkFile(stem, "\(path).stems", required: true, &issues) }
+
+            // Skip data (B5)
+            let grid = track.beatgrid
+            if grid.beats.isEmpty || grid.downbeats.isEmpty {
+                error("E110_BEATGRID", "\(path).beatgrid", "beats and downbeats are required for Emergency Skip")
+            } else {
+                if !isAscending(grid.beats) { error("E111_BEATGRID_ORDER", "\(path).beatgrid.beats", "must be strictly ascending") }
+                if !isAscending(grid.downbeats) { error("E111_BEATGRID_ORDER", "\(path).beatgrid.downbeats", "must be strictly ascending") }
+                if let last = grid.beats.last, last > track.duration + 0.05 {
+                    error("E112_BEATGRID_RANGE", "\(path).beatgrid.beats", "last beat \(last)s is after the track ends (\(track.duration)s)")
+                }
+                let period = 60 / track.bpm
+                if grid.beats.count > 8 {
+                    let measured = (grid.beats[grid.beats.count - 1] - grid.beats[0]) / Double(grid.beats.count - 1)
+                    if abs(measured - period) / period > 0.08 {
+                        warn("W113_BPM_GRID", "\(path).bpm", "bpm \(track.bpm) doesn’t match the beat grid (≈\(Int((60 / measured).rounded())) BPM); check half/double time")
+                    }
+                }
+            }
+            if track.phrases.isEmpty { error("E120_PHRASES", "\(path).phrases", "phrase starts are required for Emergency Skip") }
+            for (index, phrase) in track.phrases.enumerated() where phrase.startBar < 1 || phrase.startBar > max(grid.downbeats.count, 1) {
+                error("E121_PHRASE_RANGE", "\(path).phrases[\(index)].start_bar", "bar \(phrase.startBar) is outside the track (1–\(grid.downbeats.count))")
+            }
+            if !track.vocalActivity.isEmpty, abs(track.vocalActivity.count - grid.downbeats.count) > 1 {
+                warn("W130_VOCAL_ACTIVITY", "\(path).vocal_activity", "has \(track.vocalActivity.count) values but the track has \(grid.downbeats.count) bars")
+            }
+            if track.vocalActivity.isEmpty { warn("W131_VOCAL_ACTIVITY", "\(path).vocal_activity", "missing; skips can’t avoid vocal clashes") }
+            if referencedTracks.contains(key) {
+                if !(3...5).contains(track.entryCues.count) {
+                    error("E140_ENTRY_CUES", "\(path).entry_cues", "needs 3–5 ranked entry cues (has \(track.entryCues.count))")
+                }
+                if track.stems?.instrumental == nil {
+                    warn("W141_INSTRUMENTAL", "\(path).stems.instrumental", "no instrumental stem; skips can’t drop vocals out instantly")
+                }
+            }
+            let phraseStarts = Set(track.phrases.map(\.startBar))
+            for (index, cue) in track.entryCues.enumerated() {
+                if let expected = track.time(ofBar: cue.bar), abs(expected - cue.time) > 0.02 {
+                    error("E142_ENTRY_CUE_GRID", "\(path).entry_cues[\(index)]", "time \(cue.time)s isn’t on bar \(cue.bar)’s downbeat (\(expected)s)")
+                }
+                if !phraseStarts.isEmpty, !phraseStarts.contains(cue.bar) {
+                    warn("W143_ENTRY_CUE_PHRASE", "\(path).entry_cues[\(index)]", "bar \(cue.bar) isn’t a phrase start")
+                }
+            }
+            if manifest.rules.additionsMustBeClean, !track.userAdded, track.cleanStatus != .clean, referencedTracks.contains(key) {
+                error("E150_CLEAN_RULE", "\(path).clean_status", "“\(track.title)” was added by the AI DJ but is \(track.cleanStatus.rawValue); additions must be CLEAN")
+            }
+        }
+
+        // Transitions
+        var transitionIDs = Set<String>()
+        for (index, transition) in manifest.transitions.enumerated() {
+            let path = "transitions[\(index)]"
+            if !transitionIDs.insert(transition.id).inserted { error("E200_DUPLICATE_ID", "\(path).id", "duplicate transition id “\(transition.id)”") }
+            guard let from = manifest.tracks[transition.from] else {
+                error("E201_UNKNOWN_TRACK", "\(path).from", "unknown track “\(transition.from)”"); continue
+            }
+            guard let to = manifest.tracks[transition.to] else {
+                error("E201_UNKNOWN_TRACK", "\(path).to", "unknown track “\(transition.to)”"); continue
+            }
+            if transition.lengthBars < 0 { error("E202_LENGTH", "\(path).length_bars", "can’t be negative") }
+            if transition.outBar < 1 || transition.outBar + transition.lengthBars > from.barCount + 1 {
+                error("E203_OUT_BAR", "\(path).out_bar", "bars \(transition.outBar)–\(transition.outBar + transition.lengthBars) don’t fit in “\(from.title)” (\(from.barCount) bars)")
+            }
+            if transition.inBar < 1 || transition.inBar > to.barCount {
+                error("E204_IN_BAR", "\(path).in_bar", "bar \(transition.inBar) is outside “\(to.title)” (\(to.barCount) bars)")
+            }
+            if !onPhrase(transition.outBar, from) {
+                error("E205_PHRASE_BOUNDARY", "\(path).out_bar", "bar \(transition.outBar) isn’t a phrase start in “\(from.title)”")
+            }
+            if !onPhrase(transition.inBar, to) {
+                error("E205_PHRASE_BOUNDARY", "\(path).in_bar", "bar \(transition.inBar) isn’t a phrase start in “\(to.title)”")
+            }
+            for (lane, points) in transition.automation {
+                if AutomationLane(rawValue: lane) == nil { warn("W210_LANE", "\(path).automation.\(lane)", "unknown automation lane") }
+                if !isAscending(points.map(\.t), allowEqual: true) {
+                    error("E211_CURVE_ORDER", "\(path).automation.\(lane)", "points must be in time order")
+                }
+                if points.contains(where: { !(0...1).contains($0.t) || !(0...1).contains($0.v) }) {
+                    error("E212_CURVE_RANGE", "\(path).automation.\(lane)", "t and v must be between 0 and 1")
+                }
+            }
+            if let plan = transition.tempoPlan {
+                let stretch = abs(plan.toBPM - to.bpm) / to.bpm * 100
+                if stretch > manifest.rules.maxStretchPercent + 0.01 {
+                    error("E220_STRETCH", "\(path).tempo_plan", String(format: "stretches “%@” by %.1f%% (max %.0f%%)", to.title, stretch, manifest.rules.maxStretchPercent))
+                }
+            }
+            if let segment = transition.segmentID { checkSegment(segment, manifest, "\(path).segment_id", &issues) }
+        }
+
+        // Timeline
+        var blockIDs = Set<String>()
+        var previousArtist: String?
+        var previousStart = -Double.infinity
+        for (index, block) in manifest.timeline.enumerated() {
+            let path = "timeline[\(index)]"
+            if !blockIDs.insert(block.id).inserted { error("E300_DUPLICATE_ID", "\(path).id", "duplicate block id “\(block.id)”") }
+            if block.plannedStart < previousStart { warn("W301_ORDER", "\(path).planned_start", "starts before the previous block") }
+            previousStart = block.plannedStart
+            if block.kind == .moment {
+                if let momentID = block.momentID {
+                    if manifest.moment(id: momentID) == nil { error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "unknown moment “\(momentID)”") }
+                } else {
+                    error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "moment blocks need a moment_id")
+                }
+            } else if block.entries.isEmpty {
+                error("E303_EMPTY_BLOCK", "\(path).entries", "a main block needs at least one track")
+            }
+            for (entryIndex, entry) in block.entries.enumerated() {
+                let entryPath = "\(path).entries[\(entryIndex)]"
+                guard let track = manifest.tracks[entry.trackID] else {
+                    error("E304_UNKNOWN_TRACK", "\(entryPath).track_id", "unknown track “\(entry.trackID)”"); continue
+                }
+                if let from = entry.playFrom, let to = entry.playTo, from >= to {
+                    error("E305_PLAY_RANGE", entryPath, "play_from must be before play_to")
+                }
+                if let to = entry.playTo, to > track.duration + 0.05 {
+                    error("E305_PLAY_RANGE", "\(entryPath).play_to", "\(to)s is after the track ends (\(track.duration)s)")
+                }
+                if block.kind == .main, manifest.rules.noSameArtistBackToBack, let previousArtist, previousArtist == track.artist {
+                    warn("W306_SAME_ARTIST", entryPath, "“\(track.artist)” plays back-to-back")
+                }
+                previousArtist = track.artist
+            }
+            for transitionID in block.transitionIDs {
+                guard let transition = manifest.transition(id: transitionID) else {
+                    error("E307_UNKNOWN_TRANSITION", "\(path).transition_ids", "unknown transition “\(transitionID)”"); continue
+                }
+                let ids = block.entries.map(\.trackID)
+                if !ids.contains(transition.from) {
+                    error("E308_TRANSITION_PLACEMENT", "\(path).transition_ids", "transition “\(transitionID)” starts from a track that isn’t in this block")
+                }
+            }
+            if block.kind == .main, block.entries.count > 1 {
+                let ids = block.entries.map(\.trackID)
+                for pair in zip(ids, ids.dropFirst()) where !manifest.transitions.contains(where: { $0.from == pair.0 && $0.to == pair.1 }) {
+                    error("E309_MISSING_TRANSITION", path, "no transition from “\(pair.0)” to “\(pair.1)”")
+                }
+            }
+        }
+
+        // Moments
+        var momentIDs = Set<String>()
+        for (index, moment) in manifest.moments.enumerated() {
+            let path = "moments[\(index)]"
+            if !momentIDs.insert(moment.id).inserted { error("E400_DUPLICATE_ID", "\(path).id", "duplicate moment id “\(moment.id)”") }
+            if !blockIDs.contains(moment.blockID) { error("E401_UNKNOWN_BLOCK", "\(path).block_id", "unknown block “\(moment.blockID)”") }
+            if moment.audio.isEmpty { error("E402_NO_AUDIO", "\(path).audio", "a moment needs audio") }
+            for (audioIndex, audio) in moment.audio.enumerated() {
+                let audioPath = "\(path).audio[\(audioIndex)]"
+                if audio.trackID == nil, audio.file == nil { error("E403_AUDIO_SOURCE", audioPath, "needs track_id or file") }
+                if let trackID = audio.trackID, manifest.tracks[trackID] == nil {
+                    error("E404_UNKNOWN_TRACK", "\(audioPath).track_id", "unknown track “\(trackID)”")
+                }
+                if let file = audio.file { checkFile(file, "\(audioPath).file", required: true, &issues) }
+                if audio.inTime >= audio.outTime { error("E405_AUDIO_RANGE", audioPath, "in must be before out") }
+            }
+            if moment.kind == .performance, !moment.rules.noTransitionsInside {
+                error("E406_PERFORMANCE_RULE", "\(path).rules.no_transitions_inside", "performances must play exactly as cut")
+            }
+        }
+
+        // Hold points
+        for (index, hold) in manifest.holdPoints.enumerated() {
+            let path = "hold_points[\(index)]"
+            guard let track = manifest.tracks[hold.afterTrackID] else {
+                error("E500_UNKNOWN_TRACK", "\(path).after_track_id", "unknown track “\(hold.afterTrackID)”"); continue
+            }
+            if !manifest.playOrder.contains(hold.afterTrackID) {
+                error("E501_NOT_IN_TIMELINE", "\(path).after_track_id", "“\(track.title)” isn’t in the timeline")
+            }
+            if let bar = hold.atBar, !(1...max(track.barCount, 1)).contains(bar) {
+                error("E502_BAR", "\(path).at_bar", "bar \(bar) is outside “\(track.title)”")
+            }
+            if let momentID = hold.momentID, !momentIDs.contains(momentID) {
+                error("E503_UNKNOWN_MOMENT", "\(path).moment_id", "unknown moment “\(momentID)”")
+            }
+            if hold.fadeOutSeconds <= 0 || hold.fadeOutSeconds > 10 { warn("W504_FADE", "\(path).fade_out_seconds", "use 0.5–10 s") }
+        }
+
+        // Render / segments
+        var lastEnd: Double?
+        for (index, segment) in manifest.render.segmentChain.enumerated() {
+            let path = "render.segment_chain[\(index)]"
+            checkFile(segment.file, "\(path).file", required: false, &issues)
+            if let lastEnd, abs(segment.mixStart - lastEnd) > 0.002 {
+                error("E600_SEGMENT_GAP", path, String(format: "starts at %.3fs but the previous segment ends at %.3fs", segment.mixStart, lastEnd))
+            }
+            lastEnd = segment.mixStart + segment.duration
+        }
+
+        return ValidationReport(issues: issues)
+    }
+
+    // MARK: Helpers
+
+    private func onPhrase(_ bar: Int, _ track: Track) -> Bool {
+        guard !track.phrases.isEmpty else { return true }
+        return track.phrases.contains { abs($0.startBar - bar) <= phraseToleranceBars }
+    }
+
+    private func isAscending(_ values: [Double], allowEqual: Bool = false) -> Bool {
+        zip(values, values.dropFirst()).allSatisfy { allowEqual ? $0 <= $1 : $0 < $1 }
+    }
+
+    private func checkFile(_ relative: String, _ path: String, required: Bool, _ issues: inout [ValidationIssue]) {
+        if relative.hasPrefix("/") || relative.contains("..") {
+            issues.append(ValidationIssue(severity: .error, code: "E106_RELATIVE_PATH", path: path, message: "“\(relative)” must be a relative path inside the package"))
+            return
+        }
+        guard let packageURL else { return }
+        if !FileManager.default.fileExists(atPath: packageURL.appending(path: relative).path) {
+            issues.append(ValidationIssue(severity: required ? .error : .warning, code: required ? "E104_MISSING_FILE" : "W104_MISSING_SEGMENT",
+                                          path: path, message: "“\(relative)” is missing from the package"))
+        }
+    }
+
+    private func checkSegment(_ id: String, _ manifest: Manifest, _ path: String, _ issues: inout [ValidationIssue]) {
+        if !manifest.render.segmentChain.contains(where: { $0.id == id }) {
+            issues.append(ValidationIssue(severity: .warning, code: "W601_UNKNOWN_SEGMENT", path: path, message: "segment “\(id)” isn’t in render.segment_chain"))
+        }
+    }
+}

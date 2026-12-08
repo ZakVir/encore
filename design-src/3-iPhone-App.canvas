@@ -1,0 +1,613 @@
+{
+ "nodes": [
+  {
+   "id": "5f5c6b056dd6ffb5",
+   "type": "group",
+   "x": -20,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iHome"
+  },
+  {
+   "id": "df7d3a847a540105",
+   "type": "group",
+   "x": 482,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iNowPlaying"
+  },
+  {
+   "id": "d288af608b3057c5",
+   "type": "group",
+   "x": 984,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iLyrics"
+  },
+  {
+   "id": "fccb49a7cbc46352",
+   "type": "group",
+   "x": 1486,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iQueue"
+  },
+  {
+   "id": "1eded798f491589a",
+   "type": "group",
+   "x": 1988,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iMoments"
+  },
+  {
+   "id": "60b44d7712958888",
+   "type": "group",
+   "x": 2490,
+   "y": -20,
+   "width": 442,
+   "height": 1294,
+   "label": "iConnect"
+  },
+  {
+   "id": "0972c1ac83513d35",
+   "type": "group",
+   "x": -20,
+   "y": 1680,
+   "width": 442,
+   "height": 1294,
+   "label": "iNowPlaying"
+  },
+  {
+   "id": "570d401193471bc3",
+   "type": "group",
+   "x": 542,
+   "y": 1680,
+   "width": 442,
+   "height": 1294,
+   "label": "iNP2"
+  },
+  {
+   "id": "612c466004fda403",
+   "type": "group",
+   "x": 1104,
+   "y": 1680,
+   "width": 442,
+   "height": 1294,
+   "label": "iNP3"
+  },
+  {
+   "id": "a2cda10b1875df41",
+   "type": "group",
+   "x": 1666,
+   "y": 1680,
+   "width": 442,
+   "height": 1294,
+   "label": "iNP4"
+  },
+  {
+   "id": "1baabd98ba31d7f2",
+   "type": "group",
+   "x": -20,
+   "y": 3280,
+   "width": 442,
+   "height": 1294,
+   "label": "iT1"
+  },
+  {
+   "id": "ab4705a067779f66",
+   "type": "group",
+   "x": 542,
+   "y": 3280,
+   "width": 442,
+   "height": 1294,
+   "label": "iT2"
+  },
+  {
+   "id": "5d79757f1ae5506f",
+   "type": "group",
+   "x": 1104,
+   "y": 3280,
+   "width": 442,
+   "height": 1294,
+   "label": "iT3"
+  },
+  {
+   "id": "1bcc932653661f8c",
+   "type": "group",
+   "x": 1666,
+   "y": 3280,
+   "width": 442,
+   "height": 1294,
+   "label": "iT4"
+  },
+  {
+   "id": "20b76a3707a9f869",
+   "type": "group",
+   "x": -20,
+   "y": 4880,
+   "width": 442,
+   "height": 1294,
+   "label": "iMic"
+  },
+  {
+   "id": "ee124bcdc787b446",
+   "type": "group",
+   "x": 502,
+   "y": 4880,
+   "width": 442,
+   "height": 1294,
+   "label": "iHold"
+  },
+  {
+   "id": "82e2150894cb7544",
+   "type": "group",
+   "x": 1024,
+   "y": 4880,
+   "width": 442,
+   "height": 1294,
+   "label": "iMicMini"
+  },
+  {
+   "id": "1caa08a27c1abe9e",
+   "type": "group",
+   "x": 1546,
+   "y": 4880,
+   "width": 442,
+   "height": 1294,
+   "label": "iLock"
+  },
+  {
+   "id": "ea93aa1fde30e949",
+   "type": "group",
+   "x": 2068,
+   "y": 4880,
+   "width": 442,
+   "height": 1294,
+   "label": "iSkip"
+  },
+  {
+   "id": "6a333c04b1da88a0",
+   "type": "text",
+   "x": 0,
+   "y": -520,
+   "width": 3400,
+   "height": 400,
+   "text": "# 3 · Encore for iPhone\n\nBuilt the way Apple builds Music on iOS 26: floating glass tab bar, mini player as the bottom accessory, Now Playing via a zoom transition, system text styles and colours, one tint (system pink). Remote for the Mac, or plays on its own.\n\nRequirements: [[prompts/1-encore-app-builder-prompt.md]] (Part C) · Animation spec: [[notes/03-mix-animation-spec.md]]",
+   "color": "5"
+  },
+  {
+   "id": "bb8f2454f930ac3c",
+   "type": "file",
+   "x": 0,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iHome.png"
+  },
+  {
+   "id": "0df07b57adb2de4a",
+   "type": "text",
+   "x": 0,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iHome**\n\nHome. Large title, a TONIGHT hero card with a glass play button, \"The Night\" shelves, Moments rows, the mini player as the tab bar's bottom accessory, and a floating glass tab bar plus a separate Search button.\n\nCode: [[screens/iphone/iHome.html]] (opens in any browser) · Source: `screens/iphone/source/iHome.dc.html`"
+  },
+  {
+   "id": "5a51ff92def42510",
+   "type": "file",
+   "x": 502,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNowPlaying.png"
+  },
+  {
+   "id": "2417878a90cdfeea",
+   "type": "text",
+   "x": 502,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iNowPlaying**\n\nNow Playing (copies Apple Music). Big cover, title/artist + glass •••, a thin scrubber, a quiet \"Next: … · Echo Out in 0:42\" line, transport (Mic · Play/Pause · Skip), volume, and Lyrics · AirPlay · Queue. The mesh-gradient background comes from the cover.\n\nCode: [[screens/iphone/iNowPlaying.html]] (opens in any browser) · Source: `screens/iphone/source/iNowPlaying.dc.html`"
+  },
+  {
+   "id": "2c735a54df710f9c",
+   "type": "file",
+   "x": 1004,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iLyrics.png"
+  },
+  {
+   "id": "72fd4d7ef69a4de5",
+   "type": "text",
+   "x": 1004,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iLyrics**\n\nLyrics. Music-style huge bold lines; the current line is bright and the others dimmed. Swear words are blurred in the real app.\n\nCode: [[screens/iphone/iLyrics.html]] (opens in any browser) · Source: `screens/iphone/source/iLyrics.dc.html`"
+  },
+  {
+   "id": "f2aedd21c6884844",
+   "type": "file",
+   "x": 1506,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iQueue.png"
+  },
+  {
+   "id": "36ee74727c610571",
+   "type": "text",
+   "x": 1506,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iQueue**\n\nQueue. Playing Next with the planned transition between each pair of songs (\"Echo Out · 8 bars\") in tertiary text; drag handles.\n\nCode: [[screens/iphone/iQueue.html]] (opens in any browser) · Source: `screens/iphone/source/iQueue.dc.html`"
+  },
+  {
+   "id": "933d1172b5730c74",
+   "type": "file",
+   "x": 2008,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iMoments.png"
+  },
+  {
+   "id": "855923610adf06ac",
+   "type": "text",
+   "x": 2008,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iMoments**\n\nMoments. The next moment as a card with its cue sheet and a hold-point note (the music waits; tap Mic to start); Later Tonight in an inset-grouped list.\n\nCode: [[screens/iphone/iMoments.html]] (opens in any browser) · Source: `screens/iphone/source/iMoments.dc.html`"
+  },
+  {
+   "id": "766745b60edafae8",
+   "type": "file",
+   "x": 2510,
+   "y": 0,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iConnect.png"
+  },
+  {
+   "id": "cae1cf0981e10572",
+   "type": "text",
+   "x": 2510,
+   "y": 894,
+   "width": 402,
+   "height": 260,
+   "text": "**iConnect**\n\nMac. The connected Mac mini, a Remote for Mac / Play on iPhone picker, mixes on this iPhone, Import from Files, and Sync with Mac.\n\nCode: [[screens/iphone/iConnect.html]] (opens in any browser) · Source: `screens/iphone/source/iConnect.dc.html`"
+  },
+  {
+   "id": "aad5bafd3c95fb9a",
+   "type": "file",
+   "x": 0,
+   "y": 1700,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNowPlaying.png"
+  },
+  {
+   "id": "7189bbe7f355ad4a",
+   "type": "text",
+   "x": 0,
+   "y": 2594,
+   "width": 402,
+   "height": 260,
+   "text": "**iNowPlaying**\n\nNow Playing (copies Apple Music). Big cover, title/artist + glass •••, a thin scrubber, a quiet \"Next: … · Echo Out in 0:42\" line, transport (Mic · Play/Pause · Skip), volume, and Lyrics · AirPlay · Queue. The mesh-gradient background comes from the cover.\n\nCode: [[screens/iphone/iNowPlaying.html]] (opens in any browser) · Source: `screens/iphone/source/iNowPlaying.dc.html`"
+  },
+  {
+   "id": "274299be14e50d20",
+   "type": "file",
+   "x": 562,
+   "y": 1700,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNP2.png"
+  },
+  {
+   "id": "a8590583018b6574",
+   "type": "text",
+   "x": 562,
+   "y": 2594,
+   "width": 402,
+   "height": 260,
+   "text": "**iNP2**\n\nMix animation 1: the current cover springs back to the top-left while the next cover glides in from the right edge, lower down. The transition card starts to fade in.\n\nCode: [[screens/iphone/iNP2.html]] (opens in any browser) · Source: `screens/iphone/source/iNP2.dc.html`"
+  },
+  {
+   "id": "3fcc8208953630d2",
+   "type": "file",
+   "x": 1124,
+   "y": 1700,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNP3.png"
+  },
+  {
+   "id": "e8694d7c1d18e66c",
+   "type": "text",
+   "x": 1124,
+   "y": 2594,
+   "width": 402,
+   "height": 260,
+   "text": "**iNP3**\n\nMix animation 2: the covers sit diagonally, with a glass transition card in the open corner (\"Echo Out · 0:14\", one segment per bar, the current bar pulsing). The title hands off: \"mixing from Saffron Skies\".\n\nCode: [[screens/iphone/iNP3.html]] (opens in any browser) · Source: `screens/iphone/source/iNP3.dc.html`"
+  },
+  {
+   "id": "97ef2b1bcb212e4c",
+   "type": "file",
+   "x": 1686,
+   "y": 1700,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iNP4.png"
+  },
+  {
+   "id": "a4047e4cee561d27",
+   "type": "text",
+   "x": 1686,
+   "y": 2594,
+   "width": 402,
+   "height": 260,
+   "text": "**iNP4**\n\nMix animation 3: the old cover fades, the new cover grows to full size in the centre, and the background colour shifts to the new art.\n\nCode: [[screens/iphone/iNP4.html]] (opens in any browser) · Source: `screens/iphone/source/iNP4.dc.html`"
+  },
+  {
+   "id": "735bbc5e4010d797",
+   "type": "file",
+   "x": 0,
+   "y": 3300,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iT1.png"
+  },
+  {
+   "id": "b8a608fd05c18cb5",
+   "type": "text",
+   "x": 0,
+   "y": 4194,
+   "width": 402,
+   "height": 260,
+   "text": "**iT1**\n\nMini player 1: the subtitle reads \"Up Next in 0:42\".\n\nCode: [[screens/iphone/iT1.html]] (opens in any browser) · Source: `screens/iphone/source/iT1.dc.html`"
+  },
+  {
+   "id": "1a90938328187328",
+   "type": "file",
+   "x": 562,
+   "y": 3300,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iT2.png"
+  },
+  {
+   "id": "10f7b3cedab1b462",
+   "type": "text",
+   "x": 562,
+   "y": 4194,
+   "width": 402,
+   "height": 260,
+   "text": "**iT2**\n\nMini player 2: the accessory unfolds upward (glass morph) to show the next song and its style.\n\nCode: [[screens/iphone/iT2.html]] (opens in any browser) · Source: `screens/iphone/source/iT2.dc.html`"
+  },
+  {
+   "id": "6b97b5f04a719933",
+   "type": "file",
+   "x": 1124,
+   "y": 3300,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iT3.png"
+  },
+  {
+   "id": "ee7c6a13d64ff476",
+   "type": "text",
+   "x": 1124,
+   "y": 4194,
+   "width": 402,
+   "height": 260,
+   "text": "**iT3**\n\nMini player 3: mixing. Both covers sit diagonally with the bar segments and time left.\n\nCode: [[screens/iphone/iT3.html]] (opens in any browser) · Source: `screens/iphone/source/iT3.dc.html`"
+  },
+  {
+   "id": "8dbad2e80434691c",
+   "type": "file",
+   "x": 1686,
+   "y": 3300,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iT4.png"
+  },
+  {
+   "id": "b128801d9f42596b",
+   "type": "text",
+   "x": 1686,
+   "y": 4194,
+   "width": 402,
+   "height": 260,
+   "text": "**iT4**\n\nMini player 4: settled on the new song.\n\nCode: [[screens/iphone/iT4.html]] (opens in any browser) · Source: `screens/iphone/source/iT4.dc.html`"
+  },
+  {
+   "id": "782eeaa23f1a8f80",
+   "type": "file",
+   "x": 0,
+   "y": 4900,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iMic.png"
+  },
+  {
+   "id": "613d9b0157e1197c",
+   "type": "text",
+   "x": 0,
+   "y": 5794,
+   "width": 402,
+   "height": 260,
+   "text": "**iMic**\n\nMic on. One tap (Mac or iPhone) fades the music out over 1.5 s and pauses it. Glass \"Mic on\" banner with a timer, dimmed cover, and one red Resume Music capsule; tapping it (on either device) fades back in from the same spot.\n\nCode: [[screens/iphone/iMic.html]] (opens in any browser) · Source: `screens/iphone/source/iMic.dc.html`"
+  },
+  {
+   "id": "565152b8ad2924a9",
+   "type": "file",
+   "x": 522,
+   "y": 4900,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iHold.png"
+  },
+  {
+   "id": "a5be799cb9bd5c52",
+   "type": "text",
+   "x": 522,
+   "y": 5794,
+   "width": 402,
+   "height": 260,
+   "text": "**iHold**\n\nHold point. Planned by the AI DJ before a performance or speech: the music fades out by itself and waits; the red button reads Start Medley.\n\nCode: [[screens/iphone/iHold.html]] (opens in any browser) · Source: `screens/iphone/source/iHold.dc.html`"
+  },
+  {
+   "id": "e9fa6f821e5686db",
+   "type": "file",
+   "x": 1044,
+   "y": 4900,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iMicMini.png"
+  },
+  {
+   "id": "10e0eb1be9aaea81",
+   "type": "text",
+   "x": 1044,
+   "y": 5794,
+   "width": 402,
+   "height": 260,
+   "text": "**iMicMini**\n\nMic on in the mini player: subtitle shows the paused timer and the Mic button turns red.\n\nCode: [[screens/iphone/iMicMini.html]] (opens in any browser) · Source: `screens/iphone/source/iMicMini.dc.html`"
+  },
+  {
+   "id": "a26d190e6fb1a960",
+   "type": "file",
+   "x": 1566,
+   "y": 4900,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iLock.png"
+  },
+  {
+   "id": "4743ec6f5eb47dce",
+   "type": "text",
+   "x": 1566,
+   "y": 5794,
+   "width": 402,
+   "height": 260,
+   "text": "**iLock**\n\nLock Screen Live Activity: now/next, countdown to the mix, Pause and Mic, so announcements work without unlocking.\n\nCode: [[screens/iphone/iLock.html]] (opens in any browser) · Source: `screens/iphone/source/iLock.dc.html`"
+  },
+  {
+   "id": "1528a274e5ee8276",
+   "type": "file",
+   "x": 2088,
+   "y": 4900,
+   "width": 402,
+   "height": 874,
+   "file": "screens/iphone/iSkip.png"
+  },
+  {
+   "id": "fd4fd104b4801188",
+   "type": "text",
+   "x": 2088,
+   "y": 5794,
+   "width": 402,
+   "height": 260,
+   "text": "**iSkip**\n\nEmergency skip. Tap any song in the queue: sheet with the target, timing (next bar · right now · end of phrase) and the auto-picked technique; afterwards the mix carries on in the planned order.\n\nCode: [[screens/iphone/iSkip.html]] (opens in any browser) · Source: `screens/iphone/source/iSkip.dc.html`"
+  },
+  {
+   "id": "7cc4c0e39c8e1b77",
+   "type": "text",
+   "x": 0,
+   "y": 4720,
+   "width": 2600,
+   "height": 140,
+   "text": "## Mic button & emergency skip — the only live controls (the mix is fully pre-made)",
+   "color": "6"
+  },
+  {
+   "id": "6aab91c04dfbbe46",
+   "type": "text",
+   "x": 0,
+   "y": 1520,
+   "width": 2300,
+   "height": 140,
+   "text": "## Now Playing — the mix animation (beat-synced)",
+   "color": "6"
+  },
+  {
+   "id": "1a52a0d4fb2e04c5",
+   "type": "text",
+   "x": 0,
+   "y": 3120,
+   "width": 2300,
+   "height": 140,
+   "text": "## Mini player — the mix animation",
+   "color": "6"
+  },
+  {
+   "id": "7c0cd76c3ee48fa6",
+   "type": "file",
+   "x": 2400,
+   "y": 1700,
+   "width": 900,
+   "height": 1240,
+   "file": "notes/03-mix-animation-spec.md"
+  }
+ ],
+ "edges": [
+  {
+   "id": "2c7843468766526b",
+   "fromNode": "aad5bafd3c95fb9a",
+   "fromSide": "right",
+   "toNode": "274299be14e50d20",
+   "toSide": "left",
+   "label": "1 bar before"
+  },
+  {
+   "id": "c0be99db856677f3",
+   "fromNode": "274299be14e50d20",
+   "fromSide": "right",
+   "toNode": "3fcc8208953630d2",
+   "toSide": "left",
+   "label": "diagonal + card"
+  },
+  {
+   "id": "4416c151a8af403e",
+   "fromNode": "3fcc8208953630d2",
+   "fromSide": "right",
+   "toNode": "97ef2b1bcb212e4c",
+   "toSide": "left",
+   "label": "last bar"
+  },
+  {
+   "id": "bcfe50c591aad870",
+   "fromNode": "735bbc5e4010d797",
+   "fromSide": "right",
+   "toNode": "1a90938328187328",
+   "toSide": "left"
+  },
+  {
+   "id": "81dd0641711981c4",
+   "fromNode": "1a90938328187328",
+   "fromSide": "right",
+   "toNode": "6b97b5f04a719933",
+   "toSide": "left"
+  },
+  {
+   "id": "e08fa59619fd1b93",
+   "fromNode": "6b97b5f04a719933",
+   "fromSide": "right",
+   "toNode": "8dbad2e80434691c",
+   "toSide": "left"
+  }
+ ]
+}

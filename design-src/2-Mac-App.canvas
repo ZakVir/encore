@@ -1,0 +1,420 @@
+{
+ "nodes": [
+  {
+   "id": "d7bdd6ffd67e8782",
+   "type": "group",
+   "x": -20,
+   "y": -20,
+   "width": 1480,
+   "height": 1320,
+   "label": "Main"
+  },
+  {
+   "id": "2bdd8ae89e06bb6e",
+   "type": "group",
+   "x": 1540,
+   "y": -20,
+   "width": 1480,
+   "height": 1320,
+   "label": "Queue"
+  },
+  {
+   "id": "8926cded75b5f3ae",
+   "type": "group",
+   "x": 3100,
+   "y": -20,
+   "width": 1480,
+   "height": 1320,
+   "label": "Studio"
+  },
+  {
+   "id": "3347192faf3d4518",
+   "type": "group",
+   "x": -20,
+   "y": 1500,
+   "width": 1480,
+   "height": 1320,
+   "label": "Mix"
+  },
+  {
+   "id": "f0f6734f5b3812c8",
+   "type": "group",
+   "x": 1540,
+   "y": 1500,
+   "width": 1480,
+   "height": 1320,
+   "label": "Library"
+  },
+  {
+   "id": "958bf9bc85663925",
+   "type": "group",
+   "x": 3100,
+   "y": 1500,
+   "width": 1480,
+   "height": 1320,
+   "label": "Import"
+  },
+  {
+   "id": "d538c095ddb05a02",
+   "type": "group",
+   "x": -20,
+   "y": 3020,
+   "width": 1480,
+   "height": 1320,
+   "label": "Setup"
+  },
+  {
+   "id": "7ef8bde06f5c5c52",
+   "type": "group",
+   "x": 1540,
+   "y": 3020,
+   "width": 1480,
+   "height": 1320,
+   "label": "Shopping"
+  },
+  {
+   "id": "5151df5282d3c0cf",
+   "type": "group",
+   "x": 3100,
+   "y": 3020,
+   "width": 1480,
+   "height": 1320,
+   "label": "Settings"
+  },
+  {
+   "id": "70b24e326655d0b3",
+   "type": "group",
+   "x": -20,
+   "y": 4540,
+   "width": 1480,
+   "height": 1320,
+   "label": "MenuBar"
+  },
+  {
+   "id": "63c9ea6d581b5850",
+   "type": "group",
+   "x": 1540,
+   "y": 4540,
+   "width": 1480,
+   "height": 1320,
+   "label": "MacMic"
+  },
+  {
+   "id": "daaaa8069eb37e72",
+   "type": "group",
+   "x": 3100,
+   "y": 4540,
+   "width": 1480,
+   "height": 1320,
+   "label": "MacSkip"
+  },
+  {
+   "id": "54adfe6ee4c26565",
+   "type": "group",
+   "x": -20,
+   "y": 6060,
+   "width": 1480,
+   "height": 1320,
+   "label": "AppIcon"
+  },
+  {
+   "id": "0e3d34495665c4c0",
+   "type": "text",
+   "x": 0,
+   "y": -560,
+   "width": 1440,
+   "height": 440,
+   "text": "# 2 · Encore for Mac\n\nSwiftUI + native Liquid Glass. Each card below has the **screenshot**, the **standalone HTML/CSS code** behind it (opens in any browser) and the **original design source** (`.dc.html`).\n\nBuild order and every requirement: [[prompts/1-encore-app-builder-prompt.md]] (Part A format, Part B Mac app).\n\nDesign rules: [[notes/02-design-language.md]] · Animation: [[notes/03-mix-animation-spec.md]]",
+   "color": "4"
+  },
+  {
+   "id": "403d306c12208c63",
+   "type": "file",
+   "x": 0,
+   "y": 0,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Main.png"
+  },
+  {
+   "id": "4c3b82d97b80da59",
+   "type": "text",
+   "x": 0,
+   "y": 980,
+   "width": 1440,
+   "height": 200,
+   "text": "**Main**\n\nStage › Lyrics (full screen). Big art on the left with a glass transport capsule; huge synced lyrics on the right with profanity blurred. A clear view-switcher capsule (Mix · Lyrics · Queue) and an exit-full-screen capsule sit top-right.\n\nCode: [[screens/mac/Main.html]] (opens in any browser) · Source: `screens/mac/source/Main.dc.html`"
+  },
+  {
+   "id": "89769c83d7c9b555",
+   "type": "file",
+   "x": 1560,
+   "y": 0,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Queue.png"
+  },
+  {
+   "id": "d2a78ca3115f8de5",
+   "type": "text",
+   "x": 1560,
+   "y": 980,
+   "width": 1440,
+   "height": 200,
+   "text": "**Queue**\n\nStage › Queue (window). Art and transport on the left; a floating glass queue sidebar on the right with the current song as a dark pill.\n\nCode: [[screens/mac/Queue.html]] (opens in any browser) · Source: `screens/mac/source/Queue.dc.html`"
+  },
+  {
+   "id": "f472f93572e1133f",
+   "type": "file",
+   "x": 3120,
+   "y": 0,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Studio.png"
+  },
+  {
+   "id": "49bbaaf3582cfbd7",
+   "type": "text",
+   "x": 3120,
+   "y": 980,
+   "width": 1440,
+   "height": 200,
+   "text": "**Studio**\n\nStudio (editing). Now Playing / Up Next header with a transition chip, a live dual waveform with bar numbers, the \"Tonight\" two-lane timeline with transition curves, a Transition popover (Style, Length, Tempo, Vocals, Preview, Edit Curves), and an Up Next sidebar with BPM and key. Re-render applies only the changes.\n\nCode: [[screens/mac/Studio.html]] (opens in any browser) · Source: `screens/mac/source/Studio.dc.html`"
+  },
+  {
+   "id": "e38dca5ccec7fd78",
+   "type": "file",
+   "x": 0,
+   "y": 1520,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Mix.png"
+  },
+  {
+   "id": "4ace3c438f02dc49",
+   "type": "text",
+   "x": 0,
+   "y": 2500,
+   "width": 1440,
+   "height": 200,
+   "text": "**Mix**\n\nStage › Mix. Now Playing cover | glass transition card (countdown ring, style, crossfade curve, key and tempo match) | Up Next cover; a transport capsule (Mic · Pause · Skip To…); Mic and Skip To… buttons with a hint; a queue sidebar with a \"Mixing in\" tag.\n\nCode: [[screens/mac/Mix.html]] (opens in any browser) · Source: `screens/mac/source/Mix.dc.html`"
+  },
+  {
+   "id": "f1630e2d014c03d0",
+   "type": "file",
+   "x": 1560,
+   "y": 1520,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Library.png"
+  },
+  {
+   "id": "c2abda178ec637fd",
+   "type": "text",
+   "x": 1560,
+   "y": 2500,
+   "width": 1440,
+   "height": 200,
+   "text": "**Library**\n\nLibrary (party home). A glass sidebar (Parties, Library, Exports, plus a Mac mini status pill); stats, Open Stage / Edit in Studio / Party Checklist, \"The Night\" blocks with energy bars, and a drop zone for importing.\n\nCode: [[screens/mac/Library.html]] (opens in any browser) · Source: `screens/mac/source/Library.dc.html`"
+  },
+  {
+   "id": "efb5a1b88d05348e",
+   "type": "file",
+   "x": 3120,
+   "y": 1520,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Import.png"
+  },
+  {
+   "id": "f91481775cdb2864",
+   "type": "text",
+   "x": 3120,
+   "y": 2500,
+   "width": 1440,
+   "height": 200,
+   "text": "**Import**\n\nImport / validate sheet. Overall progress and ETA, step rows (files → beats → keys → stems → lyrics and clean check → planning and mixing), a \"Needs Your Eye\" list, and Run in Background / Cancel.\n\nCode: [[screens/mac/Import.html]] (opens in any browser) · Source: `screens/mac/source/Import.dc.html`"
+  },
+  {
+   "id": "598d71813fb7da6e",
+   "type": "file",
+   "x": 0,
+   "y": 3040,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Setup.png"
+  },
+  {
+   "id": "1c7b39bff2a33153",
+   "type": "text",
+   "x": 0,
+   "y": 4020,
+   "width": 1440,
+   "height": 200,
+   "text": "**Setup**\n\nNew Party brief. Event, genres with share sliders, announcements (which ones make the music wait), your songs (always kept), must-play moments, and rules. Saves brief.json for the AI DJ.\n\nCode: [[screens/mac/Setup.html]] (opens in any browser) · Source: `screens/mac/source/Setup.dc.html`"
+  },
+  {
+   "id": "2bb10b60b7581709",
+   "type": "file",
+   "x": 1560,
+   "y": 3040,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Shopping.png"
+  },
+  {
+   "id": "7e66f84dff3c6d00",
+   "type": "text",
+   "x": 1560,
+   "y": 4020,
+   "width": 1440,
+   "height": 200,
+   "text": "**Shopping**\n\nShopping List. Clean songs the AI DJ suggests, grouped by block: version to get, BPM, why it fits, a star for must-haves, and In Folder / Missing.\n\nCode: [[screens/mac/Shopping.html]] (opens in any browser) · Source: `screens/mac/source/Shopping.dc.html`"
+  },
+  {
+   "id": "8c6b7a5cc09f3fad",
+   "type": "file",
+   "x": 3120,
+   "y": 3040,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/Settings.png"
+  },
+  {
+   "id": "91ed8157fd360b7d",
+   "type": "text",
+   "x": 3120,
+   "y": 4020,
+   "width": 1440,
+   "height": 200,
+   "text": "**Settings**\n\nSettings. Tabs for General, Audio (speakers, headphones, limiter), Mic and Skip (fade times, default skip timing, skip style for big tempo jumps), Clean Rules, and Computers.\n\nCode: [[screens/mac/Settings.html]] (opens in any browser) · Source: `screens/mac/source/Settings.dc.html`"
+  },
+  {
+   "id": "48df75663d64dbdd",
+   "type": "file",
+   "x": 0,
+   "y": 4560,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/MenuBar.png"
+  },
+  {
+   "id": "ffef69a823d950c8",
+   "type": "text",
+   "x": 0,
+   "y": 5540,
+   "width": 1440,
+   "height": 200,
+   "text": "**MenuBar**\n\nMenu bar. File (New Party Brief, Open Mix, Import Mix, Show Library Folder, Copy Mixing Prompt, Export › … incl. .encorez, Validate Mix, Re-render Changes), Mix menu, Playback menu (Play/Pause, Mic On/Off M, Skip To… ⌘→, Cancel Skip Esc), and the MenuBarExtra mini player with Mic and Skip To….\n\nCode: [[screens/mac/MenuBar.html]] (opens in any browser) · Source: `screens/mac/source/MenuBar.dc.html`"
+  },
+  {
+   "id": "000717963433fb0a",
+   "type": "file",
+   "x": 1560,
+   "y": 4560,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/MacMic.png"
+  },
+  {
+   "id": "e572002a614013d1",
+   "type": "text",
+   "x": 1560,
+   "y": 5540,
+   "width": 1440,
+   "height": 200,
+   "text": "**MacMic**\n\nMic on (Mac). Banner with timer, dimmed stage and a red Resume Music button (key M). Same state as the iPhone.\n\nCode: [[screens/mac/MacMic.html]] (opens in any browser) · Source: `screens/mac/source/MacMic.dc.html`"
+  },
+  {
+   "id": "5cef1a4c7f6b9803",
+   "type": "file",
+   "x": 3120,
+   "y": 4560,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/MacSkip.png"
+  },
+  {
+   "id": "509bf1dcba905497",
+   "type": "text",
+   "x": 3120,
+   "y": 5540,
+   "width": 1440,
+   "height": 200,
+   "text": "**MacSkip**\n\nSkip To… (Mac, ⌘→). Searchable song list with BPM/key and the planned technique per song, timing choice, Cancel / Skip.\n\nCode: [[screens/mac/MacSkip.html]] (opens in any browser) · Source: `screens/mac/source/MacSkip.dc.html`"
+  },
+  {
+   "id": "72c466e09705e743",
+   "type": "file",
+   "x": 0,
+   "y": 6080,
+   "width": 1440,
+   "height": 960,
+   "file": "screens/mac/AppIcon.png"
+  },
+  {
+   "id": "7db2a7763af85db5",
+   "type": "text",
+   "x": 0,
+   "y": 7060,
+   "width": 1440,
+   "height": 200,
+   "text": "**AppIcon**\n\nApp icon (Liquid Glass). Two album covers mixing on a diagonal with a record floating on the front. A real Icon Composer file, icon/AppIcon.icon, with 3 glass groups (frosted translucent back cover, translucent front cover, record with a coloured shadow). Run icon/render-with-ictool.sh on a Mac for Apple's exact render.\n\nCode: [[screens/mac/AppIcon.html]] (opens in any browser) · Source: `screens/mac/source/AppIcon.dc.html`"
+  },
+  {
+   "id": "43c43eb96ae77a31",
+   "type": "file",
+   "x": 4800,
+   "y": 0,
+   "width": 900,
+   "height": 600,
+   "file": "references/apple-music-queue-window.webp"
+  },
+  {
+   "id": "3992094490ea2a99",
+   "type": "file",
+   "x": 4800,
+   "y": 660,
+   "width": 900,
+   "height": 520,
+   "file": "references/apple-music-fullscreen-lyrics.png"
+  },
+  {
+   "id": "1962c6c17a99e513",
+   "type": "file",
+   "x": 4800,
+   "y": 1240,
+   "width": 900,
+   "height": 540,
+   "file": "references/djay-automix.png"
+  },
+  {
+   "id": "480edf796eeeefb0",
+   "type": "file",
+   "x": 4800,
+   "y": 1840,
+   "width": 900,
+   "height": 420,
+   "file": "references/djay-compact-player.png"
+  },
+  {
+   "id": "644fbaa9b0348068",
+   "type": "file",
+   "x": 4800,
+   "y": 2320,
+   "width": 900,
+   "height": 600,
+   "file": "references/aj-sketch-mix-view.png"
+  },
+  {
+   "id": "bd06b365f6f6aad6",
+   "type": "text",
+   "x": 4800,
+   "y": -560,
+   "width": 900,
+   "height": 440,
+   "text": "## Reference images\nAJ's references: the Apple Music player (full-screen lyrics and queue window), djay Pro Automix screens (Studio density), and AJ's own sketch that became the Mix view. Use them for polish and layout ideas, not to copy brands."
+  }
+ ],
+ "edges": []
+}

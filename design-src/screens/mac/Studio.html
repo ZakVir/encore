@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Encore — Studio</title>
+<script>
+/* Minimal standalone renderer for Encore design screens (.dc.html).
+   It expands {{holes}}, <sc-for> and <sc-if> using the screen's own Component.renderVals(),
+   so each screen opens in any browser without the design-canvas runtime. */
+(function () {
+  function get(scope, path) {
+    path = path.trim();
+    if (path === 'true') return true;
+    if (path === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, scope);
+  }
+  function fill(str, scope) {
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, p) {
+      var v = get(scope, p);
+      return v == null ? '' : String(v);
+    });
+  }
+  function renderInto(parent, src, scope) {
+    src.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { parent.appendChild(document.createTextNode(fill(n.nodeValue, scope))); return; }
+      if (n.nodeType !== 1) return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'sc-for') {
+        var m = (n.getAttribute('list') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        var list = m ? get(scope, m[1]) : [];
+        var as = n.getAttribute('as') || 'item';
+        (list || []).forEach(function (item, i) {
+          var s = Object.create(scope); s[as] = item; s.$index = i;
+          renderInto(parent, n, s);
+        });
+        return;
+      }
+      if (tag === 'sc-if') {
+        var mv = (n.getAttribute('value') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        if (mv && get(scope, mv[1])) renderInto(parent, n, scope);
+        return;
+      }
+      var el = n.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS(n.namespaceURI, n.tagName) : document.createElement(n.tagName);
+      for (var a = 0; a < n.attributes.length; a++) {
+        var at = n.attributes[a];
+        if (/^on/i.test(at.name) || /^hint-/.test(at.name)) continue;
+        el.setAttribute(at.name, fill(at.value, scope));
+      }
+      if (tag === 'textarea') { el.textContent = fill(n.value || n.textContent, scope); parent.appendChild(el); return; }
+      renderInto(el, n, scope);
+      parent.appendChild(el);
+    });
+  }
+  function boot() {
+    var host = document.querySelector('x-dc');
+    if (!host) return;
+    var helmet = host.querySelector('helmet');
+    if (helmet) { Array.prototype.slice.call(helmet.children).forEach(function (c) { document.head.appendChild(c); }); helmet.remove(); }
+    var vals = {};
+    var sc = document.querySelector('script[data-dc-script]');
+    if (sc) {
+      var props = {};
+      try {
+        var decl = JSON.parse(sc.getAttribute('data-props') || '{}');
+        Object.keys(decl).forEach(function (k) { if (decl[k] && 'default' in decl[k]) props[k] = decl[k].default; });
+      } catch (e) {}
+      var DCLogic = function (p) { this.props = p || {}; this.state = {}; };
+      DCLogic.prototype.setState = function () {}; DCLogic.prototype.forceUpdate = function () {};
+      try {
+        var Comp = new Function('DCLogic', sc.textContent + '\nreturn Component;')(DCLogic);
+        var inst = new Comp(props); vals = inst.renderVals() || {};
+      } catch (e) { console.error(e); }
+    }
+    var out = document.createElement('div');
+    out.setAttribute('data-rendered', 'encore');
+    renderInto(out, host, vals);
+    host.replaceWith(out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#ddd}
+button,select{font-family:inherit;cursor:pointer}
+.lg,.lg-clear,.lg-tint,.lg-light{position:relative;isolation:isolate;overflow:hidden;box-shadow:0 6px 6px rgba(0,0,0,0.18),0 0 22px rgba(0,0,0,0.1)}
+.lg::before,.lg-clear::before,.lg-tint::before,.lg-light::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%);filter:url(#glass-distortion)}
+.lg-clear::before{-webkit-backdrop-filter:blur(2px) saturate(160%);backdrop-filter:blur(2px) saturate(160%)}
+.lg::after,.lg-clear::after,.lg-tint::after,.lg-light::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.2);box-shadow:inset 2px 2px 1px 0 rgba(255,255,255,0.5),inset -1px -1px 1px 1px rgba(255,255,255,0.45)}
+.lg-clear::after{background:rgba(255,255,255,0.1)}
+.lg-tint::after{background:rgba(38,33,29,0.66);box-shadow:inset 1px 1px 1px 0 rgba(255,255,255,0.35),inset -1px -1px 1px 0 rgba(255,255,255,0.2)}
+.lg-light::after{background:rgba(255,255,255,0.62)}
+button.lg,button.lg-clear,button.lg-tint,button.lg-light{border:0;background:transparent}
+</style>
+</helmet>
+<div style="width:1440px;height:960px;box-sizing:border-box;padding:30px;background:#ffffff;font-family:Inter,-apple-system,system-ui,sans-serif">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <filter id="glass-distortion" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
+      <feTurbulence type="fractalNoise" baseFrequency="0.01 0.01" numOctaves="1" seed="5" result="turbulence"></feTurbulence>
+      <feGaussianBlur in="turbulence" stdDeviation="3" result="softMap"></feGaussianBlur>
+      <feDisplacementMap in="SourceGraphic" in2="softMap" scale="70" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+
+  <div style="width:1380px;height:900px;position:relative;overflow:hidden;border-radius:28px;box-shadow:0 30px 60px rgba(0,0,0,0.28), 0 0 0 1px rgba(0,0,0,0.12);color:#fff;background:#8f8a8c">
+    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(700px 500px at 5% 5%, #9b8a78, transparent 70%), radial-gradient(600px 460px at 45% 10%, #7f8aa0, transparent 70%), radial-gradient(640px 520px at 100% 25%, #7f978d, transparent 70%), radial-gradient(560px 420px at 50% 62%, #a07a86, transparent 70%), radial-gradient(640px 480px at 0% 100%, #7e9480, transparent 70%), radial-gradient(640px 480px at 80% 100%, #a08a7e, transparent 70%), #8f8a8c"></div>
+    <div aria-hidden="true" style="position:absolute;left:-40px;top:20px;width:380px;height:380px;border-radius:50%;background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#56e39f,#3ec7f0,#6a5af9,#d65db1,#ff5f6d);filter:blur(70px);opacity:0.4"></div>
+    <div aria-hidden="true" style="position:absolute;left:640px;top:20px;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,#f2a65a,#c9566f 55%,#6c3fa8);filter:blur(70px);opacity:0.42"></div>
+
+    <div style="position:absolute;left:18px;top:18px;display:flex;gap:8px" aria-hidden="true">
+      <span style="width:13px;height:13px;border-radius:50%;background:#ff5f57"></span>
+      <span style="width:13px;height:13px;border-radius:50%;background:#febc2e"></span>
+      <span style="width:13px;height:13px;border-radius:50%;background:#28c840"></span>
+    </div>
+
+    <div role="tablist" aria-label="Mode" class="lg-clear" style="position:absolute;left:498px;top:14px;transform:translateX(-50%);display:flex;padding:4px;border-radius:999px">
+      <button role="tab" aria-selected="false" style="border:0;height:32px;padding:0 18px;border-radius:999px;background:transparent;color:#fff;font-size:13px;font-weight:600">Stage</button>
+      <button role="tab" aria-selected="true" style="border:0;height:32px;padding:0 18px;border-radius:999px;background:rgba(255,255,255,0.9);color:#26211d;font-size:13px;font-weight:600">Studio</button>
+    </div>
+
+    <div style="position:absolute;right:408px;top:14px;display:flex;align-items:center;gap:10px">
+      <div class="lg-clear" style="display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px">
+        <button aria-label="Undo" style="width:32px;height:32px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+        </button>
+        <button aria-label="Redo" style="width:32px;height:32px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg>
+        </button>
+      </div>
+      <button class="lg-tint" style="height:40px;padding:0 16px;border-radius:999px;color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px">
+        <span style="width:7px;height:7px;border-radius:50%;background:#f2c08a"></span>Re-render 3 Changes
+      </button>
+    </div>
+
+    <div style="position:absolute;left:40px;right:424px;top:84px;bottom:32px;display:flex;flex-direction:column;gap:22px">
+
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:14px;width:300px">
+          <div role="img" aria-label="Album art" style="width:64px;height:64px;flex:none;border-radius:10px;position:relative;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,0.25);background:#151418">
+            <div style="position:absolute;inset:0;background:conic-gradient(from 0deg, #ff5f6d, #ffc371, #f9f871, #56e39f, #3ec7f0, #6a5af9, #d65db1, #ff5f6d);opacity:0.9"></div>
+            <div style="position:absolute;left:8px;top:8px;width:48px;height:48px;border-radius:50%;background:#151418"></div>
+            <div style="position:absolute;left:27px;top:27px;width:10px;height:10px;border-radius:50%;background:#f9f871"></div>
+          </div>
+          <div style="min-width:0">
+            <div style="font-size:12px;font-weight:600;color:rgba(255,255,255,0.8)">Now Playing</div>
+            <div style="margin-top:2px;font-size:16px;font-weight:600">Saffron Skies</div>
+            <div style="margin-top:2px;font-size:12px;color:rgba(255,255,255,0.85);font-variant-numeric:tabular-nums">124 BPM · 8A · −2:49</div>
+          </div>
+        </div>
+        <div class="lg" style="height:40px;padding:0 16px;border-radius:999px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:9px">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f2c08a" stroke-width="2.4" stroke-linecap="round"><path d="M3 12c3 0 3-6 6-6s3 12 6 12 3-6 6-6"/></svg>
+          Echo Out · 8 bars · 0:42
+        </div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:14px;width:300px;text-align:right">
+          <div style="min-width:0">
+            <div style="font-size:12px;font-weight:600;color:rgba(255,255,255,0.8)">Up Next</div>
+            <div style="margin-top:2px;font-size:16px;font-weight:600">Golden Hour Bhangra</div>
+            <div style="margin-top:2px;font-size:12px;color:rgba(255,255,255,0.85);font-variant-numeric:tabular-nums">126 BPM · 9A · 3:38</div>
+          </div>
+          <div aria-hidden="true" style="width:64px;height:64px;flex:none;border-radius:10px;box-shadow:0 10px 24px rgba(0,0,0,0.25);background:linear-gradient(140deg,#f2a65a,#c9566f 55%,#6c3fa8)"></div>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;padding:0 2px 8px;font-size:10px;font-weight:500;color:rgba(255,255,255,0.75);font-variant-numeric:tabular-nums">
+          <span>81</span><span>85</span><span>89</span><span>93</span><span>97</span><span>101</span><span>105</span><span>109</span>
+        </div>
+        <svg role="img" aria-label="Both decks' waveforms around the playhead" width="916" height="96" viewBox="0 0 916 96" preserveAspectRatio="none" style="display:block">
+          <rect x="556" y="0" width="216" height="96" rx="12" fill="#ffffff" opacity="0.12"/>
+          <path d="{{waveA}}" fill="#ffffff" opacity="0.92"/>
+          <path d="{{waveB}}" fill="#2b2621" opacity="0.5"/>
+          <rect x="457" y="0" width="2.5" height="96" rx="1" fill="#f2c08a"/>
+        </svg>
+      </div>
+
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px 12px;border-bottom:1px solid rgba(255,255,255,0.25)">
+          <div style="font-size:15px;font-weight:600">Tonight</div>
+          <div style="display:flex;gap:16px;font-size:12px;color:rgba(255,255,255,0.8)">
+            <span>Warm-up</span><span>First Peak</span><span style="color:#fff;font-weight:600">Bhangra Peak</span><span>House Lift</span><span>Finale</span>
+          </div>
+        </div>
+
+        <div style="position:relative;flex:1;margin-top:22px">
+          <div style="position:absolute;left:0;top:16px;font-size:11px;font-weight:600;color:rgba(255,255,255,0.75)">A</div>
+          <div style="position:absolute;left:0;top:86px;font-size:11px;font-weight:600;color:rgba(255,255,255,0.75)">B</div>
+
+          <div style="position:absolute;left:24px;width:200px;top:0;height:50px;border-radius:12px;background:rgba(255,255,255,0.16);padding:9px 12px;box-sizing:border-box">
+            <div style="font-size:12px;font-weight:500">Tum Hi Ho Remix</div><div style="font-size:10px;color:rgba(255,255,255,0.8)">122 · 7A</div>
+          </div>
+          <div style="position:absolute;left:180px;width:300px;top:70px;height:50px;border-radius:12px;background:rgba(38,33,29,0.6);padding:9px 12px;box-sizing:border-box">
+            <div style="font-size:12px;font-weight:500">Saffron Skies</div><div style="font-size:10px;color:rgba(255,255,255,0.78)">124 · 8A · Playing</div>
+          </div>
+          <div style="position:absolute;left:420px;width:250px;top:0;height:50px;border-radius:12px;background:rgba(255,255,255,0.16);padding:9px 12px 9px 72px;box-sizing:border-box">
+            <div style="font-size:12px;font-weight:500">Golden Hour Bhangra</div><div style="font-size:10px;color:rgba(255,255,255,0.8)">126 · 9A</div>
+          </div>
+          <div style="position:absolute;left:620px;right:0;top:70px;height:50px;border-radius:12px;background:rgba(255,255,255,0.16);padding:9px 12px;box-sizing:border-box">
+            <div style="font-size:12px;font-weight:500">Dil Nachda</div><div style="font-size:10px;color:rgba(255,255,255,0.8)">126 · 9B · Your pick</div>
+          </div>
+
+          <svg role="img" aria-label="Transition curves" style="position:absolute;left:420px;top:0" width="60" height="120" viewBox="0 0 60 120">
+            <rect width="60" height="120" rx="12" fill="#f2c08a" opacity="0.3"/>
+            <path d="M0 76 C26 76 34 118 60 118" stroke="#ffffff" stroke-width="2" fill="none"/>
+            <path d="M0 46 C26 46 34 2 60 2" stroke="#2b2621" stroke-width="2" fill="none"/>
+          </svg>
+
+          <div class="lg-light" style="position:absolute;left:330px;top:148px;width:300px;padding:16px;border-radius:22px;color:#26211d;box-sizing:border-box">
+            <div style="font-size:14px;font-weight:600;margin-bottom:12px">Transition</div>
+            <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px 12px;align-items:center;font-size:12px">
+              <label for="t1" style="color:#5a524b">Style</label>
+              <select id="t1" style="height:32px;border-radius:10px;border:1px solid rgba(0,0,0,0.1);background:rgba(255,255,255,0.8);color:#26211d;padding:0 8px"><option>Echo out</option></select>
+              <label for="t2" style="color:#5a524b">Length</label>
+              <select id="t2" style="height:32px;border-radius:10px;border:1px solid rgba(0,0,0,0.1);background:rgba(255,255,255,0.8);color:#26211d;padding:0 8px"><option>8 bars</option></select>
+              <label for="t3" style="color:#5a524b">Tempo</label>
+              <select id="t3" style="height:32px;border-radius:10px;border:1px solid rgba(0,0,0,0.1);background:rgba(255,255,255,0.8);color:#26211d;padding:0 8px"><option>Ramp, 16 bars</option></select>
+              <label for="t4" style="color:#5a524b">Vocals</label>
+              <select id="t4" style="height:32px;border-radius:10px;border:1px solid rgba(0,0,0,0.1);background:rgba(255,255,255,0.8);color:#26211d;padding:0 8px"><option>Drop outgoing</option></select>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:14px">
+              <button style="flex:1;height:34px;border-radius:999px;border:1px solid rgba(0,0,0,0.12);background:transparent;color:#26211d;font-size:12px;font-weight:600">Preview</button>
+              <button style="flex:1;height:34px;border-radius:999px;border:0;background:#26211d;color:#fff;font-size:12px;font-weight:600">Edit Curves</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lg" style="position:absolute;right:12px;top:12px;bottom:12px;width:360px;border-radius:16px;padding:16px 10px 10px;box-sizing:border-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 10px 14px">
+        <div style="font-size:15px;font-weight:600">Up Next</div>
+        <div style="font-size:11px;color:rgba(255,255,255,0.82)">14 songs · 52 min</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="13">
+          <div style="display:flex;align-items:center;height:56px;padding:0 12px;border-radius:12px;background:{{r.bg}}">
+            <div style="width:26px;font-size:11px;color:rgba(255,255,255,0.78);font-variant-numeric:tabular-nums">{{r.n}}</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.title}}</div>
+              <div style="margin-top:2px;font-size:11px;color:rgba(255,255,255,0.78)">{{r.artist}}</div>
+            </div>
+            <div style="text-align:right;font-size:11px;font-weight:500;color:rgba(255,255,255,0.88);font-variant-numeric:tabular-nums">{{r.bpm}}<div style="font-weight:600">{{r.key}}</div></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  wave(w, h, n, seed, center) {
+    let s = seed;
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      s = (s * 9301 + 49297) % 233280;
+      const r = s / 233280;
+      const beat = (i % 8 === 0) ? 1 : 0.5;
+      pts.push([(i / n) * w, (0.2 + 0.8 * r) * beat * (h / 2)]);
+    }
+    const top = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + (center - p[1]).toFixed(1)).join(' ');
+    const bot = pts.slice().reverse().map((p) => 'L' + p[0].toFixed(1) + ' ' + (center + p[1]).toFixed(1)).join(' ');
+    return top + ' ' + bot + ' Z';
+  }
+  renderVals() {
+    const songs = [
+      ['Saffron Skies', 'Arjun Mehra', '124', '8A'],
+      ['Golden Hour Bhangra', 'Kiran Dhillon', '126', '9A'],
+      ['Dil Nachda', 'Your pick', '126', '9B'],
+      ['Dhol Diaries', 'Sukh Brar', '127', '10B'],
+      ['Punjab Nights', 'Harleen Gill', '128', '10A'],
+      ['Rooftop Giddha', 'Mehak & Co.', '128', '11A'],
+      ['Mustard Fields', 'Arjun Mehra', '126', '11B'],
+      ['Midnight Baraat', 'The Lalli Brothers', '125', '12A'],
+      ['Chandni Groove', 'Noor Kapoor', '124', '12B'],
+      ['Desi Disco Lights', 'Ravi Sethi', '124', '1B'],
+      ['City of Lanterns', 'Kiran Dhillon', '122', '1A'],
+      ['Monsoon Two-Step', 'Aria Sandhu', '120', '2A'],
+      ['One More Song', 'Sukh Brar', '118', '2B']
+    ];
+    const MIX = false;
+    const rows = songs.map((s, i) => ({
+      n: i === 0 ? '▶' : String(i + 1),
+      title: s[0], artist: s[1], time: s[2], bpm: s[2], key: s[3] || '', mixing: MIX && i === 1,
+      bg: i === 0 ? 'rgba(38,33,29,0.6)' : 'transparent'
+    }));
+    return { rows, waveA: this.wave(916, 44, 200, 3, 26), waveB: this.wave(916, 40, 200, 11, 72) };
+  }
+}
+</script>
+</body>
+</html>

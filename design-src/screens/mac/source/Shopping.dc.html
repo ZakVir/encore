@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Encore — Shopping list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#ddd}
+button,select{font-family:inherit;cursor:pointer}
+.lg,.lg-clear,.lg-tint,.lg-light{position:relative;isolation:isolate;overflow:hidden;box-shadow:0 6px 6px rgba(0,0,0,0.18),0 0 22px rgba(0,0,0,0.1)}
+.lg::before,.lg-clear::before,.lg-tint::before,.lg-light::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%);filter:url(#glass-distortion)}
+.lg-clear::before{-webkit-backdrop-filter:blur(2px) saturate(160%);backdrop-filter:blur(2px) saturate(160%)}
+.lg::after,.lg-clear::after,.lg-tint::after,.lg-light::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.2);box-shadow:inset 2px 2px 1px 0 rgba(255,255,255,0.5),inset -1px -1px 1px 1px rgba(255,255,255,0.45)}
+.lg-clear::after{background:rgba(255,255,255,0.1)}
+.lg-tint::after{background:rgba(38,33,29,0.66);box-shadow:inset 1px 1px 1px 0 rgba(255,255,255,0.35),inset -1px -1px 1px 0 rgba(255,255,255,0.2)}
+.lg-light::after{background:rgba(255,255,255,0.62)}
+button.lg,button.lg-clear,button.lg-tint,button.lg-light{border:0;background:transparent}
+</style>
+</helmet>
+<div style="width:1440px;height:960px;box-sizing:border-box;padding:30px;background:#ffffff;font-family:Inter,-apple-system,system-ui,sans-serif">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+    <filter id="glass-distortion" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox">
+      <feTurbulence type="fractalNoise" baseFrequency="0.01 0.01" numOctaves="1" seed="5" result="turbulence"></feTurbulence>
+      <feGaussianBlur in="turbulence" stdDeviation="3" result="softMap"></feGaussianBlur>
+      <feDisplacementMap in="SourceGraphic" in2="softMap" scale="70" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+  <div style="width:1380px;height:900px;position:relative;overflow:hidden;border-radius:28px;box-shadow:0 30px 60px rgba(0,0,0,0.28), 0 0 0 1px rgba(0,0,0,0.12);color:#fff;background:#8f8a8c">
+    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(700px 500px at 5% 5%, #9b8a78, transparent 70%), radial-gradient(600px 460px at 45% 10%, #7f8aa0, transparent 70%), radial-gradient(640px 520px at 100% 25%, #7f978d, transparent 70%), radial-gradient(560px 420px at 50% 62%, #a07a86, transparent 70%), radial-gradient(640px 480px at 0% 100%, #7e9480, transparent 70%), radial-gradient(640px 480px at 80% 100%, #a08a7e, transparent 70%), #8f8a8c"></div>
+    <div aria-hidden="true" style="position:absolute;left:420px;top:120px;width:420px;height:420px;border-radius:50%;background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#56e39f,#3ec7f0,#6a5af9,#d65db1,#ff5f6d);filter:blur(80px);opacity:0.35"></div>
+    <div aria-hidden="true" style="position:absolute;left:880px;top:420px;width:400px;height:400px;border-radius:50%;background:radial-gradient(circle,#f2a65a,#c9566f 55%,#6c3fa8);filter:blur(90px);opacity:0.35"></div>
+    <div style="position:absolute;left:18px;top:18px;display:flex;gap:8px" aria-hidden="true">
+      <span style="width:13px;height:13px;border-radius:50%;background:#ff5f57"></span><span style="width:13px;height:13px;border-radius:50%;background:#febc2e"></span><span style="width:13px;height:13px;border-radius:50%;background:#28c840"></span>
+    </div>
+    <div style="position:absolute;right:24px;top:14px;display:flex;gap:10px">
+      <div class="lg-clear" style="display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px">
+        <button style="height:32px;padding:0 14px;border:0;border-radius:999px;background:rgba(255,255,255,0.9);color:#26211d;font-size:12px;font-weight:600">Missing</button>
+        <button style="height:32px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:#fff;font-size:12px;font-weight:600">In Folder</button>
+        <button style="height:32px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:#fff;font-size:12px;font-weight:600">All</button>
+      </div>
+      <button class="lg-tint" style="height:40px;padding:0 16px;border-radius:999px;color:#fff;font-size:13px;font-weight:600">Copy List</button>
+    </div>
+
+    <div style="position:absolute;left:90px;right:90px;top:72px">
+      <div style="font-size:30px;font-weight:700;letter-spacing:-0.01em">Shopping List</div>
+      <div style="margin-top:4px;font-size:14px;color:rgba(255,255,255,0.85)">Your AI DJ picked these to round out the night. All are clean versions. 14 still missing from your folder.</div>
+    </div>
+
+    <div style="position:absolute;left:90px;right:90px;top:160px;padding:8px 18px 12px;border-radius:20px;background:rgba(255,255,255,0.14)">
+      <div style="display:flex;align-items:center;height:40px;font-size:11px;font-weight:600;color:rgba(255,255,255,0.8);border-bottom:1px solid rgba(255,255,255,0.22)">
+        <span style="width:36px"></span><span style="flex:2">Song</span><span style="flex:1">Version to Get</span><span style="width:90px">BPM</span><span style="flex:2">Why It Fits</span><span style="width:110px;text-align:right">Status</span>
+      </div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+        <sc-if value="{{r.head}}" hint-placeholder-val="{{false}}">
+          <div style="padding:14px 0 6px;font-size:13px;font-weight:600">{{r.title}}</div>
+        </sc-if>
+        <sc-if value="{{r.song}}" hint-placeholder-val="{{true}}">
+          <div style="display:flex;align-items:center;height:46px;font-size:13px;border-bottom:1px solid rgba(255,255,255,0.14)">
+            <span style="width:36px;color:#f2c08a">{{r.star}}</span>
+            <span style="flex:2;min-width:0"><span style="display:block;font-weight:500">{{r.title}}</span><span style="display:block;font-size:11px;color:rgba(255,255,255,0.8)">{{r.artist}}</span></span>
+            <span style="flex:1">{{r.version}}</span>
+            <span style="width:90px;font-variant-numeric:tabular-nums">{{r.bpm}}</span>
+            <span style="flex:2;font-size:12px;color:rgba(255,255,255,0.88)">{{r.why}}</span>
+            <span style="width:110px;text-align:right"><span style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;background:{{r.sbg}};color:{{r.sfg}}">{{r.status}}</span></span>
+          </div>
+        </sc-if>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const H = (title) => ({ head: true, song: false, title });
+    const R = (title, artist, version, bpm, why, got, star) => ({ head: false, song: true, title, artist, version, bpm, why,
+      star: star ? '★' : '', status: got ? 'In folder' : 'Missing',
+      sbg: got ? 'rgba(255,255,255,0.2)' : 'rgba(242,192,138,0.9)', sfg: got ? '#fff' : '#26211d' });
+    return { rows: [
+      H('Bhangra Peak'),
+      R('Dhol Diaries', 'Sukh Brar', 'Clean', '127', 'Bridges 9A to 10B and lifts the floor', false, true),
+      R('Punjab Nights', 'Harleen Gill', 'Radio Edit', '128', 'Peak energy, everyone knows the hook', false, true),
+      R('Rooftop Giddha', 'Mehak & Co.', 'Intro Clean', '128', 'Long intro for a smooth blend', true, false),
+      R('Midnight Baraat', 'The Lalli Brothers', 'Clean', '125', 'Great reset before the next push', false, false),
+      H('Singalong Throwbacks'),
+      R('Chandni Groove', 'Noor Kapoor', 'Clean', '124', 'Aunties and uncles singalong', true, true),
+      R('Desi Disco Lights', 'Ravi Sethi', 'Radio Edit', '124', 'Throwback with a modern beat', false, false),
+      R('City of Lanterns', 'Kiran Dhillon', 'Clean', '122', 'Slows the tempo before the finale', false, false),
+      R('Monsoon Two-Step', 'Aria Sandhu', 'Intro Clean', '120', 'Easy key match into the last block', true, false)
+    ] };
+  }
+}
+</script>
+</body>
+</html>

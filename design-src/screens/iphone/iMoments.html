@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moments</title>
+<script>
+/* Minimal standalone renderer for Encore design screens (.dc.html).
+   It expands {{holes}}, <sc-for> and <sc-if> using the screen's own Component.renderVals(),
+   so each screen opens in any browser without the design-canvas runtime. */
+(function () {
+  function get(scope, path) {
+    path = path.trim();
+    if (path === 'true') return true;
+    if (path === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, scope);
+  }
+  function fill(str, scope) {
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, p) {
+      var v = get(scope, p);
+      return v == null ? '' : String(v);
+    });
+  }
+  function renderInto(parent, src, scope) {
+    src.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { parent.appendChild(document.createTextNode(fill(n.nodeValue, scope))); return; }
+      if (n.nodeType !== 1) return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'sc-for') {
+        var m = (n.getAttribute('list') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        var list = m ? get(scope, m[1]) : [];
+        var as = n.getAttribute('as') || 'item';
+        (list || []).forEach(function (item, i) {
+          var s = Object.create(scope); s[as] = item; s.$index = i;
+          renderInto(parent, n, s);
+        });
+        return;
+      }
+      if (tag === 'sc-if') {
+        var mv = (n.getAttribute('value') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        if (mv && get(scope, mv[1])) renderInto(parent, n, scope);
+        return;
+      }
+      var el = n.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS(n.namespaceURI, n.tagName) : document.createElement(n.tagName);
+      for (var a = 0; a < n.attributes.length; a++) {
+        var at = n.attributes[a];
+        if (/^on/i.test(at.name) || /^hint-/.test(at.name)) continue;
+        el.setAttribute(at.name, fill(at.value, scope));
+      }
+      if (tag === 'textarea') { el.textContent = fill(n.value || n.textContent, scope); parent.appendChild(el); return; }
+      renderInto(el, n, scope);
+      parent.appendChild(el);
+    });
+  }
+  function boot() {
+    var host = document.querySelector('x-dc');
+    if (!host) return;
+    var helmet = host.querySelector('helmet');
+    if (helmet) { Array.prototype.slice.call(helmet.children).forEach(function (c) { document.head.appendChild(c); }); helmet.remove(); }
+    var vals = {};
+    var sc = document.querySelector('script[data-dc-script]');
+    if (sc) {
+      var props = {};
+      try {
+        var decl = JSON.parse(sc.getAttribute('data-props') || '{}');
+        Object.keys(decl).forEach(function (k) { if (decl[k] && 'default' in decl[k]) props[k] = decl[k].default; });
+      } catch (e) {}
+      var DCLogic = function (p) { this.props = p || {}; this.state = {}; };
+      DCLogic.prototype.setState = function () {}; DCLogic.prototype.forceUpdate = function () {};
+      try {
+        var Comp = new Function('DCLogic', sc.textContent + '\nreturn Component;')(DCLogic);
+        var inst = new Comp(props); vals = inst.renderVals() || {};
+      } catch (e) { console.error(e); }
+    }
+    var out = document.createElement('div');
+    out.setAttribute('data-rendered', 'encore');
+    renderInto(out, host, vals);
+    host.replaceWith(out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#fff}
+button{font-family:inherit;cursor:pointer;color:#fff}
+button.g{background:transparent}
+.g,.gt{position:relative;isolation:isolate;overflow:hidden}
+.g::before,.gt::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
+.g::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(120,120,128,0.24);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.45),inset 0 -0.5px 0 rgba(255,255,255,0.12),0 8px 24px rgba(0,0,0,0.18)}
+.gt::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.86);box-shadow:inset 0 0.5px 0 #fff,0 8px 24px rgba(0,0,0,0.18)}
+@keyframes lit{0%,100%{opacity:1}50%{opacity:0.45}}
+</style>
+</helmet>
+<div style="width:402px;height:874px;position:relative;overflow:hidden;border-radius:55px;font-family:Inter,-apple-system,'SF Pro Display','SF Pro Text',system-ui,sans-serif;color:#fff;background:#000;-webkit-font-smoothing:antialiased">
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0"><filter id="gd" x="0%" y="0%" width="100%" height="100%" filterUnits="objectBoundingBox"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.012" numOctaves="1" seed="7" result="t"></feTurbulence><feGaussianBlur in="t" stdDeviation="3" result="m"></feGaussianBlur><feDisplacementMap in="SourceGraphic" in2="m" scale="28" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap></filter></svg>
+  <div style="position:absolute;left:20px;right:20px;top:58px;display:flex;justify-content:space-between;align-items:center"><div style="font-size:34px;font-weight:700;letter-spacing:-0.02em">Moments</div></div>
+  <div style="position:absolute;left:20px;right:20px;top:118px;padding:18px;border-radius:24px;background:#1c1c1e">
+    <div style="font-size:13px;font-weight:600;color:#FF375F">Up Next · 8:15 PM</div>
+    <div style="margin-top:3px;font-size:22px;font-weight:700">Family Dance Medley</div>
+    <div style="font-size:14px;color:rgba(235,235,245,0.6)">4 songs · 6 min 40 sec · plays exactly as cut</div>
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:14px;font-size:14px"><span style="width:38px;color:rgba(235,235,245,0.6);font-variant-numeric:tabular-nums">0:00</span><span>Two-second pause</span></div><div style="display:flex;gap:14px;font-size:14px"><span style="width:38px;color:rgba(235,235,245,0.6);font-variant-numeric:tabular-nums">0:02</span><span>Kids open</span></div><div style="display:flex;gap:14px;font-size:14px"><span style="width:38px;color:rgba(235,235,245,0.6);font-variant-numeric:tabular-nums">1:48</span><span>Aunties' verse</span></div><div style="display:flex;gap:14px;font-size:14px"><span style="width:38px;color:rgba(235,235,245,0.6);font-variant-numeric:tabular-nums">4:10</span><span>Everyone, finale</span></div></div>
+    <div style="margin-top:16px;padding-top:12px;border-top:0.5px solid rgba(84,84,88,0.6);display:flex;gap:10px;align-items:flex-start;font-size:13px;color:rgba(235,235,245,0.6)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(235,235,245,0.6)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"></path></svg><span>Hold point: the music fades out before it and waits. Tap the Mic button to start it.</span></div>
+  </div>
+  <div style="position:absolute;left:20px;top:432px;font-size:22px;font-weight:700">Later Tonight</div>
+  <div style="position:absolute;left:20px;right:20px;top:468px;border-radius:14px;background:#1c1c1e"><div style="display:flex;justify-content:space-between;align-items:center;height:62px;padding:0 16px;border-bottom:0.5px solid rgba(84,84,88,0.6);"><div><div style="font-size:16px">Garba Set</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">24 min · builds 118 → 138 BPM</div></div><span style="font-size:15px;color:rgba(235,235,245,0.6)">9:00 PM</span></div><div style="display:flex;justify-content:space-between;align-items:center;height:62px;padding:0 16px;border-bottom:0.5px solid rgba(84,84,88,0.6);"><div><div style="font-size:16px">Cake Cutting</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Slow song, full length</div></div><span style="font-size:15px;color:rgba(235,235,245,0.6)">9:30 PM</span></div><div style="display:flex;justify-content:space-between;align-items:center;height:62px;padding:0 16px;"><div><div style="font-size:16px">Couple's Entrance</div><div style="font-size:13px;color:rgba(235,235,245,0.6)">Played · started on the hook</div></div><span style="font-size:15px;color:#30D158">Done</span></div></div>
+  <div class="g" style="position:absolute;left:20px;right:20px;bottom:96px;height:56px;border-radius:999px;display:flex;align-items:center;gap:11px;padding:0 8px 0 7px"><div role="img" aria-label="Album art" style="width:42px;height:42px;border-radius:21px;position:relative;overflow:hidden;flex:none;box-shadow:0 3px 7px rgba(0,0,0,0.38)"><div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 25%, #ffb37a, transparent 55%), radial-gradient(circle at 75% 80%, #c2365a, transparent 60%), linear-gradient(160deg,#5a2a6e,#1e2a5a)"></div><div style="position:absolute;left:50%;top:50%;width:46%;height:46%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%, #fff3d6, #ff9e6a 60%, rgba(255,158,106,0) 72%)"></div></div><div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Saffron Skies</div></div><button aria-label="Pause" style="width:40px;height:40px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="#fff"><rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/></svg></button><button aria-label="Mic - fade music out for an announcement" style="width:40px;height:40px;border:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"></path></svg></button></div>
+  <div style="position:absolute;left:20px;right:20px;bottom:22px;display:flex;gap:10px;align-items:center"><nav class="g" aria-label="Tabs" style="flex:1;display:flex;padding:4px;border-radius:999px"><a href="#" style="flex:1;height:54px;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#fff;text-decoration:none;font-size:10px;font-weight:600"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"></path></svg>Home</a><a href="#" style="flex:1;height:54px;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#fff;text-decoration:none;font-size:10px;font-weight:600"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"></path></svg>Library</a><a href="#" style="flex:1;height:54px;border-radius:999px;background:rgba(255,255,255,0.12);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#FF375F;text-decoration:none;font-size:10px;font-weight:600"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#FF375F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"></path></svg>Moments</a><a href="#" style="flex:1;height:54px;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#fff;text-decoration:none;font-size:10px;font-weight:600"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v11H3zM9 20h6M12 16v4"></path></svg>Mac</a></nav><button class="g" aria-label="Search" style="width:62px;height:62px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.6-4.6"></path></svg></button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":402,"height":874}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

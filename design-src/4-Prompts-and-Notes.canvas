@@ -1,0 +1,96 @@
+{
+ "nodes": [
+  {
+   "id": "3d57542cc1399c2a",
+   "type": "text",
+   "x": 0,
+   "y": -400,
+   "width": 2600,
+   "height": 300,
+   "text": "# 4 · Prompts, notes & sources\n\nEverything needed to build and run Encore. Prompt 1 builds both apps and the `.encore` format; Prompt 2 mixes each party.",
+   "color": "2"
+  },
+  {
+   "id": "d0ce63b1f72b4d70",
+   "type": "file",
+   "x": 0,
+   "y": 0,
+   "width": 1250,
+   "height": 1800,
+   "file": "prompts/1-encore-app-builder-prompt.md"
+  },
+  {
+   "id": "1b75c94c905b46c9",
+   "type": "file",
+   "x": 1330,
+   "y": 0,
+   "width": 1250,
+   "height": 1800,
+   "file": "prompts/2-encore-dj-mixing-prompt.md"
+  },
+  {
+   "id": "06aab3b485b7b428",
+   "type": "file",
+   "x": 2660,
+   "y": 0,
+   "width": 900,
+   "height": 860,
+   "file": "notes/01-project-overview.md"
+  },
+  {
+   "id": "701fa68c9569312f",
+   "type": "file",
+   "x": 2660,
+   "y": 940,
+   "width": 900,
+   "height": 860,
+   "file": "notes/02-design-language.md"
+  },
+  {
+   "id": "b9548224188b3d22",
+   "type": "file",
+   "x": 3640,
+   "y": 0,
+   "width": 900,
+   "height": 860,
+   "file": "notes/03-mix-animation-spec.md"
+  },
+  {
+   "id": "88fbbad4cc7346d1",
+   "type": "file",
+   "x": 3640,
+   "y": 940,
+   "width": 900,
+   "height": 860,
+   "file": "notes/05-sources.md"
+  },
+  {
+   "id": "c3eb99163b2eabbc",
+   "type": "link",
+   "x": 4620,
+   "y": 0,
+   "width": 700,
+   "height": 400,
+   "url": "https://claude.ai/artifact/VRc5Admd8iB1RBmgFLGCxh"
+  },
+  {
+   "id": "6f3141d1bba18982",
+   "type": "link",
+   "x": 4620,
+   "y": 480,
+   "width": 700,
+   "height": 400,
+   "url": "https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass"
+  },
+  {
+   "id": "9de1d25029518bc5",
+   "type": "link",
+   "x": 4620,
+   "y": 960,
+   "width": 700,
+   "height": 400,
+   "url": "https://jsoncanvas.org/spec/1.0/"
+  }
+ ],
+ "edges": []
+}
