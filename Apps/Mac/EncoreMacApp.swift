@@ -110,8 +110,6 @@ struct EncoreCommands: Commands {
             Button("Validate Mix") { validateMix() }
             Button("Re-render Changes") { renderBackup() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-            Divider()
-            Button("Install Demo Mix") { Task { try? await model.library.installDemo() } }
         }
         CommandMenu("Mix") {
             Button("Check Every Transition") { send(.checkEveryTransition) }
@@ -407,10 +405,8 @@ struct EmptyLibraryView: View {
         } description: {
             Text("When the AI DJ saves a .encore file to \(library.mixesFolder.path(percentEncoded: false)), it appears here.")
         } actions: {
-            Button("Install Demo Mix") { Task { try? await library.installDemo() } }
-                .buttonStyle(.glassProminent)
             Button("Show Library Folder") { NSWorkspace.shared.open(library.root) }
-                .buttonStyle(.glass)
+                .buttonStyle(.glassProminent)
         }
     }
 }

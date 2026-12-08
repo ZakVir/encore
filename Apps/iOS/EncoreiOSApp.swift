@@ -401,9 +401,6 @@ struct HomeView: View {
                     Label("No Party Yet", systemImage: "music.note.list")
                 } description: {
                     Text("Connect to your Mac, or open a .encore file from Files or AirDrop.")
-                } actions: {
-                    Button("Install Demo Mix") { Task { try? await library.installDemo() } }
-                        .buttonStyle(.glassProminent)
                 }
             }
         }

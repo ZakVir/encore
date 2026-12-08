@@ -116,7 +116,7 @@ final class LibraryStore {
         await rescan()
     }
 
-    /// Builds the demo mix into the library (Help › Install Demo Mix).
+    /// Builds the demo mix into the library. Debug harness only (`-screen`, snapshots); not offered in the UI.
     func installDemo() async throws {
         prepareFolders()
         let destination = mixesFolder.appending(path: "Cousin's Party.encore")
