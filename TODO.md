@@ -49,3 +49,7 @@ Bonjour + fixed port 52100, Connect by IP, pairing code, TLS-PSK, framed JSON pr
 ## Handoff (C6): [~]
 - [x] `Format/MIX_FORMAT_SPEC.md`, `HANDOFF_PROMPT.md` drafts
 - [x] HANDOFF_PROMPT.md updated (render, preview, tempo plans)
+
+## Desktop test fixes (Dec 7, overnight)
+All 22 bugs in design/final/DESKTOP_TEST.md addressed. Verified in the iOS Simulator: end-of-night rewind (13), Search field (7), Library "6 songs · 5 min", moment tap opens Now Playing (16). Verified by Mac snapshots: one Studio toolbar, queue with moments/real art, "until mix" caption. Not verified live (no GUI access overnight): Studio Re-render/Reset/Swap clicks, Validate/Backup alerts, Mac hold-point banner, Remote mode on the phone, Live Activity cleanup.
+Demo song set removed from the Mac library, demo-out/ and the Simulator (moved to Trash); Install Demo Mix buttons removed. The copy installed on the iPhone 15 is still there: delete it from the phone's Library.
