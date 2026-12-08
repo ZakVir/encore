@@ -13,11 +13,30 @@ struct EncoreMacApp: App {
                 .frame(minWidth: 960, minHeight: 640)
         }
         .commands {
+            CommandGroup(replacing: .newItem) {
+                NewBriefButton()
+            }
             CommandGroup(after: .newItem) {
                 Button("Show Library Folder") { NSWorkspace.shared.open(library.root) }
                 Button("Install Demo Mix") { Task { try? await library.installDemo() } }
             }
         }
+
+        Window("New Party Brief", id: "new-brief") {
+            NewPartyBriefView(saveFolder: library.briefsFolder)
+                .frame(minWidth: 640, minHeight: 720)
+        }
+
+        MenuBarExtra("Encore", systemImage: "music.note.list") {
+            // Playback state arrives with the live engine (M2/M3); for now this shows the first party's opening.
+            let tracks = library.parties.first?.manifest.map { m in m.playOrder.compactMap { m.tracks[$0] } } ?? []
+            MenuBarMiniPlayer(nowPlaying: tracks.first, nextTrack: tracks.dropFirst().first, countdown: "Not playing",
+                              progress: 0, isPlaying: false, isMicOn: false,
+                              onTogglePlayPause: {}, onToggleMic: {}, onSkipTo: {})
+                .padding()
+                .frame(width: 320)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
@@ -90,6 +109,15 @@ struct LibraryView: View {
     }
 }
 
+struct NewBriefButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("New Party Brief…") { openWindow(id: "new-brief") }
+            .keyboardShortcut("n")
+    }
+}
+
 struct EmptyLibraryView: View {
     @Environment(LibraryStore.self) private var library
 
@@ -109,6 +137,7 @@ struct EmptyLibraryView: View {
 
 struct PartyDetailView: View {
     let party: PartyItem
+    @State private var showChecklist = false
 
     var body: some View {
         if let manifest = party.manifest, let summary = party.summary {
@@ -126,11 +155,11 @@ struct PartyDetailView: View {
                             .buttonStyle(.glassProminent)
                         Button("Edit in Studio", systemImage: "slider.horizontal.3") {}
                             .buttonStyle(.glass)
-                        Button("Party Checklist", systemImage: "checklist") {}
-                            .buttonStyle(.glass)
                     }
                     .disabled(true)
                     .help("Stage and Studio arrive in milestones M3 and M4")
+                    Button("Party Checklist", systemImage: "checklist") { showChecklist = true }
+                        .buttonStyle(.glass)
                 }
                 Section("The Night") {
                     let schedule = MixSchedule(manifest: manifest)
@@ -173,6 +202,7 @@ struct PartyDetailView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showChecklist) { PartyChecklistSheet() }
             .navigationTitle(manifest.event.name)
             .navigationSubtitle("\(manifest.event.date)\(manifest.event.venue.map { " · \($0)" } ?? "")")
         } else {

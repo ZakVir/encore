@@ -17,7 +17,7 @@ USAGE
                                            Show the Emergency Skip plan the engine would use.
   encore skiptest <file> [--count 500]     Plan random emergency skips and report any problems.
   encore demo [out.encore]                 Build the demo mix (Cousin's Party).
-  encore render | preview                  Native renderer (coming in milestone M2).
+  encore render <file.encore>              Render the backup mix (backup/full_mix.m4a).
   encore --version
 """
 
@@ -147,8 +147,19 @@ func printJSON(_ value: some Encodable) throws {
         print(ManifestSummary(package.manifest).toastLine)
         return 0
 
-    case "render", "preview":
-        print("encore \(command): the native renderer arrives in milestone M2. Pre-rendered segments in the file are used as-is.")
+    case "render":
+        guard let path = arguments.first else { throw CLIError("usage: encore render <file.encore>") }
+        let package = try EncorePackage.load(from: fileURL(path))
+        let output = try MixRenderer().renderMix(package: package)
+        let backup = package.resolve("backup/full_mix.m4a")
+        try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: backup)
+        print(String(format: "Rendered backup mix: %@ (%@, peak %.2f dBFS)", backup.path,
+                     ManifestSummary.clock(output.duration), 20 * log10(Double(max(output.peak, 1e-9)))))
+        print("Note: transitions render at natural tempo; tempo plans arrive with the time-stretch step of M2.")
+        return 0
+
+    case "preview":
+        print("encore preview: per-transition previews arrive later in milestone M2. Use `encore render` for the full backup mix.")
         return 2
 
     case "--version", "version":

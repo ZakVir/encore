@@ -285,3 +285,46 @@ func makeManifest(_ tracks: [Track]) -> Manifest {
         #expect(peak <= 0.9 && peak > 0.5)
     }
 }
+
+// MARK: Mic fade (B4) and renderer (M2)
+
+@Suite struct MicAndRenderTests {
+    @Test func micFadeIsEqualPowerAndEndsAtFullVolume() {
+        let fader = MicFader()
+        #expect(fader.fadeOutGain(at: 0) == 1)
+        #expect(fader.fadeOutGain(at: 1.5) < 0.0001)
+        #expect(abs(fader.fadeOutGain(at: 0.75) - Float(sqrt(0.5))) < 0.001)
+        #expect(fader.fadeInGain(at: 2) == 1)
+        #expect(fader.fadeInGain(at: 10) == 1)
+    }
+
+    @Test func micFadeHasNoClicks() {
+        var buffer = [Float](repeating: 0.8, count: 44_100 * 3)
+        let resume = MicFader().applyFadeOut(&buffer, startFrame: 22_050, sampleRate: 44_100)
+        let maxStep = zip(buffer, buffer.dropFirst()).map { abs($0 - $1) }.max() ?? 0
+        #expect(maxStep < 0.001)
+        #expect(resume == 22_050 + 66_150)
+        #expect(buffer.last == 0)
+    }
+
+    @Test func micButtonTitles() {
+        #expect(MicState().buttonTitle == "Mic")
+        #expect(MicState(isOn: true, reason: .button).buttonTitle == "Resume Music")
+        #expect(MicState(isOn: true, reason: .holdPoint, momentName: "Couple Dance").buttonTitle == "Start Couple Dance")
+    }
+
+    @Test func curveLookupStepsOnTheDownbeat() {
+        let renderer = MixRenderer()
+        let swap = [CurvePoint(0, 1), CurvePoint(0.5, 1), CurvePoint(0.5, 0), CurvePoint(1, 0)]
+        #expect(renderer.value(at: 0.49, in: swap) == 1)
+        #expect(renderer.value(at: 0.5, in: swap) == 1)
+        #expect(renderer.value(at: 0.51, in: swap) == 0)
+    }
+
+    @Test func limiterKeepsPeaksUnderTheCeiling() {
+        let renderer = MixRenderer()
+        var out: [[Float]] = [(0..<44_100).map { Float(sin(Double($0) * 0.05)) * 1.6 }, [Float](repeating: 0, count: 44_100)]
+        renderer.limit(&out)
+        #expect(out[0].map(abs).max()! <= renderer.ceiling + 0.0001)
+    }
+}
