@@ -227,6 +227,24 @@ final class PhoneModel {
         remote.connect(host: address, port: explicitPort, deviceName: UIDevice.current.name, pairingCode: pairingCode.isEmpty ? nil : pairingCode)
     }
 
+    private(set) var syncProgress: Double?
+    private(set) var syncError: String?
+
+    /// "Sync with Mac Now": copies the Mac's party over the same connection (resumable, skips unchanged files).
+    func syncWithMac() async {
+        syncProgress = 0
+        syncError = nil
+        do {
+            _ = try await remote.syncParty(into: library.mixesFolder) { fraction in
+                Task { @MainActor in self.syncProgress = fraction }
+            }
+            await library.rescan()
+        } catch {
+            syncError = error.localizedDescription
+        }
+        syncProgress = nil
+    }
+
     func disconnect() {
         remote.disconnect()
         mode = .local

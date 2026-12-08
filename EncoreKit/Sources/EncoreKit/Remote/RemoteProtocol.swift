@@ -1,9 +1,87 @@
+import CryptoKit
 import Foundation
+import Network
+import Security
+
+public enum RemoteTLS {
+    private static let salt = Data("encore-remote-v1".utf8)
+    private static let identity = Data("encore-remote".utf8)
+
+    /// Builds `NWParameters` for the Mac <-> iPhone channel.
+    /// When `pairingCode` is set, enables TLS-PSK with an HKDF-SHA256 key derived from the code.
+    public static func makeParameters(pairingCode: String?) -> NWParameters {
+        guard let pairingCode, !pairingCode.isEmpty else {
+            let params = NWParameters.tcp
+            params.includePeerToPeer = true
+            return params
+        }
+
+        let inputKey = SymmetricKey(data: Data(pairingCode.utf8))
+        let derivedKey = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: inputKey,
+            salt: salt,
+            info: identity,
+            outputByteCount: 32
+        )
+        let keyBytes = derivedKey.withUnsafeBytes { Data($0) }
+
+        let tlsOptions = NWProtocolTLS.Options()
+        let secOptions = tlsOptions.securityProtocolOptions
+        let pskData = keyBytes.withUnsafeBytes { DispatchData(bytes: $0) }
+        let idData = identity.withUnsafeBytes { DispatchData(bytes: $0) }
+
+        sec_protocol_options_add_pre_shared_key(
+            secOptions,
+            pskData as __DispatchData,
+            idData as __DispatchData
+        )
+        sec_protocol_options_append_tls_ciphersuite(
+            secOptions,
+            tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!
+        )
+
+        let params = NWParameters(tls: tlsOptions, tcp: NWProtocolTCP.Options())
+        params.includePeerToPeer = true
+        return params
+    }
+}
 
 public enum RemoteProtocolConstants {
     public static let protocolVersion = 1
     public static let serviceType = "_encore._tcp"
     public static let maxFrameSize = 4 * 1024 * 1024
+    public static let syncChunkSize = 512 * 1024
+}
+
+/// Metadata for one file in a `.encore` package during Mac -> iPhone file sync.
+public struct SyncFile: Codable, Sendable, Equatable {
+    public var path: String
+    public var size: Int64
+    public var sha256: String
+
+    public init(path: String, size: Int64, sha256: String) {
+        self.path = path
+        self.size = size
+        self.sha256 = sha256
+    }
+}
+
+public enum RemoteSyncError: Error, LocalizedError, Sendable {
+    case noSyncSource
+    case disconnected
+    case checksumMismatch(path: String)
+    case invalidPath(String)
+    case unexpectedResponse
+
+    public var errorDescription: String? {
+        switch self {
+        case .noSyncSource: "The Mac has no party selected to sync."
+        case .disconnected: "Connection lost during file sync."
+        case .checksumMismatch(let path): "Checksum mismatch for synced file \(path)."
+        case .invalidPath(let path): "Invalid sync file path: \(path)."
+        case .unexpectedResponse: "Unexpected response from Mac during file sync."
+        }
+    }
 }
 
 /// Versioned envelope for every JSON message sent over the Mac <-> iPhone channel.
@@ -43,6 +121,8 @@ public enum ServerMessage: Codable, Sendable, Equatable {
     case manifestChanged(partyName: String)
     case pong(t0: Double, t1: Double, t2: Double)
     case pairingResult(accepted: Bool, reason: String?)
+    case syncManifest(partyName: String, files: [SyncFile])
+    case fileChunk(path: String, offset: Int64, data: Data, isLast: Bool)
 }
 
 /// Commands sent from an iPhone remote to the Mac.
@@ -55,6 +135,8 @@ public enum ClientCommand: Codable, Sendable, Equatable {
     case cancelSkip
     case setVolume(Double)
     case ping(t0: Double)
+    case requestSync(partyName: String?, haveFiles: [String: Int64])
+    case requestChunk(path: String, offset: Int64, length: Int)
 }
 
 public enum RemoteFramingError: Error, LocalizedError, Sendable {

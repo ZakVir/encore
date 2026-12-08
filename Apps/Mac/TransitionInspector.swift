@@ -70,13 +70,12 @@ struct TransitionInspector: View {
             }
 
             Section {
-                Picker("Automation Lane", selection: $selectedLane) {
+                Picker("Lane", selection: $selectedLane) {
                     ForEach(EditableLane.allCases) { lane in
                         Text(lane.shortLabel).tag(lane)
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .pickerStyle(.menu)
                 .accessibilityLabel("Automation Lane")
 
                 curveEditor

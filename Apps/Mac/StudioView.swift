@@ -11,7 +11,7 @@ struct StudioView: View {
     @State private var outgoingWaveform: WaveformFile?
     @State private var incomingWaveform: WaveformFile?
 
-    private let pointsPerSecond: CGFloat = 1.6
+    private let pointsPerSecond: CGFloat = 2.4
 
     private var manifest: Manifest? { party.manifest }
 

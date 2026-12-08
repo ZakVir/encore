@@ -106,8 +106,10 @@ struct NewPartyBriefView: View {
             ForEach($brief.event.runOfShow.indices, id: \.self) { index in
                 HStack(spacing: 12) {
                     TextField("HH:mm", text: $brief.event.runOfShow[index].time)
-                        .frame(width: 80)
+                        .labelsHidden()
+                        .frame(width: 72)
                     TextField("Milestone", text: $brief.event.runOfShow[index].label)
+                        .labelsHidden()
                     Button(role: .destructive) {
                         brief.event.runOfShow.remove(at: index)
                     } label: {

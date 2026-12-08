@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -40,6 +41,7 @@ public final class RemoteClient: @unchecked Sendable {
     private var stateValue: RemoteConnectionState = .disconnected
     private var queuedCommands: [ClientCommand] = []
     private var clockOffsetValue: Double = 0
+    private var syncWaiter: CheckedContinuation<ServerMessage, Error>?
 
     private let discoveredContinuation: AsyncStream<[DiscoveredMac]>.Continuation
     public let discoveredMacs: AsyncStream<[DiscoveredMac]>
@@ -144,6 +146,10 @@ public final class RemoteClient: @unchecked Sendable {
             self.connection = nil
             self.currentTarget = nil
             self.stateValue = .disconnected
+            if let waiter = self.syncWaiter {
+                self.syncWaiter = nil
+                waiter.resume(throwing: RemoteSyncError.disconnected)
+            }
         }
     }
 
@@ -164,6 +170,111 @@ public final class RemoteClient: @unchecked Sendable {
         send(.ping(t0: Date().timeIntervalSince1970))
     }
 
+    // MARK: - Resumable File Sync
+
+    /// Syncs the Mac's current `.encore` package into `directory`, resuming any partial download.
+    /// Writes into `<PartyName>.encore.partial` and atomically renames to `<PartyName>.encore` on completion.
+    public func syncParty(into directory: URL, progress: @Sendable (Double) -> Void) async throws -> URL {
+        let manifestMsg = try await requestSyncMessage(.requestSync(partyName: nil, haveFiles: [:]))
+        guard case let .syncManifest(partyName, files) = manifestMsg else {
+            throw RemoteSyncError.unexpectedResponse
+        }
+        guard !partyName.isEmpty else {
+            throw RemoteSyncError.noSyncSource
+        }
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let partialURL = directory.appending(path: "\(partyName).encore.partial")
+        let finalURL = directory.appending(path: "\(partyName).encore")
+        try fm.createDirectory(at: partialURL, withIntermediateDirectories: true)
+
+        let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
+        var completedBytes: Int64 = 0
+
+        for file in files {
+            let destURL = partialURL.appending(path: file.path)
+            try fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+            var offset: Int64 = 0
+            if fm.fileExists(atPath: destURL.path) {
+                let attrs = try fm.attributesOfItem(atPath: destURL.path)
+                let existingSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+                if existingSize == file.size, RemoteServer.sha256Hex(of: destURL) == file.sha256 {
+                    completedBytes += file.size
+                    progress(totalBytes > 0 ? min(1.0, Double(completedBytes) / Double(totalBytes)) : 1.0)
+                    continue
+                } else if existingSize > 0 && existingSize < file.size {
+                    offset = existingSize
+                    completedBytes += existingSize
+                    progress(totalBytes > 0 ? min(1.0, Double(completedBytes) / Double(totalBytes)) : 1.0)
+                } else {
+                    try fm.removeItem(at: destURL)
+                }
+            }
+
+            if file.size == 0 {
+                fm.createFile(atPath: destURL.path, contents: Data())
+            } else {
+                if !fm.fileExists(atPath: destURL.path) {
+                    fm.createFile(atPath: destURL.path, contents: nil)
+                }
+                let handle = try FileHandle(forWritingTo: destURL)
+                defer { try? handle.close() }
+                try handle.seek(toOffset: UInt64(offset))
+
+                while offset < file.size {
+                    let msg = try await requestSyncMessage(
+                        .requestChunk(path: file.path, offset: offset, length: RemoteProtocolConstants.syncChunkSize)
+                    )
+                    guard case let .fileChunk(chunkPath, _, data, isLast) = msg, chunkPath == file.path else {
+                        throw RemoteSyncError.unexpectedResponse
+                    }
+                    if !data.isEmpty {
+                        try handle.write(contentsOf: data)
+                        offset += Int64(data.count)
+                        completedBytes += Int64(data.count)
+                        progress(totalBytes > 0 ? min(1.0, Double(completedBytes) / Double(totalBytes)) : 1.0)
+                    }
+                    if isLast { break }
+                }
+            }
+
+            guard RemoteServer.sha256Hex(of: destURL) == file.sha256 else {
+                try? fm.removeItem(at: destURL)
+                throw RemoteSyncError.checksumMismatch(path: file.path)
+            }
+        }
+
+        if fm.fileExists(atPath: finalURL.path) {
+            try fm.removeItem(at: finalURL)
+        }
+        try fm.moveItem(at: partialURL, to: finalURL)
+        progress(1.0)
+        return finalURL
+    }
+
+    private func requestSyncMessage(_ command: ClientCommand) async throws -> ServerMessage {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: RemoteSyncError.disconnected)
+                    return
+                }
+                if self.stateValue == .disconnected && !self.shouldReconnect {
+                    continuation.resume(throwing: RemoteSyncError.disconnected)
+                    return
+                }
+                self.syncWaiter = continuation
+                if self.stateValue == .connected, let conn = self.connection {
+                    self.transmit(command, over: conn)
+                } else {
+                    self.queuedCommands.append(command)
+                }
+            }
+        }
+    }
+
     // MARK: - Private (called on `queue`)
 
     private func openConnection(to endpoint: NWEndpoint) {
@@ -173,8 +284,7 @@ public final class RemoteClient: @unchecked Sendable {
         decoder = RemoteFraming.FrameDecoder()
         stateValue = reconnectAttempt == 0 ? .connecting : .reconnecting(attempt: reconnectAttempt)
 
-        let params = NWParameters.tcp
-        params.includePeerToPeer = true
+        let params = RemoteTLS.makeParameters(pairingCode: pairingCode)
         let conn = NWConnection(to: endpoint, using: params)
         connection = conn
 
@@ -187,10 +297,24 @@ public final class RemoteClient: @unchecked Sendable {
                 self.transmit(.hello(deviceName: self.deviceName, pairingCode: self.pairingCode), over: conn)
                 self.flushQueuedCommands(over: conn)
                 self.receiveLoop(for: conn)
+            case .waiting(let error):
+                self.stateValue = .failed(error.localizedDescription)
+                if let waiter = self.syncWaiter {
+                    self.syncWaiter = nil
+                    waiter.resume(throwing: RemoteSyncError.disconnected)
+                }
             case .failed(let error):
                 self.stateValue = .failed(error.localizedDescription)
+                if let waiter = self.syncWaiter {
+                    self.syncWaiter = nil
+                    waiter.resume(throwing: RemoteSyncError.disconnected)
+                }
                 self.scheduleReconnectIfNeeded()
             case .cancelled:
+                if let waiter = self.syncWaiter {
+                    self.syncWaiter = nil
+                    waiter.resume(throwing: RemoteSyncError.disconnected)
+                }
                 if self.shouldReconnect {
                     self.scheduleReconnectIfNeeded()
                 } else {
@@ -249,6 +373,15 @@ public final class RemoteClient: @unchecked Sendable {
             let t3 = Date().timeIntervalSince1970
             // NTP offset estimate: ((t1 - t0) + (t2 - t3)) / 2
             clockOffsetValue = ((t1 - t0) + (t2 - t3)) / 2.0
+        }
+        switch message {
+        case .syncManifest, .fileChunk:
+            if let waiter = syncWaiter {
+                syncWaiter = nil
+                waiter.resume(returning: message)
+            }
+        default:
+            break
         }
         messageContinuation.yield(message)
     }

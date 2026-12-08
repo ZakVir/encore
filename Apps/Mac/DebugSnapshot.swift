@@ -57,6 +57,9 @@ enum DebugSnapshot {
             )
             return AnyView(
                 ImportSheet(party: party, progress: progress, onOpen: {})
+                    .background(.windowBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .underPageBackgroundColor))
             )
 
         case "Main", "Mix":
@@ -151,7 +154,9 @@ enum DebugSnapshot {
                     onToggleMic: {},
                     onSkipTo: {}
                 )
-                .padding(32)
+                .background(.windowBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .underPageBackgroundColor))
             )
 
         default:

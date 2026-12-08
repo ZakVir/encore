@@ -51,6 +51,7 @@ final class RemoteHost {
             }
         }
         self.server = server
+        server.setSyncSource(packageURL: engine.package?.url)
         isRunning = true
         Task { port = try? await server.waitUntilReady() }
         commandsTask = Task { [weak self] in
@@ -65,6 +66,9 @@ final class RemoteHost {
             }
         }
     }
+
+    /// The party offered to "Sync with Mac Now" on the phone.
+    func setSyncSource(_ url: URL?) { server?.setSyncSource(packageURL: url) }
 
     func stop() {
         commandsTask?.cancel()
@@ -91,7 +95,7 @@ final class RemoteHost {
             }
         case .cancelSkip: engine.cancelSkip()
         case .setVolume(let volume): engine.volume = Float(min(max(volume, 0), 1))
-        case .ping: break // answered by the server with a pong
+        case .ping, .requestSync, .requestChunk: break // answered by the server itself (pong, file sync)
         }
         broadcastState()
     }

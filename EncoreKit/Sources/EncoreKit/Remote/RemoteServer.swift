@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -34,6 +35,7 @@ public final class RemoteServer: @unchecked Sendable {
     private var sessions: [UUID: ClientSession] = [:]
     private var readyPort: UInt16?
     private var readyContinuations: [CheckedContinuation<UInt16, Error>] = []
+    private var syncSourceURL: URL?
 
     private let commandContinuation: AsyncStream<IncomingCommand>.Continuation
     public let incomingCommands: AsyncStream<IncomingCommand>
@@ -57,8 +59,7 @@ public final class RemoteServer: @unchecked Sendable {
     }
 
     public func start(advertiseBonjour: Bool = true) throws {
-        let params = NWParameters.tcp
-        params.includePeerToPeer = true
+        let params = RemoteTLS.makeParameters(pairingCode: pairingCode)
         let newListener = try NWListener(using: params, on: requestedPort)
 
         if advertiseBonjour {
@@ -115,6 +116,12 @@ public final class RemoteServer: @unchecked Sendable {
                     self.readyContinuations.append(continuation)
                 }
             }
+        }
+    }
+
+    public func setSyncSource(packageURL: URL?) {
+        queue.sync {
+            syncSourceURL = packageURL?.standardizedFileURL
         }
     }
 
@@ -218,6 +225,20 @@ public final class RemoteServer: @unchecked Sendable {
             let t2 = Date().timeIntervalSince1970
             send(.pong(t0: t0, t1: t1, t2: t2), to: session)
 
+        case .requestSync:
+            guard session.isAuthenticated else {
+                send(.pairingResult(accepted: false, reason: "Pairing required."), to: session)
+                return
+            }
+            serveSyncManifest(to: session)
+
+        case .requestChunk(let path, let offset, let length):
+            guard session.isAuthenticated else {
+                send(.pairingResult(accepted: false, reason: "Pairing required."), to: session)
+                return
+            }
+            serveChunk(path: path, offset: offset, length: length, to: session)
+
         default:
             guard session.isAuthenticated else {
                 send(.pairingResult(accepted: false, reason: "Pairing required."), to: session)
@@ -225,6 +246,88 @@ public final class RemoteServer: @unchecked Sendable {
             }
             commandContinuation.yield(IncomingCommand(clientID: session.id, command: command))
         }
+    }
+
+    private func serveSyncManifest(to session: ClientSession) {
+        guard let root = syncSourceURL else {
+            send(.syncManifest(partyName: "", files: []), to: session)
+            return
+        }
+        let partyName = root.deletingPathExtension().lastPathComponent
+        let files = Self.enumerateSyncFiles(in: root)
+        send(.syncManifest(partyName: partyName, files: files), to: session)
+    }
+
+    private func serveChunk(path: String, offset: Int64, length: Int, to session: ClientSession) {
+        guard let root = syncSourceURL,
+              let fileURL = Self.safeResolve(relativePath: path, in: root) else {
+            send(.fileChunk(path: path, offset: offset, data: Data(), isLast: true), to: session)
+            return
+        }
+        let chunkLen = min(max(1, length), RemoteProtocolConstants.syncChunkSize)
+        do {
+            let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+            let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            let clampedOffset = max(0, min(offset, fileSize))
+            let handle = try FileHandle(forReadingFrom: fileURL)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(clampedOffset))
+            let data = try handle.read(upToCount: chunkLen) ?? Data()
+            let isLast = (clampedOffset + Int64(data.count)) >= fileSize || data.isEmpty
+            send(.fileChunk(path: path, offset: clampedOffset, data: data, isLast: isLast), to: session)
+        } catch {
+            send(.fileChunk(path: path, offset: offset, data: Data(), isLast: true), to: session)
+        }
+    }
+
+    private static func safeResolve(relativePath: String, in root: URL) -> URL? {
+        guard !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
+        let components = relativePath.split(separator: "/")
+        guard !components.contains("..") else { return nil }
+        let resolved = root.appending(path: relativePath).standardizedFileURL
+        guard resolved.path.hasPrefix(root.path + "/") else { return nil }
+        return resolved
+    }
+
+    private static func enumerateSyncFiles(in root: URL) -> [SyncFile] {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
+            options: []
+        ) else { return [] }
+
+        var results: [SyncFile] = []
+        let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
+
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            if name == ".backups" || name == ".DS_Store" {
+                if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    enumerator.skipDescendants()
+                }
+                continue
+            }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            let fullPath = url.standardizedFileURL.path
+            guard fullPath.hasPrefix(rootPath) else { continue }
+            let relPath = String(fullPath.dropFirst(rootPath.count))
+            let size = Int64(values.fileSize ?? 0)
+            guard let sha = Self.sha256Hex(of: url) else { continue }
+            results.append(SyncFile(path: relPath, size: size, sha256: sha))
+        }
+        return results.sorted { $0.path < $1.path }
+    }
+
+    static func sha256Hex(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 256 * 1024), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func send(_ message: ServerMessage, to session: ClientSession) {

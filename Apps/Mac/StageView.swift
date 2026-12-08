@@ -18,6 +18,7 @@ final class AppModel {
         stagePartyURL = party.url
         engine.load(package)
         remote.start(engine: engine)
+        remote.setSyncSource(party.url)
     }
 
     /// The Mic button: one toggle, also used by M, the menu, the menu bar and the iPhone.

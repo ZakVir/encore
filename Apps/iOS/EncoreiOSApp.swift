@@ -689,8 +689,13 @@ struct MacView: View {
                     }
                 }
                 Button("Import from Files…") { showImporter = true }
-                Button("Sync with Mac Now") {}
-                    .disabled(model.connection != .connected)
+                if let progress = model.syncProgress {
+                    ProgressView("Syncing with Mac…", value: progress)
+                } else {
+                    Button("Sync with Mac Now") { Task { await model.syncWithMac() } }
+                        .disabled(model.connection != .connected)
+                }
+                if let error = model.syncError { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
         .listStyle(.insetGrouped)
