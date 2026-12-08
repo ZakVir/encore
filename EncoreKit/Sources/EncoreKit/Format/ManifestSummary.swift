@@ -2,18 +2,32 @@ import Foundation
 
 /// Planned timing of the mix, derived from blocks and transitions.
 public struct MixSchedule: Sendable {
-    public struct Item: Sendable, Equatable {
+    public struct Item: Sendable, Equatable, Identifiable {
+        /// Track id, or the moment id for a moment.
         public var trackID: String
         public var blockID: String
-        /// Seconds from mix start when this track becomes the main track.
+        /// Set when this item is a moment (played exactly as cut).
+        public var momentID: String?
+        /// Seconds from mix start when this item starts sounding.
         public var start: Double
         public var end: Double
+        /// Position in the track (seconds) at `start`.
+        public var trackFrom: Double
+        /// Mix time where a hold point's fade ends and playback waits (if any).
+        public var holdAt: Double?
+        public var holdPointID: String?
+
+        public var id: String { "\(blockID)/\(trackID)/\(Int(start * 1000))" }
+        public var duration: Double { end - start }
+        /// Track position at a mix time inside this item.
+        public func trackPosition(atMixTime time: Double) -> Double { trackFrom + (time - start) }
     }
 
     public var items: [Item]
     public var totalDuration: Double
 
     /// Lays tracks end to end, overlapping each pair by its transition length.
+    /// A track before a hold point ends where the hold fade ends; the next item starts right there.
     public init(manifest: Manifest) {
         var items: [Item] = []
         var cursor = 0.0
@@ -22,8 +36,8 @@ public struct MixSchedule: Sendable {
         for block in manifest.timeline {
             if block.kind == .moment, let moment = block.momentID.flatMap(manifest.moment(id:)), block.entries.isEmpty {
                 let length = moment.duration + moment.rules.preRollSeconds
-                items.append(Item(trackID: moment.audio.first?.trackID ?? moment.id, blockID: block.id,
-                                  start: cursor, end: cursor + length))
+                items.append(Item(trackID: moment.audio.first?.trackID ?? moment.id, blockID: block.id, momentID: moment.id,
+                                  start: cursor, end: cursor + length, trackFrom: moment.audio.first?.inTime ?? 0))
                 cursor += length
                 previous = nil
                 continue
@@ -31,7 +45,7 @@ public struct MixSchedule: Sendable {
             for entry in block.entries {
                 guard let track = manifest.tracks[entry.trackID] else { continue }
                 var trackFrom = entry.playFrom ?? 0
-                let trackTo = entry.playTo ?? track.duration
+                var trackTo = entry.playTo ?? track.duration
                 var start = cursor
                 if let previous,
                    let transition = manifest.transitions.first(where: { $0.from == previous.id && $0.to == entry.trackID }),
@@ -44,10 +58,19 @@ public struct MixSchedule: Sendable {
                     let overlap = Double(transition.lengthBars) * 60 / prevTrack.bpm * Double(prevTrack.beatgrid.beatsPerBar)
                     if let last = items.indices.last { items[last].end = start + overlap }
                 }
+                var holdAt: Double?
+                var holdID: String?
+                if let hold = manifest.holdPoints.first(where: { $0.afterTrackID == entry.trackID }) {
+                    let holdStart = hold.atBar.flatMap { track.time(ofBar: $0) } ?? trackTo - hold.fadeOutSeconds
+                    trackTo = min(trackTo, holdStart + hold.fadeOutSeconds)
+                    holdAt = start + (trackTo - trackFrom)
+                    holdID = hold.id
+                }
                 let end = start + (trackTo - trackFrom)
-                items.append(Item(trackID: entry.trackID, blockID: block.id, start: start, end: end))
+                items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
+                                  trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID))
                 cursor = end
-                previous = (entry.trackID, start, trackFrom)
+                previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
             }
         }
         self.items = items

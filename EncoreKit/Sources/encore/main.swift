@@ -162,6 +162,35 @@ func printJSON(_ value: some Encodable) throws {
         print("encore preview: per-transition previews arrive later in milestone M2. Use `encore render` for the full backup mix.")
         return 2
 
+    case "enginetest":
+        // Hidden smoke test: plays a few seconds, toggles the Mic, and prints the clock.
+        guard let path = arguments.first else { throw CLIError("usage: encore enginetest <file.encore>") }
+        let engine = PlaybackEngine()
+        engine.load(try EncorePackage.load(from: fileURL(path)))
+        engine.fader = MicFader(fadeOutSeconds: 1, fadeInSeconds: 1)
+        engine.play()
+        func wait(_ seconds: Double) {
+            let end = Date.now.addingTimeInterval(seconds)
+            while Date.now < end { RunLoop.main.run(until: .now.addingTimeInterval(0.05)) }
+        }
+        func report(_ label: String) {
+            print(String(format: "%@  mix %.2fs  playing=%@  mic=%@  now=%@ next=%@  transition in %.1fs", label, engine.mixTime,
+                         "\(engine.isPlaying)", engine.mic.buttonTitle, engine.currentTrack?.title ?? "-", engine.nextTrack?.title ?? "-",
+                         engine.transitionStatus?.secondsUntil ?? -1))
+        }
+        wait(2); report("play  ")
+        engine.setMic(on: true); wait(1.5); report("mic on")
+        let paused = engine.mixTime; wait(1); report("paused")
+        engine.setMic(on: false); wait(1.5); report("resume")
+        if let plan = engine.planSkip(to: "dhol-diaries", timing: .nextBar) {
+            print("skip plan: \(plan.technique.displayName), starts at track \(String(format: "%.2f", plan.startTime))s, lands on \(plan.landing.label)")
+            engine.confirmSkip(plan)
+            wait(5); report("skipped")
+        }
+        if let error = engine.lastError { print("error:", error) }
+        engine.stop()
+        return abs(paused - engine.mixTime) > 0.5 ? 0 : 1
+
     case "--version", "version":
         print("encore 1.0 (format v\(Manifest.currentVersion))")
         return 0

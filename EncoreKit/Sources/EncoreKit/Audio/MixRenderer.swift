@@ -20,70 +20,87 @@ public struct MixRenderer: Sendable {
         public var peak: Float { channels.flatMap { $0 }.reduce(0) { max($0, abs($1)) } }
     }
 
+    /// One schedule item rendered with its transitions baked in, ready to play at `mixStart`.
+    public struct Piece: Sendable {
+        public var index: Int
+        public var item: MixSchedule.Item
+        public var channels: [[Float]]
+        public var mixStart: Double { item.start }
+    }
+
     /// Renders the whole main path (blocks in order, moments exactly as cut).
     public func renderMix(package: EncorePackage) throws -> Output {
-        let manifest = package.manifest
-        let schedule = MixSchedule(manifest: manifest)
+        let schedule = MixSchedule(manifest: package.manifest)
         let total = Int((schedule.totalDuration + 2) * sampleRate)
         var out = [[Float]](repeating: [Float](repeating: 0, count: total), count: 2)
-        var cache: [String: [[Float]]] = [:]
-        func audio(_ path: String) throws -> [[Float]] {
-            if let hit = cache[path] { return hit }
-            let (channels, rate) = try AudioIO.read(package.resolve(path))
-            precondition(abs(rate - sampleRate) < 1, "resampling isn’t supported yet")
-            let stereo = channels.count == 1 ? [channels[0], channels[0]] : channels
-            cache[path] = stereo
-            return stereo
-        }
-
-        for (index, item) in schedule.items.enumerated() {
-            let startFrame = Int(item.start * sampleRate)
-            guard let block = manifest.timeline.first(where: { $0.id == item.blockID }) else { continue }
-            if block.kind == .moment, let moment = block.momentID.flatMap(manifest.moment(id:)) {
-                // Exactly as cut: pre-roll silence, then each piece verbatim.
-                var cursor = startFrame + Int(moment.rules.preRollSeconds * sampleRate)
-                for piece in moment.audio {
-                    let source: [[Float]]
-                    if let file = piece.file { source = try audio(file) }
-                    else if let id = piece.trackID, let track = manifest.tracks[id] { source = try audio(track.file) }
-                    else { continue }
-                    let sliced = AudioIO.slice(source, from: piece.inTime, to: piece.outTime, sampleRate: sampleRate)
-                    mix(sliced, into: &out, at: cursor, gain: { _ in 1 })
-                    cursor += sliced[0].count
-                }
-                continue
-            }
-            guard let track = manifest.tracks[item.trackID] else { continue }
-            let source = try audio(track.file)
-            let trackFrom = item.start == 0 && index == 0 ? 0 : trackStart(for: item, index: index, schedule: schedule, manifest: manifest)
-            let length = Int((item.end - item.start) * sampleRate)
-            var region = AudioIO.slice(source, from: trackFrom, to: trackFrom + Double(length) / sampleRate, sampleRate: sampleRate)
-
-            // Incoming side of the transition into this track.
-            if index > 0, let incoming = transition(into: item.trackID, from: schedule.items[index - 1].trackID, manifest: manifest),
-               let prev = manifest.tracks[incoming.from] {
-                let frames = Int(Double(incoming.lengthBars) * barSeconds(prev) * sampleRate)
-                applyIncoming(&region, transition: incoming, frames: frames)
-            }
-            // Outgoing side of the transition out of this track.
-            if index + 1 < schedule.items.count,
-               let outgoing = transition(into: schedule.items[index + 1].trackID, from: item.trackID, manifest: manifest),
-               let outTime = track.time(ofBar: outgoing.outBar) {
-                let begin = Int((outTime - trackFrom) * sampleRate)
-                let frames = Int(Double(outgoing.lengthBars) * barSeconds(track) * sampleRate)
-                applyOutgoing(&region, transition: outgoing, from: begin, frames: frames, bpm: track.bpm)
-            }
-            // A hold point fades out the outgoing track (the app pauses there).
-            if let hold = manifest.holdPoints.first(where: { $0.afterTrackID == track.id }), let bar = hold.atBar,
-               let holdTime = track.time(ofBar: bar) {
-                let fader = MicFader(fadeOutSeconds: hold.fadeOutSeconds)
-                let begin = Int((holdTime - trackFrom) * sampleRate)
-                for c in region.indices where begin < region[c].count { fader.applyFadeOut(&region[c], startFrame: max(begin, 0), sampleRate: sampleRate) }
-            }
-            mix(region, into: &out, at: startFrame, gain: { _ in 1 })
+        let cache = AudioCache(capacity: 8)
+        for index in schedule.items.indices {
+            let piece = try renderPiece(index, schedule: schedule, package: package, cache: cache)
+            mix(piece.channels, into: &out, at: Int(piece.mixStart * sampleRate), gain: { _ in 1 })
         }
         limit(&out)
         return Output(channels: out, sampleRate: sampleRate)
+    }
+
+    /// Renders one schedule item: a track body with its incoming/outgoing transition halves and any hold fade,
+    /// or a moment exactly as cut (pre-roll silence, then each piece verbatim). Overlapping pieces sum to the mix.
+    public func renderPiece(_ index: Int, schedule: MixSchedule, package: EncorePackage, cache: AudioCache) throws -> Piece {
+        let items = schedule.items
+        return try renderPiece(item: items[index], previous: index > 0 ? items[index - 1] : nil,
+                               next: index + 1 < items.count ? items[index + 1] : nil,
+                               index: index, package: package, cache: cache)
+    }
+
+    /// Renders one item given its neighbours. `previous == nil` means no planned incoming transition
+    /// (e.g. the target of an emergency skip, whose entry the engine shapes itself).
+    public func renderPiece(item: MixSchedule.Item, previous: MixSchedule.Item?, next: MixSchedule.Item?, index: Int,
+                            package: EncorePackage, cache: AudioCache) throws -> Piece {
+        let manifest = package.manifest
+        func audio(_ path: String) throws -> [[Float]] { try cache.audio(package.resolve(path), sampleRate: sampleRate) }
+
+        if let moment = item.momentID.flatMap(manifest.moment(id:)) {
+            let length = Int(item.duration * sampleRate)
+            var out = [[Float]](repeating: [Float](repeating: 0, count: length), count: 2)
+            var cursor = Int(moment.rules.preRollSeconds * sampleRate)
+            for piece in moment.audio {
+                let source: [[Float]]
+                if let file = piece.file { source = try audio(file) }
+                else if let id = piece.trackID, let track = manifest.tracks[id] { source = try audio(track.file) }
+                else { continue }
+                let sliced = AudioIO.slice(source, from: piece.inTime, to: piece.outTime, sampleRate: sampleRate)
+                mix(sliced, into: &out, at: cursor, gain: { _ in 1 })
+                cursor += sliced[0].count
+            }
+            return Piece(index: index, item: item, channels: out)
+        }
+
+        guard let track = manifest.tracks[item.trackID] else { throw EncoreError.invalidManifest("unknown track \(item.trackID)") }
+        let source = try audio(track.file)
+        let trackFrom = item.trackFrom
+        var region = AudioIO.slice(source, from: trackFrom, to: trackFrom + item.duration, sampleRate: sampleRate)
+
+        // Incoming side of the transition into this track.
+        if let previous, previous.momentID == nil, previous.holdAt == nil,
+           let incoming = transition(into: item.trackID, from: previous.trackID, manifest: manifest),
+           let prev = manifest.tracks[incoming.from] {
+            let frames = Int(Double(incoming.lengthBars) * barSeconds(prev) * sampleRate)
+            applyIncoming(&region, transition: incoming, frames: frames)
+        }
+        // Outgoing side of the transition out of this track.
+        if item.holdAt == nil, let next, next.momentID == nil,
+           let outgoing = transition(into: next.trackID, from: item.trackID, manifest: manifest),
+           let outTime = track.time(ofBar: outgoing.outBar) {
+            let begin = Int((outTime - trackFrom) * sampleRate)
+            let frames = Int(Double(outgoing.lengthBars) * barSeconds(track) * sampleRate)
+            applyOutgoing(&region, transition: outgoing, from: begin, frames: frames, bpm: track.bpm)
+        }
+        // A hold point fades out the track (the engine waits there).
+        if let holdID = item.holdPointID, let hold = manifest.holdPoints.first(where: { $0.id == holdID }) {
+            let fader = MicFader(fadeOutSeconds: hold.fadeOutSeconds)
+            let begin = max(0, Int((item.duration - hold.fadeOutSeconds) * sampleRate))
+            for c in region.indices where begin < region[c].count { fader.applyFadeOut(&region[c], startFrame: begin, sampleRate: sampleRate) }
+        }
+        return Piece(index: index, item: item, channels: region)
     }
 
     // MARK: Transition DSP
@@ -141,14 +158,6 @@ public struct MixRenderer: Sendable {
 
     // MARK: Helpers
 
-    private func trackStart(for item: MixSchedule.Item, index: Int, schedule: MixSchedule, manifest: Manifest) -> Double {
-        guard index > 0, let transition = transition(into: item.trackID, from: schedule.items[index - 1].trackID, manifest: manifest),
-              let track = manifest.tracks[item.trackID] else {
-            return manifest.timeline.flatMap(\.entries).first { $0.trackID == item.trackID }?.playFrom ?? 0
-        }
-        return track.time(ofBar: transition.inBar) ?? 0
-    }
-
     private func transition(into to: String, from: String, manifest: Manifest) -> Transition? {
         manifest.transitions.first { $0.from == from && $0.to == to }
     }
@@ -169,7 +178,7 @@ public struct MixRenderer: Sendable {
     /// Maps a linear 0–1 fader value to equal-power gain.
     private func equalPower(_ v: Double) -> Float { Float(sin(min(max(v, 0), 1) * .pi / 2)) }
 
-    private func mix(_ source: [[Float]], into out: inout [[Float]], at start: Int, gain: (Int) -> Float) {
+    func mix(_ source: [[Float]], into out: inout [[Float]], at start: Int, gain: (Int) -> Float) {
         for c in out.indices {
             let input = source[min(c, source.count - 1)]
             for i in 0..<input.count where start + i < out[c].count && start + i >= 0 {
@@ -208,5 +217,39 @@ struct OnePole {
     mutating func process(_ x: Float) -> Float {
         state += a * (x - state)
         return state
+    }
+}
+
+/// Decoded track audio, shared between renders. Keeps the most recently used files (LRU).
+public final class AudioCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [URL: [[Float]]] = [:]
+    private var order: [URL] = []
+    private let capacity: Int
+
+    public init(capacity: Int = 8) {
+        self.capacity = capacity
+    }
+
+    public func audio(_ url: URL, sampleRate: Double) throws -> [[Float]] {
+        lock.lock()
+        if let hit = entries[url] {
+            order.removeAll { $0 == url }
+            order.append(url)
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let (channels, rate) = try AudioIO.read(url)
+        guard abs(rate - sampleRate) < 1 else {
+            throw EncoreError.invalidManifest("\(url.lastPathComponent) is \(Int(rate)) Hz; expected \(Int(sampleRate)) Hz")
+        }
+        let stereo = channels.count == 1 ? [channels[0], channels[0]] : channels
+        lock.lock()
+        entries[url] = stereo
+        order.append(url)
+        while order.count > capacity { entries[order.removeFirst()] = nil }
+        lock.unlock()
+        return stereo
     }
 }

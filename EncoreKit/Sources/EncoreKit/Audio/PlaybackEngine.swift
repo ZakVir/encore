@@ -1,0 +1,584 @@
+import AVFoundation
+import Foundation
+import Observation
+
+/// The live party engine (B3), shared by the Mac app and "Play on iPhone".
+///
+/// How it works: the planned timeline is a list of schedule items. Each item is rendered (on a background task,
+/// about a minute ahead) with its transitions baked in, then scheduled sample-accurately on one of four player
+/// "decks". All decks share one mix clock, so overlapping pieces line up on the beat. The master chain is
+/// trim → peak limiter (−1 dB) → mic fader → output volume.
+///
+/// Live controls: the Mic button (B4: equal-power fade, then pause at that spot; resume fades back in),
+/// hold points (fade, wait, "Start <moment>"), and Emergency Skip (B5: a live transition from the skip plan).
+@MainActor @Observable
+public final class PlaybackEngine {
+    // MARK: Published state
+
+    public private(set) var package: EncorePackage?
+    /// The live timeline (the plan, re-flowed after skips and pauses never change it: the clock just stops).
+    public private(set) var timeline: [MixSchedule.Item] = []
+    public private(set) var mixTime: Double = 0
+    public private(set) var isPlaying = false
+    public private(set) var mic = MicState()
+    public private(set) var pendingSkip: SkipPlan?
+    /// Mix time when the pending skip starts.
+    public private(set) var pendingSkipAt: Double?
+    public private(set) var skippedItemIDs: Set<String> = []
+    public private(set) var lastError: String?
+    public private(set) var isUsingBackup = false
+
+    public var fader = MicFader()
+    public var skipPlanner = SkipPlanner()
+    public var volume: Float = 1 {
+        didSet { engine.mainMixerNode.outputVolume = volume }
+    }
+
+    // MARK: Engine graph
+
+    private let engine = AVAudioEngine()
+    private let clock = AVAudioPlayerNode()
+    private let micMixer = AVAudioMixerNode()
+    private let deckSum = AVAudioMixerNode()
+    private let limiter: AVAudioUnitEffect
+    private var decks: [Deck] = []
+    private let format: AVAudioFormat
+    private let renderer = MixRenderer()
+    private let cache = AudioCache(capacity: 8)
+    private var tick: Timer?
+    private var rendering: Set<String> = []
+    private var scheduled: Set<String> = []
+    private var handledHolds: Set<String> = []
+    private var micRamp: Ramp?
+    private var activity: NSObjectProtocol?
+    private var backupPlayer: AVAudioPlayer?
+
+    private static let lookahead: Double = 45
+    private var sampleRate: Double { format.sampleRate }
+
+    final class Deck {
+        let player = AVAudioPlayerNode()
+        let delay = AVAudioUnitDelay()
+        let mixer = AVAudioMixerNode()
+        /// Mix time at the deck's player sample time 0.
+        var offset: Double = 0
+        var itemID: String?
+        var pieceStart: Double = 0
+        var pieceEnd: Double = 0
+        var ramp: Ramp?
+    }
+
+    struct Ramp {
+        var startTime: Double
+        var duration: Double
+        var from: Float
+        var to: Float
+        var equalPower: Bool
+        func value(at time: Double) -> Float {
+            let x = Float(min(max((time - startTime) / max(duration, 0.001), 0), 1))
+            guard equalPower else { return from + (to - from) * x }
+            return from > to ? from * cos(x * .pi / 2) : from + (to - from) * sin(x * .pi / 2)
+        }
+        func isDone(at time: Double) -> Bool { time >= startTime + duration }
+    }
+
+    public init(sampleRate: Double = 44_100) {
+        format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
+        let description = AudioComponentDescription(componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+                                                    componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
+        limiter = AVAudioUnitEffect(audioComponentDescription: description)
+        engine.attach(clock)
+        engine.attach(deckSum)
+        engine.attach(micMixer)
+        engine.attach(limiter)
+        for (bus, _) in (0..<4).enumerated() {
+            let deck = Deck()
+            engine.attach(deck.player)
+            engine.attach(deck.delay)
+            engine.attach(deck.mixer)
+            deck.delay.wetDryMix = 0
+            deck.delay.feedback = 45
+            engine.connect(deck.player, to: deck.delay, format: format)
+            engine.connect(deck.delay, to: deck.mixer, format: format)
+            engine.connect(deck.mixer, to: deckSum, fromBus: 0, toBus: bus, format: format)
+            decks.append(deck)
+        }
+        // The clock plays no audio; it just keeps the shared mix time.
+        engine.connect(clock, to: deckSum, fromBus: 0, toBus: 4, format: format)
+        engine.connect(deckSum, to: limiter, format: format)
+        engine.connect(limiter, to: micMixer, format: format)
+        engine.connect(micMixer, to: engine.mainMixerNode, format: format)
+        // −1 dB ceiling on the master.
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, 0, 0)
+        engine.prepare()
+    }
+
+    // MARK: Loading
+
+    public func load(_ package: EncorePackage) {
+        stop()
+        self.package = package
+        timeline = MixSchedule(manifest: package.manifest).items
+        mixTime = 0
+        skippedItemIDs = []
+        handledHolds = []
+        mic = MicState()
+        lastError = nil
+    }
+
+    public var manifest: Manifest? { package?.manifest }
+    public var totalDuration: Double { timeline.map(\.end).max() ?? 0 }
+
+    // MARK: Transport
+
+    public func play() {
+        guard package != nil else { return }
+        if mic.isOn { setMic(on: false); return }
+        do {
+            if !engine.isRunning { try engine.start() }
+            if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
+            isPlaying = true
+            beginActivity()
+            startTicking()
+            fillSchedule()
+        } catch {
+            fail("The audio engine couldn’t start: \(error.localizedDescription)")
+        }
+    }
+
+    public func pause() {
+        pauseNodes()
+        isPlaying = false
+    }
+
+    /// Pauses every player together; their timelines (and so the mix clock) stop at the same sample.
+    private func pauseNodes() {
+        clock.pause()
+        for deck in decks { deck.player.pause() }
+    }
+
+    /// Resumes every player at one shared host time so they stay in sync.
+    private func resumeNodes() {
+        let start = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.03))
+        clock.play(at: start)
+        for deck in decks { deck.player.play(at: start) }
+    }
+
+    public func togglePlayPause() { isPlaying ? pause() : play() }
+
+    public func stop() {
+        tick?.invalidate()
+        tick = nil
+        for deck in decks { deck.player.stop(); deck.itemID = nil; deck.ramp = nil; deck.mixer.outputVolume = 1; deck.delay.wetDryMix = 0 }
+        clock.stop()
+        engine.stop()
+        hasStarted = false
+        backupPlayer?.stop()
+        isPlaying = false
+        scheduled = []
+        rendering = []
+        pendingSkip = nil
+        pendingSkipAt = nil
+        micRamp = nil
+        micMixer.outputVolume = 1
+        endActivity()
+    }
+
+    private func startClock(at time: Double) {
+        let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08)
+        let start = AVAudioTime(hostTime: host)
+        clock.play(at: start)
+        for deck in decks {
+            deck.player.play(at: start)
+            deck.offset = time
+        }
+        clockOffset = time
+    }
+
+    private var clockOffset: Double = 0
+    private var hasStarted = false
+
+    /// Mix time now, from the clock node's render position.
+    private func currentMixTime() -> Double {
+        guard let nodeTime = clock.lastRenderTime, nodeTime.isSampleTimeValid,
+              let playerTime = clock.playerTime(forNodeTime: nodeTime) else { return mixTime }
+        return clockOffset + Double(playerTime.sampleTime) / playerTime.sampleRate
+    }
+
+    /// Mix time at a future host time, for restarting a deck in sync.
+    private func mixTime(atHostTime host: UInt64) -> Double {
+        guard let nodeTime = clock.lastRenderTime, nodeTime.isHostTimeValid,
+              let playerTime = clock.playerTime(forNodeTime: nodeTime) else { return mixTime }
+        let now = clockOffset + Double(playerTime.sampleTime) / playerTime.sampleRate
+        return now + (AVAudioTime.seconds(forHostTime: host) - AVAudioTime.seconds(forHostTime: nodeTime.hostTime))
+    }
+
+    // MARK: The tick (≈120 Hz): clock, ramps, hold points, skips, scheduling
+
+    private func startTicking() {
+        guard tick == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        tick = timer
+    }
+
+    private func step() {
+        guard isPlaying || micRamp != nil else { return }
+        let now = currentMixTime()
+        mixTime = now
+
+        // Mic ramp (master).
+        if let ramp = micRamp {
+            micMixer.outputVolume = ramp.value(at: now)
+            if ramp.isDone(at: now) {
+                micMixer.outputVolume = ramp.to
+                micRamp = nil
+                if ramp.to == 0 { pauseNodes(); isPlaying = false }
+            }
+        }
+        // Deck ramps (skips).
+        for deck in decks {
+            if let ramp = deck.ramp {
+                deck.mixer.outputVolume = ramp.value(at: now)
+                if ramp.isDone(at: now), ramp.to == 0 { release(deck) }
+            }
+            if deck.itemID != nil, now > deck.pieceEnd + 2 { release(deck) }
+        }
+        // Hold points: the audio fades by itself; wait at the end of the fade.
+        if let item = timeline.first(where: { $0.holdAt != nil && !handledHolds.contains($0.id) && now >= $0.holdAt! - 0.005 }) {
+            handledHolds.insert(item.id)
+            pauseNodes()
+            isPlaying = false
+            let hold = manifest?.holdPoints.first { $0.id == item.holdPointID }
+            let momentName = hold?.momentID.flatMap { manifest?.moment(id: $0)?.name } ?? hold?.label
+            mic = MicState(isOn: true, since: .now, reason: .holdPoint, momentName: momentName)
+            return
+        }
+        // Pending skip: commit just before it starts.
+        if let plan = pendingSkip, let at = pendingSkipAt, now >= at - 0.25 {
+            commitSkip(plan, at: at)
+        }
+        fillSchedule()
+        if now >= totalDuration + 1, isPlaying { stop() }
+    }
+
+    // MARK: Scheduling
+
+    private func fillSchedule() {
+        guard let package else { return }
+        let now = mixTime
+        for (index, item) in timeline.enumerated() where item.start < now + Self.lookahead && item.end > now {
+            guard !scheduled.contains(item.id), !rendering.contains(item.id), !skippedItemIDs.contains(item.id) else { continue }
+            rendering.insert(item.id)
+            let previous = index > 0 && isPlannedNeighbour(timeline[index - 1], item) ? timeline[index - 1] : nil
+            let next = index + 1 < timeline.count ? timeline[index + 1] : nil
+            let renderer = renderer, cache = cache
+            Task.detached(priority: .userInitiated) {
+                let result = Result { try renderer.renderPiece(item: item, previous: previous, next: next, index: index, package: package, cache: cache) }
+                await MainActor.run { self.didRender(item: item, result: result) }
+            }
+        }
+    }
+
+    /// After a skip the target has no planned incoming transition (the skip shapes its entry).
+    private func isPlannedNeighbour(_ previous: MixSchedule.Item, _ item: MixSchedule.Item) -> Bool {
+        skipEntries[item.id] == nil && previous.end > item.start - 0.001
+    }
+
+    private var skipEntries: [String: SkipEntry] = [:]
+
+    struct SkipEntry {
+        var fadeInSeconds: Double
+    }
+
+    private func didRender(item: MixSchedule.Item, result: Result<MixRenderer.Piece, Error>) {
+        rendering.remove(item.id)
+        guard timeline.contains(where: { $0.id == item.id }) else { return } // re-flowed meanwhile
+        switch result {
+        case .success(var piece):
+            if let entry = skipEntries[item.id] { shapeEntry(&piece.channels, fadeIn: entry.fadeInSeconds) }
+            schedule(piece)
+        case .failure(let error):
+            // Never silence: skip a broken piece and keep going.
+            lastError = "Skipped “\(item.trackID)”: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
+            scheduled.insert(item.id)
+        }
+    }
+
+    private func schedule(_ piece: MixRenderer.Piece) {
+        guard isPlaying || mic.isOn, let deck = freeDeck() else { return }
+        let item = piece.item
+        guard let buffer = makeBuffer(piece.channels) else { return }
+        let lateness = mixTime - item.start
+        var startSample = AVAudioFramePosition((item.start - deck.offset) * sampleRate)
+        if lateness > 0.01 {
+            // Arrived late (e.g. right after a skip): drop the part that already passed.
+            let drop = AVAudioFrameCount(lateness * sampleRate + 0.05 * sampleRate)
+            guard drop < buffer.frameLength, let trimmed = trim(buffer, dropping: drop) else { return }
+            startSample = AVAudioFramePosition((mixTime + 0.05 - deck.offset) * sampleRate)
+            deck.player.scheduleBuffer(trimmed, at: AVAudioTime(sampleTime: startSample, atRate: sampleRate))
+        } else {
+            deck.player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: startSample, atRate: sampleRate))
+        }
+        deck.itemID = item.id
+        deck.pieceStart = item.start
+        deck.pieceEnd = item.start + Double(buffer.frameLength) / sampleRate
+        deck.mixer.outputVolume = 1
+        deck.delay.wetDryMix = 0
+        deck.ramp = nil
+        scheduled.insert(item.id)
+    }
+
+    private func freeDeck() -> Deck? { decks.first { $0.itemID == nil } }
+
+    private func release(_ deck: Deck) {
+        deck.ramp = nil
+        deck.itemID = nil
+        deck.player.stop()
+        deck.mixer.outputVolume = 1
+        deck.delay.wetDryMix = 0
+        // Restart in sync so the deck is ready for the next piece.
+        let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05)
+        deck.offset = mixTime(atHostTime: host)
+        if engine.isRunning { deck.player.play(at: AVAudioTime(hostTime: host)) }
+    }
+
+    private func makeBuffer(_ channels: [[Float]]) -> AVAudioPCMBuffer? {
+        let frames = channels.first?.count ?? 0
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        for c in 0..<2 {
+            let source = channels[min(c, channels.count - 1)]
+            source.withUnsafeBufferPointer { buffer.floatChannelData![c].update(from: $0.baseAddress!, count: frames) }
+        }
+        return buffer
+    }
+
+    private func trim(_ buffer: AVAudioPCMBuffer, dropping frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+        let remaining = buffer.frameLength - frames
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: remaining) else { return nil }
+        out.frameLength = remaining
+        let fade = min(Int(remaining), Int(0.01 * sampleRate))
+        for c in 0..<2 {
+            out.floatChannelData![c].update(from: buffer.floatChannelData![c] + Int(frames), count: Int(remaining))
+            for i in 0..<fade { out.floatChannelData![c][i] *= Float(i) / Float(fade) } // no click
+        }
+        return out
+    }
+
+    private func shapeEntry(_ channels: inout [[Float]], fadeIn seconds: Double) {
+        let frames = Int(max(seconds, 0.005) * sampleRate)
+        for c in channels.indices {
+            for i in 0..<min(frames, channels[c].count) {
+                channels[c][i] *= Float(sin(Double(i) / Double(frames) * .pi / 2))
+            }
+        }
+    }
+
+    // MARK: Mic (B4)
+
+    /// Sets the desired mic state. Devices send the desired state, so two taps on two devices can't fight.
+    public func setMic(on: Bool) {
+        guard on != mic.isOn else { return }
+        let now = mixTime
+        if on {
+            mic = MicState(isOn: true, since: .now, reason: .button)
+            micRamp = Ramp(startTime: now, duration: fader.fadeOutSeconds, from: micMixer.outputVolume, to: 0, equalPower: true)
+        } else {
+            mic = MicState()
+            micMixer.outputVolume = 0
+            do {
+                if !engine.isRunning { try engine.start() }
+            } catch {
+                fail("The audio engine couldn’t restart: \(error.localizedDescription)")
+                return
+            }
+            if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
+            isPlaying = true
+            micRamp = Ramp(startTime: now, duration: fader.fadeInSeconds, from: 0, to: 1, equalPower: true)
+            startTicking()
+            fillSchedule()
+        }
+    }
+
+    // MARK: Emergency Skip (B5)
+
+    /// Plans a skip to `trackID` (it doesn't start until `confirmSkip()`).
+    public func planSkip(to trackID: String, timing: SkipTiming) -> SkipPlan? {
+        guard let manifest, let current = currentItem, current.momentID == nil else {
+            // Inside a moment: plan from the moment's track if any.
+            guard let manifest, let current = currentItem else { return nil }
+            return try? skipPlanner.plan(manifest: manifest, from: current.trackID, at: current.trackPosition(atMixTime: mixTime),
+                                         to: trackID, timing: timing)
+        }
+        return try? skipPlanner.plan(manifest: manifest, from: current.trackID, at: current.trackPosition(atMixTime: mixTime),
+                                     to: trackID, timing: timing)
+    }
+
+    public func confirmSkip(_ plan: SkipPlan) {
+        guard let current = currentItem else { return }
+        pendingSkip = plan
+        pendingSkipAt = current.start + (plan.startTime - current.trackFrom)
+    }
+
+    public func cancelSkip() {
+        pendingSkip = nil
+        pendingSkipAt = nil
+    }
+
+    /// Seconds until the pending skip starts.
+    public var secondsUntilSkip: Double? { pendingSkipAt.map { max(0, $0 - mixTime) } }
+
+    private func commitSkip(_ plan: SkipPlan, at start: Double) {
+        pendingSkip = nil
+        pendingSkipAt = nil
+        guard let manifest, let fromTrack = manifest.tracks[plan.fromTrackID] else { return }
+        let base = MixSchedule(manifest: manifest).items
+        guard let targetIndex = base.firstIndex(where: { $0.trackID == plan.toTrackID && $0.momentID == nil })
+                ?? base.firstIndex(where: { $0.trackID == plan.toTrackID }) else { return }
+        let bar = 60 / fromTrack.bpm * Double(fromTrack.beatgrid.beatsPerBar)
+        let length = plan.lengthBars * bar
+
+        // Outgoing: fade (and echo) whatever is sounding, from the skip start.
+        let fadeLength: Double
+        var incomingAt = start
+        var fadeIn = 0.005
+        switch plan.technique {
+        case .quickBlend: fadeLength = length; fadeIn = length / 2
+        case .filterSweep: fadeLength = length; incomingAt = start + length
+        case .echoOut, .backspin, .brake: fadeLength = length + bar; incomingAt = start + length
+        case .fade: fadeLength = 2; incomingAt = start + 2
+        default: fadeLength = 60 / fromTrack.bpm // cut: one beat
+        }
+        for deck in decks where deck.itemID != nil {
+            if deck.pieceStart <= start + 0.01 {
+                deck.ramp = Ramp(startTime: start, duration: fadeLength, from: deck.mixer.outputVolume, to: 0, equalPower: true)
+                if plan.technique == .echoOut {
+                    deck.delay.delayTime = 60 / fromTrack.bpm * (plan.echoBeats ?? 0.5)
+                    deck.delay.feedback = Float((plan.echoFeedback ?? 0.45) * 100)
+                    deck.delay.lowPassCutoff = 3_000
+                    deck.delay.wetDryMix = 50
+                }
+            } else {
+                release(deck) // not started yet: unschedule
+            }
+        }
+
+        // Re-flow: the target plays from its landing cue, then the planned order carries on.
+        let target = base[targetIndex]
+        let delta = incomingAt - (target.start + (plan.landing.time - target.trackFrom))
+        var newItems: [MixSchedule.Item] = []
+        for (index, item) in base.enumerated() where index >= targetIndex {
+            var moved = item
+            moved.start += delta
+            moved.end += delta
+            moved.holdAt = moved.holdAt.map { $0 + delta }
+            if index == targetIndex {
+                moved.start = incomingAt
+                moved.trackFrom = plan.landing.time
+            }
+            newItems.append(moved)
+        }
+        let keep = timeline.filter { $0.start < start && $0.end > start - 1 }
+        let passed = timeline.filter { $0.end <= start }
+        let skippedNow = timeline.filter { $0.start >= start - 0.01 }.map(\.id)
+        skippedItemIDs.formUnion(skippedNow)
+        // Items that were sounding end at the fade.
+        let faded = keep.map { item -> MixSchedule.Item in var item = item; item.end = min(item.end, start + fadeLength); return item }
+        timeline = passed + faded + newItems
+        skipEntries[newItems[0].id] = SkipEntry(fadeInSeconds: fadeIn)
+        scheduled = scheduled.filter { id in timeline.contains { $0.id == id } }
+        fillSchedule()
+    }
+
+    // MARK: Derived state for the UI
+
+    /// The main item now: the earliest sounding item (the outgoing one during a transition).
+    public var currentItem: MixSchedule.Item? {
+        timeline.filter { $0.start <= mixTime + 0.001 && $0.end > mixTime && !skippedItemIDs.contains($0.id) }.min { $0.start < $1.start }
+            ?? timeline.last { $0.start <= mixTime }
+    }
+
+    public var nextItem: MixSchedule.Item? {
+        guard let current = currentItem else { return timeline.first }
+        return timeline.first { $0.start > current.start && !skippedItemIDs.contains($0.id) }
+    }
+
+    public var currentTrack: Track? { currentItem.flatMap { manifest?.tracks[$0.trackID] } }
+    public var nextTrack: Track? { nextItem.flatMap { manifest?.tracks[$0.trackID] } }
+    public var trackPosition: Double { currentItem?.trackPosition(atMixTime: mixTime) ?? 0 }
+
+    /// The planned transition from the current item to the next, with timing.
+    public struct TransitionStatus: Sendable, Equatable {
+        public var transition: Transition
+        public var startsAt: Double
+        public var length: Double
+        public var secondsUntil: Double
+        /// 0 before it starts, 0…1 during, 1 after.
+        public var progress: Double
+        public var totalBars: Int
+        /// Bars completed (fractional) during the transition.
+        public var barPosition: Double
+    }
+
+    public var transitionStatus: TransitionStatus? {
+        guard let manifest, let current = currentItem, let next = nextItem,
+              let transition = manifest.transitions.first(where: { $0.from == current.trackID && $0.to == next.trackID }),
+              let track = manifest.tracks[current.trackID] else { return nil }
+        let bar = 60 / track.bpm * Double(track.beatgrid.beatsPerBar)
+        let length = Double(transition.lengthBars) * bar
+        let startsAt = next.start
+        let progress = min(max((mixTime - startsAt) / max(length, 0.001), 0), 1)
+        return TransitionStatus(transition: transition, startsAt: startsAt, length: length, secondsUntil: max(0, startsAt - mixTime),
+                                progress: progress, totalBars: transition.lengthBars,
+                                barPosition: progress * Double(transition.lengthBars))
+    }
+
+    /// Upcoming moments with seconds from now (planned times shift later after a pause).
+    public var upcomingMoments: [(moment: Moment, secondsUntil: Double)] {
+        guard let manifest else { return [] }
+        return timeline.compactMap { item in
+            guard let id = item.momentID, let moment = manifest.moment(id: id), item.start > mixTime else { return nil }
+            return (moment, item.start - mixTime)
+        }
+    }
+
+    public var micSeconds: Double { mic.since.map { Date.now.timeIntervalSince($0) } ?? 0 }
+
+    // MARK: Safety
+
+    /// Plays `backup/full_mix.m4a` from the current position if the engine fails. Never silence.
+    public func playBackupMix() {
+        guard let package else { return }
+        stop()
+        let url = package.resolve("backup/full_mix.m4a")
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.currentTime = mixTime
+            player.play()
+            backupPlayer = player
+            isUsingBackup = true
+            isPlaying = true
+        } catch {
+            lastError = "No backup mix in this file. Run `encore render` to make one."
+        }
+    }
+
+    private func fail(_ message: String) {
+        lastError = message
+        playBackupMix()
+    }
+
+    private func beginActivity() {
+        guard activity == nil else { return }
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .idleDisplaySleepDisabled],
+                                                         reason: "Encore is playing the party")
+    }
+
+    private func endActivity() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+}
