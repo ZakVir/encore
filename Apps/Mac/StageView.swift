@@ -1,0 +1,285 @@
+import EncoreKit
+import SwiftUI
+
+/// Shared app state: the library and the one live engine.
+@MainActor @Observable
+final class AppModel {
+    let library = LibraryStore()
+    let engine = PlaybackEngine()
+    let remote = RemoteHost()
+    var stagePartyURL: URL?
+    var showSkipPicker = false
+
+    var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
+
+    func openStage(_ party: PartyItem) {
+        guard party.url != stagePartyURL || engine.package == nil else { return }
+        guard let package = try? EncorePackage.load(from: party.url) else { return }
+        stagePartyURL = party.url
+        engine.load(package)
+        remote.start(engine: engine)
+    }
+
+    /// The Mic button: one toggle, also used by M, the menu, the menu bar and the iPhone.
+    func toggleMic() { engine.setMic(on: !engine.mic.isOn) }
+}
+
+/// Stage (B2.5): the party-night window. Mix · Lyrics · Queue, the Mic button and Emergency Skip.
+struct StageView: View {
+    @Environment(AppModel.self) private var model
+    @State private var mode: StageMode = .mix
+
+    private var engine: PlaybackEngine { model.engine }
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if let manifest = engine.manifest, let now = engine.currentTrack {
+                content(manifest: manifest, now: now)
+            } else {
+                ContentUnavailableView("Open a Party", systemImage: "music.note.list",
+                                       description: Text("Choose Open Stage on a party in the library."))
+            }
+        }
+        .sheet(isPresented: $model.showSkipPicker) {
+            if let manifest = engine.manifest, let now = engine.currentTrack {
+                SkipPickerSheet(currentTrack: now, currentPosition: engine.trackPosition,
+                                tracks: manifest.playOrder.compactMap { manifest.tracks[$0] },
+                                planner: engine.skipPlanner,
+                                onConfirm: { plan in engine.confirmSkip(plan); model.showSkipPicker = false },
+                                onCancel: { model.showSkipPicker = false })
+            }
+        }
+        .overlay(alignment: .top) { banners }
+        .navigationTitle(engine.manifest?.event.name ?? "Stage")
+    }
+
+    @ViewBuilder
+    private func content(manifest: Manifest, now: Track) -> some View {
+        let tracks = upcomingTracks(manifest)
+        switch mode {
+        case .mix:
+            StageMixView(nowPlaying: now, upNext: engine.nextTrack, transition: transitionInfo(manifest),
+                         queue: tracks, upcomingMoments: moments, elapsed: engine.trackPosition,
+                         mixStartFraction: mixStartFraction(now),
+                         isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                         micPausedElapsed: ManifestSummary.clock(engine.micSeconds), stageMode: $mode,
+                         onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                         onSkipTo: { model.showSkipPicker = true },
+                         onSkipToTrack: { track in skip(to: track.id) })
+        case .queue:
+            StageQueueView(nowPlayingTitle: now.title, nowPlayingArtist: now.artist, currentTime: engine.trackPosition,
+                           duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                           queue: queueRows(manifest), onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                           onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
+                .toolbar { modePicker }
+        case .lyrics:
+            StageLyricsView(party: model.stageParty, track: now, position: engine.trackPosition,
+                            blurProfanity: manifest.rules.lyricBlur, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                            onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                            onSkip: { model.showSkipPicker = true })
+                .toolbar { modePicker }
+        }
+    }
+
+    private var modePicker: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Picker("Stage View", selection: $mode) {
+                ForEach(StageMode.allCases) { Label($0.rawValue, systemImage: $0.systemImage).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder private var banners: some View {
+        VStack(spacing: 8) {
+            if let seconds = engine.secondsUntilSkip, let plan = engine.pendingSkip {
+                HStack(spacing: 12) {
+                    Label("\(plan.technique.displayName) to \(engine.manifest?.tracks[plan.toTrackID]?.title ?? "") in \(ManifestSummary.clock(seconds))",
+                          systemImage: "forward.fill")
+                    Button("Cancel") { engine.cancelSkip() }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .glassEffect(.regular, in: .capsule)
+            }
+            if let error = engine.lastError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    // MARK: Mapping engine → views
+
+    private func skip(to trackID: String) {
+        if let plan = engine.planSkip(to: trackID, timing: .nextBar) { engine.confirmSkip(plan) }
+    }
+
+    private func upcomingTracks(_ manifest: Manifest) -> [Track] {
+        guard let current = engine.currentItem else { return [] }
+        return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
+            .compactMap { manifest.tracks[$0.trackID] }
+    }
+
+    private var moments: [StageUpcomingMoment] {
+        engine.upcomingMoments.map { StageUpcomingMoment(id: $0.moment.id, name: $0.moment.name, countdown: "in \(ManifestSummary.clock($0.secondsUntil))") }
+    }
+
+    private func mixStartFraction(_ now: Track) -> Double {
+        guard let status = engine.transitionStatus, let current = engine.currentItem else { return 1 }
+        return min(1, max(0, current.trackPosition(atMixTime: status.startsAt) / now.duration))
+    }
+
+    private func transitionInfo(_ manifest: Manifest) -> StageTransitionInfo? {
+        guard let status = engine.transitionStatus,
+              let from = manifest.tracks[status.transition.from], let to = manifest.tracks[status.transition.to] else { return nil }
+        let countdown = status.progress > 0 ? "\(Int((1 - status.progress) * status.length))s left" : ManifestSummary.clock(status.secondsUntil)
+        return StageTransitionInfo(countdownText: countdown, progress: status.progress,
+                                   techniqueName: status.transition.technique.displayName,
+                                   detailText: "\(status.transition.lengthBars) bars",
+                                   fromKey: from.camelot, toKey: to.camelot, fromBPM: Int(from.bpm), toBPM: Int(to.bpm))
+    }
+
+    private func queueRows(_ manifest: Manifest) -> [StageQueueView.QueueRow] {
+        let current = engine.currentItem
+        let items = engine.timeline.filter { $0.momentID == nil }
+        return items.enumerated().compactMap { index, item in
+            guard let track = manifest.tracks[item.trackID] else { return nil }
+            let next = index + 1 < items.count ? items[index + 1] : nil
+            let transition = next.flatMap { n in manifest.transitions.first { $0.from == item.trackID && $0.to == n.trackID } }
+            return StageQueueView.QueueRow(id: item.id, index: index, title: track.title, artist: track.artist, duration: item.duration,
+                                           isPlaying: item.id == current?.id, isSkipped: engine.skippedItemIDs.contains(item.id),
+                                           transitionLabel: transition.map { "\($0.technique.displayName) · \($0.lengthBars) bars" })
+        }
+    }
+}
+
+/// Stage › Lyrics: big art and transport on the left, huge synced lyrics on the right (profanity blurred).
+struct StageLyricsView: View {
+    let party: PartyItem?
+    let track: Track
+    let position: Double
+    let blurProfanity: Bool
+    let isPlaying: Bool
+    let isMicOn: Bool
+    let onTogglePlay: () -> Void
+    let onToggleMic: () -> Void
+    let onSkip: () -> Void
+
+    @State private var lyrics: LyricsFile?
+
+    var body: some View {
+        HStack(spacing: 48) {
+            VStack(spacing: 20) {
+                CoverImage(url: track.art.flatMap { party?.url.appending(path: $0) })
+                    .frame(width: 320, height: 320)
+                    .clipShape(.rect(cornerRadius: 16))
+                    .shadow(radius: 20, y: 10)
+                VStack(spacing: 4) {
+                    Text(track.title).font(.title2.bold())
+                    Text(track.artist).font(.title3).foregroundStyle(.secondary)
+                }
+                GlassEffectContainer {
+                    HStack(spacing: 16) {
+                        Button(isMicOn ? "Resume Music" : "Mic", systemImage: "mic.fill", action: onToggleMic)
+                            .buttonStyle(.glassProminent)
+                            .tint(isMicOn ? .red : nil)
+                        Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: onTogglePlay)
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.glass)
+                        Button("Skip To…", systemImage: "forward.fill", action: onSkip)
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.glass)
+                    }
+                    .controlSize(.extraLarge)
+                }
+            }
+            .frame(width: 360)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        ForEach(Array((lyrics?.lines ?? []).enumerated()), id: \.offset) { index, line in
+                            let isCurrent = position >= line.start && position < line.end
+                            LyricLine(line: line, blur: blurProfanity)
+                                .font(.system(size: 44, weight: .bold))
+                                .foregroundStyle(isCurrent ? .primary : .tertiary)
+                                .id(index)
+                                .animation(.easeOut(duration: 0.3), value: isCurrent)
+                        }
+                    }
+                    .padding(.vertical, 200)
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: currentLine) { _, line in
+                    if let line { withAnimation(.smooth) { proxy.scrollTo(line, anchor: .center) } }
+                }
+                .overlay {
+                    if lyrics?.lines.isEmpty ?? true {
+                        ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
+                    }
+                }
+            }
+        }
+        .padding(48)
+        .task(id: track.id) { lyrics = loadLyrics() }
+    }
+
+    private var currentLine: Int? { lyrics?.lines.lastIndex { position >= $0.start } }
+
+    private func loadLyrics() -> LyricsFile? {
+        guard let path = track.lyrics, let url = party?.url.appending(path: path),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? EncoreCoding.decoder().decode(LyricsFile.self, from: data)
+    }
+}
+
+/// A lyric line with profanity spans blurred (B2.5 Lyrics).
+struct LyricLine: View {
+    let line: LyricsFile.Line
+    let blur: Bool
+
+    var body: some View {
+        if blur, !line.profanity.isEmpty {
+            let pieces = split()
+            HStack(spacing: 0) {
+                ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+                    Text(piece.text).blur(radius: piece.isProfane ? 10 : 0)
+                        .accessibilityHidden(piece.isProfane)
+                }
+            }
+        } else {
+            Text(line.text)
+        }
+    }
+
+    private func split() -> [(text: String, isProfane: Bool)] {
+        var result: [(String, Bool)] = []
+        let characters = Array(line.text)
+        var cursor = 0
+        for span in line.profanity.sorted(by: { $0.location < $1.location }) {
+            let start = min(max(span.location, cursor), characters.count)
+            let end = min(start + span.length, characters.count)
+            if start > cursor { result.append((String(characters[cursor..<start]), false)) }
+            if end > start { result.append((String(characters[start..<end]), true)) }
+            cursor = end
+        }
+        if cursor < characters.count { result.append((String(characters[cursor...]), false)) }
+        return result
+    }
+}
+
+struct CoverImage: View {
+    let url: URL?
+
+    var body: some View {
+        if let url, let image = NSImage(contentsOf: url) {
+            Image(nsImage: image).resizable().scaledToFill()
+        } else {
+            Rectangle().fill(.quaternary).overlay { Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary) }
+        }
+    }
+}

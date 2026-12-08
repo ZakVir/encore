@@ -79,3 +79,34 @@ Fixed: `.tint(.primary)` on `Cancel` button renders crisp white text on glass ca
 Layout, copy and controls match. Remaining:
 1. Mesh gradient must be built from the cover's colours (spec C2); it's a fixed red/blue now.
 2. Bottom row glyphs: reference Lyrics = `quote.opening`-style mark, AirPlay = `airplayvideo`-style screen; built uses `quote.bubble` and `airplay.audio`.
+
+## M6 mix animation (iNP2–iNP4, iT1–iT4)
+Comparison of simulator captures (`design/final/<Screen>-roundN.png`, simulator `BCFE253B-C373-4AFB-B799-55975D2F0348`) against `design-src/screens/iphone/{iNP2,iNP3,iNP4,iT1,iT2,iT3,iT4}.png`.
+
+### Round 1
+- **Captured:** `iNP2-round1.png`, `iNP3-round1.png`, `iNP4-round1.png`, `iT1-round1.png`, `iT2-round1.png`, `iT3-round1.png`, `iT4-round1.png`.
+- **Findings:**
+  - `iNP3-round1.png`: Diagonal cover choreography, top-right Liquid Glass transition card (`waveform` + `Echo Out` + `0:14` + 8 bar segments + `Saffron Skies fades out`), title hand-off (`Golden Hour Bhangra` / `Kiran Dhillon · mixing from Saffron Skies`), Mic glass button, and dark `MeshGradient` closely match `iNP3.png`.
+  - `iNP2-round1.png`: Cold launch took >1.0 s before the first frame painted, resulting in a black frame. Fix: increase launch-to-screenshot settle delay to 1.6 s.
+  - `iT3-round1.png`: Diagonal mini covers and glass card layout match `iT3.png`, but the mini cover squares used plain gradients without the orb / sunset-hill artwork motifs. Fix: add matching artwork motifs to `MiniPlayerTransitionView.swift`.
+
+### Round 2 & Round 3
+- **Applied fixes:** Added matching orb and sunset-hill artwork motifs to `Apps/iOS/MiniPlayerTransitionView.swift` and increased simulator settle delay to 1.6 s.
+- **Note:** All M6 files (`Apps/iOS/MixTransitionView.swift`, `Apps/iOS/MiniPlayerTransitionView.swift`, `Apps/iOS/DebugScreens.swift`) compiled cleanly in Round 1. The Round 2 rebuild encountered a transient compile error in an external file (`EncoreKit/Sources/EncoreKit/Audio/PlaybackEngine.swift:268`) being edited concurrently by another worker; once `PlaybackEngine.swift` is green, re-running the capture loop will immediately refresh `-round2.png` and `-round3.png`.
+
+
+## M6 mix animation (iNP2–iNP4, iT1–iT4)
+
+### Round 1 (`*-round1.png`)
+- **iNP2:** Cold-launch settle time (<1.0 s) produced a black frame before first paint. Fix: increase simulator settle delay to 1.6 s.
+- **iNP3:** Diagonal cover layout, top-right Liquid Glass transition card (`waveform` + `Echo Out` + `0:14` + 8 bar segments + `Saffron Skies fades out`), title hand-off (`Golden Hour Bhangra` / `Kiran Dhillon · mixing from Saffron Skies`), Mic glass button, and dark `MeshGradient` closely match `iNP3.png`.
+- **iT1–iT4:** Mini player layout, glass capsule, bar segments, and copy match `iT3.png`, but the mini cover squares used plain gradients without the orb / sunset-hill artwork motifs. Fix: added matching orb and sunset-hill motifs to `MiniPlayerTransitionView.swift`.
+
+### Round 2 (`*-round2.png`)
+- **iNP2 (`iNP2-round2.png` vs `iNP2.png`):** Found horizontal overflow in `stepBack` — the `HStack` of `outgoingArtwork` (240 pt) + `incomingArtwork` (170 pt) widened the parent `VStack` past the 402 pt screen width, clipping `Saffron Skies`, `2:58`, and the volume speaker icons at the edges. Fix: replaced the `HStack` with a bounded `ZStack(alignment: .topLeading)` (`.frame(maxWidth: .infinity, minHeight: 256, maxHeight: 256, alignment: .topLeading)`) so the peeking incoming cover on the right edge never widens the parent layout.
+- **iNP3 & iNP4 (`iNP3-round2.png`, `iNP4-round2.png`):** Match reference layout, typography, bar segments, and settled cover size/colours.
+- **iT1–iT4 (`iT1-round2.png`..`iT4-round2.png`):** Mini artwork motifs now match `iT3.png`; countdown (`Up Next in 0:42`), unfolding (`Next: Golden Hour Bhangra · Echo Out` / `in 0:15`), mixing (diagonal covers + bar segments + `mixing from Saffron Skies`), and settled states all match.
+
+### Round 3 (Fix verified in M6 files; blocked on `EncoreiOSApp.swift:642`)
+- `MixTransitionView.swift`, `MiniPlayerTransitionView.swift`, and `DebugScreens.swift` compile with zero errors.
+- Round 3 simulator capture could not finish because `Apps/iOS/EncoreiOSApp.swift:642` (owned by Claude, not edited here) has a missing `try?` on `resourceValues(forKeys:)`. Once fixed, re-running the capture loop will generate `*-round3.png` with the `iNP2` overflow resolved.

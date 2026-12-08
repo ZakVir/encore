@@ -1,0 +1,234 @@
+import AVFoundation
+import EncoreKit
+import Foundation
+import Network
+import Observation
+import UIKit
+
+/// The iPhone's state, in one of two modes (C1):
+/// - **Remote for Mac** (party night): mirrors the Mac's state and sends commands; the Mac is the source of truth.
+/// - **Play on iPhone**: plays a `.encore` with the same engine.
+/// Every screen reads from here, so they behave the same in both modes.
+@MainActor @Observable
+final class PhoneModel {
+    enum Mode: Equatable { case local, remote }
+
+    let library = LibraryStore()
+    let engine = PlaybackEngine()
+    let remote = RemoteClient()
+
+    private(set) var mode: Mode = .local
+    private(set) var connection: RemoteConnectionState = .disconnected
+    private(set) var discoveredMacs: [DiscoveredMac] = []
+    private(set) var connectedMacName: String?
+    var lastMacHost: String {
+        get { UserDefaults.standard.string(forKey: "remote.lastHost") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "remote.lastHost") }
+    }
+    var pairingCode: String {
+        get { UserDefaults.standard.string(forKey: "remote.pairingCode") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "remote.pairingCode") }
+    }
+
+    // Remote mirror (from the Mac's `state` messages).
+    private var remoteNowID: String?
+    private var remoteNextID: String?
+    private var remotePosition: Double = 0
+    private var remotePositionAt = Date.now
+    private var remotePlaying = false
+    private var remoteMic = MicState()
+    private var remotePartyName: String?
+    private var remoteTransition: (id: String, bar: Int, total: Int, started: Bool)?
+    private(set) var remoteSkipPlan: SkipPlan?
+
+    @ObservationIgnored private var listeners: [Task<Void, Never>] = []
+
+    init() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+        listeners.append(Task { [weak self] in
+            guard let self else { return }
+            for await macs in remote.discoveredMacs { self.discoveredMacs = macs }
+        })
+        listeners.append(Task { [weak self] in
+            guard let self else { return }
+            for await message in remote.serverMessages { self.handle(message) }
+        })
+        listeners.append(Task { [weak self] in
+            while !Task.isCancelled {
+                if let self { self.connection = self.remote.connectionState
+                    if self.connection == .connected { self.remote.sendPing() } }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        })
+    }
+
+    // MARK: Party
+
+    /// The party on screen: the Mac's party in remote mode (matched by name), else the loaded or first local party.
+    var party: PartyItem? {
+        if mode == .remote, let name = remotePartyName, let match = library.parties.first(where: { $0.name == name }) { return match }
+        if let url = engine.package?.url, let loaded = library.parties.first(where: { $0.url == url }) { return loaded }
+        return library.parties.first
+    }
+
+    var manifest: Manifest? { party?.manifest }
+
+    func ensureLoaded() {
+        guard mode == .local, engine.package == nil, let party, let package = try? EncorePackage.load(from: party.url) else { return }
+        engine.load(package)
+    }
+
+    // MARK: Now playing
+
+    var nowTrack: Track? {
+        if mode == .remote { return remoteNowID.flatMap { manifest?.tracks[$0] } }
+        ensureLoaded()
+        return engine.currentTrack ?? manifest?.playOrder.first.flatMap { manifest?.tracks[$0] }
+    }
+
+    var nextTrack: Track? {
+        if mode == .remote { return remoteNextID.flatMap { manifest?.tracks[$0] } }
+        return engine.nextTrack
+    }
+
+    var position: Double {
+        if mode == .remote { return remotePosition + (remotePlaying ? Date.now.timeIntervalSince(remotePositionAt) : 0) }
+        return engine.trackPosition
+    }
+
+    var isPlaying: Bool { mode == .remote ? remotePlaying : engine.isPlaying }
+    var mic: MicState { mode == .remote ? remoteMic : engine.mic }
+    var micSeconds: Double { mic.since.map { Date.now.timeIntervalSince($0) } ?? 0 }
+
+    /// "Echo Out" and seconds until the next planned mix.
+    var upcomingTransition: (style: String, secondsUntil: Double)? {
+        guard let manifest, let now = nowTrack, let next = nextTrack,
+              let transition = manifest.transitions.first(where: { $0.from == now.id && $0.to == next.id }) else { return nil }
+        if mode == .local, let status = engine.transitionStatus { return (transition.technique.displayName, status.secondsUntil) }
+        guard let outTime = now.time(ofBar: transition.outBar) else { return (transition.technique.displayName, 0) }
+        return (transition.technique.displayName, max(0, outTime - position))
+    }
+
+    /// Bars done (fractional) and total during a mix, for the signature animation; nil outside a transition.
+    var mixProgress: (barPosition: Double, totalBars: Int)? {
+        if mode == .local, let status = engine.transitionStatus, status.progress > 0, status.progress < 1 {
+            return (status.barPosition, status.totalBars)
+        }
+        if mode == .remote, let t = remoteTransition, t.started { return (Double(t.bar), t.total) }
+        return nil
+    }
+
+    var upcomingQueue: [Track] {
+        guard let manifest else { return [] }
+        if mode == .local {
+            ensureLoaded()
+            guard let current = engine.currentItem else { return manifest.playOrder.dropFirst().compactMap { manifest.tracks[$0] } }
+            return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
+                .compactMap { manifest.tracks[$0.trackID] }
+        }
+        let order = manifest.playOrder
+        guard let id = remoteNowID, let index = order.firstIndex(of: id) else { return order.compactMap { manifest.tracks[$0] } }
+        return order[(index + 1)...].compactMap { manifest.tracks[$0] }
+    }
+
+    // MARK: Controls (same in both modes)
+
+    func togglePlayPause() {
+        if mode == .remote { remote.send(isPlaying ? .pause : .play); remotePlaying.toggle() } else { ensureLoaded(); engine.togglePlayPause() }
+    }
+
+    /// The Mic button: sends the desired state, never "toggle".
+    func setMic(on: Bool) {
+        if mode == .remote {
+            remote.send(.mic(on: on))
+            remoteMic = on ? MicState(isOn: true, since: .now, reason: .button) : MicState()
+        } else {
+            ensureLoaded()
+            if !engine.isPlaying, !engine.mic.isOn, !on { return }
+            engine.setMic(on: on)
+        }
+    }
+
+    func toggleMic() { setMic(on: !mic.isOn) }
+
+    func skipPlans(to target: Track) -> [SkipTiming: SkipPlan] {
+        guard let manifest, let now = nowTrack else { return [:] }
+        let planner = SkipPlanner()
+        return Dictionary(uniqueKeysWithValues: SkipTiming.allCases.compactMap { timing in
+            (try? planner.plan(manifest: manifest, from: now.id, at: position, to: target.id, timing: timing)).map { (timing, $0) }
+        })
+    }
+
+    func skip(to target: Track, timing: SkipTiming) {
+        if mode == .remote {
+            remote.send(.skip(to: target.id, timing: timing))
+        } else if let plan = engine.planSkip(to: target.id, timing: timing) {
+            engine.confirmSkip(plan)
+        }
+    }
+
+    func cancelSkip() { mode == .remote ? remote.send(.cancelSkip) : engine.cancelSkip() }
+
+    func setVolume(_ volume: Double) {
+        if mode == .remote { remote.send(.setVolume(volume)) } else { engine.volume = Float(volume) }
+    }
+
+    // MARK: Connecting to the Mac (C4)
+
+    func startBrowsing() { remote.startBrowsing() }
+
+    func connect(to mac: DiscoveredMac) {
+        engine.pause()
+        mode = .remote
+        connectedMacName = mac.name
+        remote.connect(to: mac.endpoint, deviceName: UIDevice.current.name, pairingCode: pairingCode.isEmpty ? nil : pairingCode)
+    }
+
+    /// The manual fallback: "Connect by IP".
+    func connect(host: String, port: UInt16 = 52_100) {
+        engine.pause()
+        mode = .remote
+        connectedMacName = host
+        lastMacHost = host
+        let parts = host.split(separator: ":")
+        let address = String(parts.first ?? "")
+        let explicitPort = parts.count > 1 ? UInt16(parts[1]) ?? port : port
+        remote.connect(host: address, port: explicitPort, deviceName: UIDevice.current.name, pairingCode: pairingCode.isEmpty ? nil : pairingCode)
+    }
+
+    func disconnect() {
+        remote.disconnect()
+        mode = .local
+        connectedMacName = nil
+    }
+
+    private func handle(_ message: ServerMessage) {
+        switch message {
+        case let .state(nowTrackID, nextTrackID, position, _, _, isPlaying, _, _):
+            remoteNowID = nowTrackID
+            remoteNextID = nextTrackID
+            remotePosition = position
+            remotePositionAt = .now
+            remotePlaying = isPlaying
+        case .mic(let state):
+            remoteMic = state
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .manifestChanged(let name):
+            remotePartyName = name
+        case let .transitionUpcoming(id, bar, total):
+            remoteTransition = (id, bar, total, false)
+        case let .transitionStarted(id, bar, total), let .transitionBar(id, bar, total):
+            remoteTransition = (id, bar, total, true)
+        case .transitionFinished:
+            remoteTransition = nil
+        case .skipPlan(let plan):
+            remoteSkipPlan = plan
+        case .skipFinished:
+            remoteSkipPlan = nil
+        case .pairingResult(let accepted, let reason):
+            if !accepted { connection = .failed(reason ?? "The Mac didn’t accept the pairing code.") }
+        default:
+            break
+        }
+    }
+}

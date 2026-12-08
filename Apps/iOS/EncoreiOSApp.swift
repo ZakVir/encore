@@ -1,16 +1,27 @@
 import EncoreKit
+import Network
 import SwiftUI
 
 @main
 struct EncoreiOSApp: App {
-    @State private var library = LibraryStore()
+    @State private var model = PhoneModel()
+    private var library: LibraryStore { model.library }
 
     var body: some Scene {
         WindowGroup {
-            RootTabView()
-                .environment(library)
-                .tint(.pink)
-                .task { await library.rescan() }
+            if let screen = DebugScreens.requestedScreen {
+                DebugScreens(name: screen)
+            } else {
+                RootTabView()
+                    .environment(library)
+                    .environment(model)
+                    .tint(.pink)
+                    .task {
+                        await library.rescan()
+                        library.startWatching()
+                    }
+                    .onOpenURL { url in Task { try? await library.importMix(at: url) } }
+            }
         }
     }
 }
@@ -19,27 +30,28 @@ enum NowPlayingMode {
     case player, lyrics, queue
 }
 
-/// The Music-style shell (C2). Now Playing, the mini player and the mix animation arrive in M5–M6.
+/// The Music-style shell (C2): tabs, the mini player accessory and Now Playing, all driven by `PhoneModel`.
 struct RootTabView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(PhoneModel.self) private var model
     @State private var search = ""
     @State private var selectedTab = 0
     @State private var showNowPlaying = false
     @State private var nowPlayingMode: NowPlayingMode = .player
     @State private var skipTarget: Track?
     @State private var didApplyLaunchScreen = false
-    // UI state until the live engine and Mac connection arrive (M2, M7).
-    @State private var isPlaying = true
-    @State private var micOn = false
     @State private var volume = 0.68
-    @State private var playbackPosition: Double = 24
 
-    private var party: PartyItem? { library.parties.first }
-    private var manifest: Manifest? { party?.manifest }
+    private var party: PartyItem? { model.party }
+    private var manifest: Manifest? { model.manifest }
+    private var isPlaying: Bool { model.isPlaying }
+    private var micOn: Bool { model.mic.isOn }
+    private var playbackPosition: Double { model.position }
 
+    /// The current track first, then what's coming (the order the screens show).
     private var tracks: [Track] {
-        guard let manifest else { return [] }
-        return manifest.playOrder.compactMap { manifest.tracks[$0] }
+        guard let now = model.nowTrack else { return [] }
+        return [now] + model.upcomingQueue
     }
 
     var body: some View {
@@ -65,10 +77,12 @@ struct RootTabView: View {
                                    nowPlayingMode = .player
                                    showNowPlaying = true
                                },
-                               onPlayPause: { isPlaying.toggle() },
-                               onMicToggle: { micOn.toggle() })
+                               onPlayPause: model.togglePlayPause,
+                               onMicToggle: model.toggleMic)
+                    .sensoryFeedback(.impact(weight: .light), trigger: micOn)
             }
         }
+        .onChange(of: volume) { _, value in model.setVolume(value) }
         .sheet(isPresented: $showNowPlaying) {
             if let party, let manifest, let now = tracks.first {
                 nowPlayingSheet(party: party, manifest: manifest, now: now)
@@ -107,15 +121,15 @@ struct RootTabView: View {
                     duration: now.duration,
                     isPlaying: isPlaying,
                     micOn: micOn,
-                    micElapsed: 24,
+                    micElapsed: model.micSeconds,
                     nextSongTitle: next?.title,
-                    nextTransitionStyle: nextTransition?.technique.displayName ?? "Echo Out",
-                    secondsUntilMix: 42,
+                    nextTransitionStyle: model.upcomingTransition?.style ?? nextTransition?.technique.displayName,
+                    secondsUntilMix: model.upcomingTransition?.secondsUntil,
                     volume: $volume,
-                    onPlayPause: { isPlaying.toggle() },
-                    onMicToggle: { micOn.toggle() },
-                    onSkip: { if let next { skipTarget = next } },
-                    onSeek: { playbackPosition = $0 },
+                    onPlayPause: model.togglePlayPause,
+                    onMicToggle: model.toggleMic,
+                    onSkip: { nowPlayingMode = .queue },
+                    onSeek: { _ in },
                     onLyrics: { nowPlayingMode = .lyrics },
                     onAirPlay: {},
                     onQueue: { nowPlayingMode = .queue },
@@ -130,7 +144,7 @@ struct RootTabView: View {
                     lyrics: loadLyrics(party: party, track: now),
                     currentTime: playbackPosition,
                     blurProfanity: manifest.rules.lyricBlur,
-                    onSeek: { playbackPosition = $0 },
+                    onSeek: { _ in },
                     onCloseLyrics: { nowPlayingMode = .player },
                     onAirPlay: {},
                     onQueue: { nowPlayingMode = .queue },
@@ -153,12 +167,8 @@ struct RootTabView: View {
             }
         }
         .sheet(item: $skipTarget) { target in
-            let planner = SkipPlanner()
-            let pos = min(playbackPosition, max(0, now.duration - 10))
-            let plans: [SkipTiming: SkipPlan] = Dictionary(uniqueKeysWithValues: SkipTiming.allCases.compactMap { timing in
-                guard let plan = try? planner.plan(manifest: manifest, from: now.id, at: pos, to: target.id, timing: timing) else { return nil }
-                return (timing, plan)
-            })
+            let pos = playbackPosition
+            let plans = model.skipPlans(to: target)
             let secondsUntil: [SkipTiming: Double] = plans.mapValues { max(0, $0.startTime - pos) }
 
             SkipSheet(
@@ -167,7 +177,10 @@ struct RootTabView: View {
                 plans: plans,
                 secondsUntil: secondsUntil,
                 targetArtURL: target.art.map { party.url.appending(path: $0) },
-                onSkip: { _ in skipTarget = nil },
+                onSkip: { timing in
+                    model.skip(to: target, timing: timing)
+                    skipTarget = nil
+                },
                 onCancel: { skipTarget = nil }
             )
             .tint(.pink)
@@ -485,16 +498,184 @@ struct MomentsTabView: View {
     }
 }
 
+/// The Mac tab (frame iConnect, spec C4): connection card, mode switch, mixes on this iPhone, and connecting.
 struct MacView: View {
+    @Environment(PhoneModel.self) private var model
+    @Environment(LibraryStore.self) private var library
+    @State private var manualHost = ""
+    @State private var showImporter = false
+
     var body: some View {
+        @Bindable var model = model
         List {
             Section {
-                Label("Not Connected", systemImage: "macbook")
+                HStack(spacing: 14) {
+                    Image(systemName: "display")
+                        .font(.title3)
+                        .frame(width: 40, height: 40)
+                        .background(.quaternary, in: .rect(cornerRadius: 10))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.connectedMacName ?? "No Mac Connected").font(.headline)
+                        Text(statusDetail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if model.mode == .remote {
+                        Label(statusLabel, systemImage: "circle.fill")
+                            .labelStyle(StatusLabelStyle(color: statusColor))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Picker("Mode", selection: modeBinding) {
+                    Text("Remote for Mac").tag(PhoneModel.Mode.remote)
+                    Text("Play on iPhone").tag(PhoneModel.Mode.local)
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
             } footer: {
-                Text("Connecting to your Mac over the party Wi-Fi arrives in milestone M7. See the Party Network guide.")
+                Text(model.mode == .remote
+                     ? "Music plays through the Mac's speakers. This iPhone shows what's playing and what's coming, and has the Mic button for announcements."
+                     : "This iPhone plays the mix itself, for small parties or when no Mac is around.")
+            }
+
+            if model.mode == .local || model.connection != .connected {
+                Section("Find Your Mac") {
+                    if model.discoveredMacs.isEmpty {
+                        Label("Looking for Encore on this Wi-Fi…", systemImage: "antenna.radiowaves.left.and.right")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(model.discoveredMacs) { mac in
+                        Button { model.connect(to: mac) } label: {
+                            Label(mac.name, systemImage: "display")
+                        }
+                    }
+                    TextField("Pairing Code (shown on the Mac)", text: $model.pairingCode)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                    HStack {
+                        TextField("Connect by IP, e.g. 192.168.8.20", text: $manualHost)
+                            .keyboardType(.numbersAndPunctuation)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                        Button("Connect") { model.connect(host: manualHost) }
+                            .disabled(manualHost.isEmpty)
+                    }
+                }
+                Section {
+                    NetworkCheckRow()
+                } header: {
+                    Text("Party Network")
+                } footer: {
+                    Text("Join the travel router's main Wi-Fi on both devices, not a Guest network. If they can't see each other, turn off client isolation on the router or switch it to router mode.")
+                }
+            }
+
+            Section("Mixes on This iPhone") {
+                ForEach(library.parties) { party in
+                    HStack(spacing: 14) {
+                        ArtImage(url: party.manifest?.playOrder.first.flatMap { party.manifest?.tracks[$0]?.art }.map { party.url.appending(path: $0) })
+                            .frame(width: 40, height: 40)
+                            .clipShape(.rect(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(party.name)
+                            Text(sizeText(party.url)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                }
+                Button("Import from Files…") { showImporter = true }
+                Button("Sync with Mac Now") {}
+                    .disabled(model.connection != .connected)
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Mac")
+        .onAppear {
+            model.startBrowsing()
+            if manualHost.isEmpty { manualHost = model.lastMacHost }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.init(exportedAs: "app.encore.mix"), .init(exportedAs: "app.encore.mix-zipped")]) { result in
+            guard case .success(let url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            Task {
+                try? await library.importMix(at: url)
+                if access { url.stopAccessingSecurityScopedResource() }
+            }
+        }
+    }
+
+    private var modeBinding: Binding<PhoneModel.Mode> {
+        Binding { model.mode } set: { mode in
+            if mode == .local { model.disconnect() } else if let mac = model.discoveredMacs.first { model.connect(to: mac) }
+            else if !model.lastMacHost.isEmpty { model.connect(host: model.lastMacHost) }
+        }
+    }
+
+    private var statusLabel: String {
+        switch model.connection {
+        case .connected: "Connected"
+        case .connecting: "Connecting…"
+        case .reconnecting: "Reconnecting…"
+        case .failed: "Can't Connect"
+        case .disconnected: "Not Connected"
+        }
+    }
+
+    private var statusColor: Color {
+        switch model.connection {
+        case .connected: .green
+        case .connecting, .reconnecting: .orange
+        default: .red
+        }
+    }
+
+    private var statusDetail: String {
+        if model.mode == .local { return model.isPlaying ? "Playing on this iPhone" : "Not connected" }
+        if case .failed(let reason) = model.connection { return reason }
+        return model.isPlaying ? "Encore is playing" : "Encore is ready"
+    }
+
+    private func sizeText(_ url: URL) -> String {
+        let size = (FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])?
+            .compactMap { (try? ($0 as? URL)?.resourceValues(forKeys: [.fileSizeKey]))??.fileSize }.reduce(0, +)) ?? 0
+        return "On this iPhone · " + ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+}
+
+struct StatusLabelStyle: LabelStyle {
+    let color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.font(.system(size: 8)).foregroundStyle(color)
+            configuration.title
+        }
+    }
+}
+
+/// "Party network" check (C4): which network this iPhone is on and whether it's Wi-Fi.
+struct NetworkCheckRow: View {
+    @State private var status = "Checking…"
+
+    var body: some View {
+        LabeledContent("This iPhone", value: status)
+            .task {
+                let monitor = NWPathMonitor()
+                for await path in monitor.paths() {
+                    status = path.status != .satisfied ? "No network"
+                        : path.usesInterfaceType(.wifi) ? "On Wi-Fi" : "Not on Wi-Fi (join the party router)"
+                }
+            }
+    }
+}
+
+private extension NWPathMonitor {
+    func paths() -> AsyncStream<NWPath> {
+        AsyncStream { continuation in
+            pathUpdateHandler = { continuation.yield($0) }
+            start(queue: DispatchQueue(label: "app.encore.network-check"))
+            continuation.onTermination = { [weak self] _ in self?.cancel() }
+        }
     }
 }

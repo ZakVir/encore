@@ -127,6 +127,17 @@ public final class PlaybackEngine {
     }
 
     public var manifest: Manifest? { package?.manifest }
+
+    /// Hot-swaps an edited manifest (Studio) without stopping playback. Pieces not yet scheduled
+    /// render from the new plan; anything already sounding finishes as rendered.
+    public func update(manifest: Manifest) {
+        guard let current = package else { return }
+        package = EncorePackage(url: current.url, manifest: manifest)
+        let fresh = MixSchedule(manifest: manifest).items
+        guard skippedItemIDs.isEmpty, fresh.count == timeline.count else { return }
+        let started = Set(timeline.filter { $0.start <= mixTime + Self.lookahead }.map(\.id))
+        timeline = fresh.map { item in started.contains(item.id) ? (timeline.first { $0.id == item.id } ?? item) : item }
+    }
     public var totalDuration: Double { timeline.map(\.end).max() ?? 0 }
 
     // MARK: Transport

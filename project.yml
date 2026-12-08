@@ -43,6 +43,8 @@ targets:
     dependencies:
       - package: EncoreKit
         product: EncoreKit
+      - target: EncoreWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.encore.ios
@@ -51,6 +53,24 @@ targets:
         INFOPLIST_FILE: Apps/iOS/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  EncoreWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.1"
+    sources:
+      - Apps/Widgets
+      - Apps/Shared/EncoreActivityAttributes.swift
+      - Apps/Shared/MicIntents.swift
+    dependencies:
+      - package: EncoreKit
+        product: EncoreKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.encore.ios.widgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Apps/Widgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
 schemes:
   EncoreMac:
     build:

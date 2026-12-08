@@ -1,0 +1,157 @@
+import EncoreKit
+import SwiftUI
+
+/// Studio (B2.6): the timeline and waveforms, plus an inspector that edits the selected transition.
+/// Every edit is written back into the `.encore` (rolling backups), with undo/redo and Re-render.
+struct StudioEditor: View {
+    let party: PartyItem
+    @Environment(AppModel.self) private var model
+    @State private var manifest: Manifest?
+    @State private var original: Manifest?
+    @State private var selectedTransitionID: String?
+    @State private var undoStack: [Manifest] = []
+    @State private var redoStack: [Manifest] = []
+    @State private var showInspector = true
+    @State private var isRendering = false
+    @State private var saveError: String?
+
+    var body: some View {
+        StudioView(party: currentParty, onUndo: undo, onRedo: redo, onRerender: rerender)
+            .inspector(isPresented: $showInspector) {
+                inspector
+                    .inspectorColumnWidth(min: 300, ideal: 340, max: 420)
+            }
+            .toolbar {
+                ToolbarItemGroup {
+                    Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
+                        .disabled(undoStack.isEmpty)
+                        .keyboardShortcut("z")
+                    Button("Redo", systemImage: "arrow.uturn.forward", action: redo)
+                        .disabled(redoStack.isEmpty)
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                }
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    Button(rerenderTitle, systemImage: "waveform.badge.plus", action: rerender)
+                        .buttonStyle(.glassProminent)
+                        .disabled(dirtyCount == 0 || isRendering)
+                }
+                ToolbarItem {
+                    Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
+                }
+            }
+            .task(id: party.url) { load() }
+            .alert("Couldn’t Save", isPresented: .constant(saveError != nil)) {
+                Button("OK") { saveError = nil }
+            } message: { Text(saveError ?? "") }
+    }
+
+    private var currentParty: PartyItem {
+        guard let manifest else { return party }
+        return PartyItem(url: party.url, manifest: manifest, report: party.report, loadError: nil)
+    }
+
+    private var dirtyCount: Int { manifest?.transitions.filter(\.dirty).count ?? 0 }
+    private var rerenderTitle: String { isRendering ? "Rendering…" : "Re-render \(dirtyCount) Changes" }
+
+    @ViewBuilder private var inspector: some View {
+        if let manifest {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Transition", selection: $selectedTransitionID) {
+                    ForEach(manifest.transitions) { transition in
+                        Text("\(manifest.tracks[transition.from]?.title ?? transition.from) → \(manifest.tracks[transition.to]?.title ?? transition.to)")
+                            .tag(Optional(transition.id))
+                    }
+                }
+                .padding(.horizontal)
+                if let index = manifest.transitions.firstIndex(where: { $0.id == selectedTransitionID }) {
+                    TransitionInspector(transition: binding(for: index), onReset: { reset(index) }, onPreview: {})
+                } else {
+                    ContentUnavailableView("No Transition Selected", systemImage: "slider.horizontal.3")
+                }
+            }
+            .padding(.top)
+        }
+    }
+
+    // MARK: Editing
+
+    private func load() {
+        guard let package = try? EncorePackage.load(from: party.url) else { return }
+        manifest = package.manifest
+        original = package.manifest
+        selectedTransitionID = package.manifest.transitions.first?.id
+        undoStack = []
+        redoStack = []
+    }
+
+    private func binding(for index: Int) -> Binding<EncoreKit.Transition> {
+        Binding {
+            manifest?.transitions[index] ?? original!.transitions[index]
+        } set: { newValue in
+            guard var updated = manifest, updated.transitions[index] != newValue, !updated.transitions[index].locked || !newValue.locked else { return }
+            var value = newValue
+            value.dirty = true
+            value.qc = QCResult(status: .unchecked, notes: ["Edited in Studio"])
+            updated.transitions[index] = value
+            commit(updated)
+        }
+    }
+
+    private func reset(_ index: Int) {
+        guard var updated = manifest, let original, index < original.transitions.count else { return }
+        updated.transitions[index] = original.transitions[index]
+        commit(updated)
+    }
+
+    private func commit(_ updated: Manifest) {
+        if let manifest { undoStack.append(manifest) }
+        redoStack = []
+        manifest = updated
+        save()
+    }
+
+    private func undo() {
+        guard let previous = undoStack.popLast(), let manifest else { return }
+        redoStack.append(manifest)
+        self.manifest = previous
+        save()
+    }
+
+    private func redo() {
+        guard let next = redoStack.popLast(), let manifest else { return }
+        undoStack.append(manifest)
+        self.manifest = next
+        save()
+    }
+
+    /// Writes the edit into the `.encore` (atomic, with a rolling backup) and hot-swaps it into the engine.
+    private func save() {
+        guard let manifest else { return }
+        do {
+            try EncorePackage(url: party.url, manifest: manifest).save()
+            if model.engine.package?.url == party.url { model.engine.update(manifest: manifest) }
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    /// Re-renders changed transitions (the backup mix) without stopping playback.
+    private func rerender() {
+        guard var updated = manifest else { return }
+        isRendering = true
+        let url = party.url
+        let snapshot = updated
+        Task {
+            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                let package = EncorePackage(url: url, manifest: snapshot)
+                guard let output = try? MixRenderer().renderMix(package: package) else { return false }
+                return (try? AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: package.resolve("backup/full_mix.m4a"))) != nil
+            }.value
+            isRendering = false
+            guard ok else { saveError = "Rendering failed."; return }
+            for index in updated.transitions.indices { updated.transitions[index].dirty = false }
+            commit(updated)
+        }
+    }
+}

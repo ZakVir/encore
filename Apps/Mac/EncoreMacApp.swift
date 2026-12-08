@@ -3,26 +3,56 @@ import SwiftUI
 
 @main
 struct EncoreMacApp: App {
-    @State private var library = LibraryStore()
+    @State private var model = AppModel()
+    @Environment(\.openWindow) private var openWindow
+
+    private var library: LibraryStore { model.library }
+    private var engine: PlaybackEngine { model.engine }
 
     var body: some Scene {
         WindowGroup("Encore") {
-            LibraryView()
-                .environment(library)
-                .task {
-                    await library.rescan()
-                    library.startWatching()
+            Group {
+                if let snapshot = DebugSnapshot.requested {
+                    // Screen comparison harness (TODO.md › M9): render one screen, capture the window, quit.
+                    DebugSnapshot.view(for: snapshot.screen, model: model)
+                        .frame(width: 1440, height: 900)
+                        .task {
+                            await library.rescan()
+                            try? await Task.sleep(for: .seconds(2))
+                            if let window = NSApp.keyWindow ?? NSApp.windows.first { DebugSnapshot.capture(window: window, to: snapshot.out) }
+                        }
+                } else {
+                    LibraryView()
+                        .task {
+                            await library.rescan()
+                            library.startWatching()
+                        }
+                        .frame(minWidth: 960, minHeight: 640)
                 }
-                .frame(minWidth: 960, minHeight: 640)
+            }
+            .environment(library)
+            .environment(model)
         }
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                NewBriefButton()
+        .commands { EncoreCommands(model: model) }
+
+        Window("Stage", id: "stage") {
+            StageView()
+                .environment(model)
+                .environment(library)
+                .frame(minWidth: 1100, minHeight: 720)
+        }
+
+        Window("Studio", id: "studio") {
+            Group {
+                if let party = model.stageParty ?? library.parties.first {
+                    StudioEditor(party: party)
+                } else {
+                    ContentUnavailableView("No Party", systemImage: "slider.horizontal.3")
+                }
             }
-            CommandGroup(after: .newItem) {
-                Button("Show Library Folder") { NSWorkspace.shared.open(library.root) }
-                Button("Install Demo Mix") { Task { try? await library.installDemo() } }
-            }
+            .environment(model)
+            .environment(library)
+            .frame(minWidth: 1100, minHeight: 720)
         }
 
         Window("New Party Brief", id: "new-brief") {
@@ -30,12 +60,21 @@ struct EncoreMacApp: App {
                 .frame(minWidth: 640, minHeight: 720)
         }
 
-        MenuBarExtra("Encore", systemImage: "music.note.list") {
-            // Playback state arrives with the live engine (M2/M3); for now this shows the first party's opening.
-            let tracks = library.parties.first?.manifest.map { m in m.playOrder.compactMap { m.tracks[$0] } } ?? []
-            MenuBarMiniPlayer(nowPlaying: tracks.first, nextTrack: tracks.dropFirst().first, countdown: "Not playing",
-                              progress: 0, isPlaying: false, isMicOn: false,
-                              onTogglePlayPause: {}, onToggleMic: {}, onSkipTo: {})
+        Window("Party Night Guide", id: "guide") {
+            HelpDocumentView(resource: "PARTY_NIGHT_GUIDE")
+        }
+
+        Window("Format Spec", id: "format-spec") {
+            HelpDocumentView(resource: "MIX_FORMAT_SPEC")
+        }
+
+        MenuBarExtra("Encore", systemImage: engine.mic.isOn ? "mic.fill" : "music.note.list") {
+            MenuBarMiniPlayer(nowPlaying: engine.currentTrack, nextTrack: engine.nextTrack,
+                              countdown: menuBarCountdown,
+                              progress: engine.currentTrack.map { engine.trackPosition / max($0.duration, 1) } ?? 0,
+                              isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                              onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                              onSkipTo: { model.showSkipPicker = true; openWindow(id: "stage") })
                 .padding()
                 .frame(width: 320)
         }
@@ -44,6 +83,115 @@ struct EncoreMacApp: App {
         Settings {
             EncoreSettingsView(libraryRoot: library.root)
         }
+    }
+
+    private var menuBarCountdown: String {
+        if engine.mic.isOn { return "Mic on · music paused · \(ManifestSummary.clock(engine.micSeconds))" }
+        guard let status = engine.transitionStatus else { return engine.package == nil ? "Not playing" : "" }
+        return "\(status.transition.technique.displayName) in \(ManifestSummary.clock(status.secondsUntil))"
+    }
+}
+
+/// The menu bar (B2.9).
+struct EncoreCommands: Commands {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Party Brief…") { openWindow(id: "new-brief") }
+                .keyboardShortcut("n")
+            Button("Open Mix…") { openMix() }
+                .keyboardShortcut("o")
+            Button("Import Mix…") { openMix() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            Divider()
+            Button("Show Library Folder") { NSWorkspace.shared.open(model.library.root) }
+            Button("Copy Mixing Prompt") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(PartyBrief().mixingPrompt(), forType: .string)
+            }
+            Menu("Export") {
+                Button("Backup Mix") { renderBackup() }
+                Button("Encore Archive (.encorez)") { exportArchive() }
+            }
+            .disabled(model.stageParty == nil)
+            Button("Validate Mix") { Task { await model.library.rescan() } }
+            Button("Re-render Changes") { renderBackup() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+            Divider()
+            Button("Install Demo Mix") { Task { try? await model.library.installDemo() } }
+        }
+        CommandMenu("Playback") {
+            Button(model.engine.isPlaying ? "Pause" : "Play") { model.engine.togglePlayPause() }
+                .keyboardShortcut(.space, modifiers: [])
+            Button(model.engine.mic.isOn ? model.engine.mic.buttonTitle : "Mic On") { model.toggleMic() }
+                .keyboardShortcut("m", modifiers: [])
+            Button("Skip To…") { model.showSkipPicker = true; openWindow(id: "stage") }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+            Button("Cancel Skip") { model.engine.cancelSkip() }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(model.engine.pendingSkip == nil)
+            Divider()
+            Button("Play Backup Mix") { model.engine.playBackupMix() }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+        }
+        CommandGroup(after: .sidebar) {
+            Button("Stage") { openWindow(id: "stage") }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+            Button("Studio") { openWindow(id: "studio") }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+        }
+        CommandGroup(replacing: .help) {
+            Button("Party Night Guide") { openWindow(id: "guide") }
+            Button("Format Spec") { openWindow(id: "format-spec") }
+        }
+    }
+
+    private func openMix() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(exportedAs: "app.encore.mix"), .init(exportedAs: "app.encore.mix-zipped")]
+        panel.treatsFilePackagesAsDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { try? await model.library.importMix(at: url) }
+    }
+
+    private func renderBackup() {
+        guard let party = model.stageParty ?? model.library.parties.first else { return }
+        Task.detached {
+            guard let package = try? EncorePackage.load(from: party.url),
+                  let output = try? MixRenderer().renderMix(package: package) else { return }
+            try? AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: package.resolve("backup/full_mix.m4a"))
+        }
+    }
+
+    private func exportArchive() {
+        guard let party = model.stageParty else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = party.url.deletingPathExtension().lastPathComponent + ".encorez"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? ZipArchive.pack(package: party.url, to: url)
+    }
+}
+
+/// Help › Party Night Guide and Format Spec, rendered from the bundled Markdown.
+struct HelpDocumentView: View {
+    let resource: String
+
+    var body: some View {
+        ScrollView {
+            Text(markdown)
+                .textSelection(.enabled)
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(32)
+        }
+        .frame(minWidth: 560, minHeight: 600)
+    }
+
+    private var markdown: AttributedString {
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return "Not found." }
+        return (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 }
 
@@ -128,15 +276,6 @@ struct LibraryView: View {
     }
 }
 
-struct NewBriefButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("New Party Brief…") { openWindow(id: "new-brief") }
-            .keyboardShortcut("n")
-    }
-}
-
 struct EmptyLibraryView: View {
     @Environment(LibraryStore.self) private var library
 
@@ -157,6 +296,8 @@ struct EmptyLibraryView: View {
 struct PartyDetailView: View {
     let party: PartyItem
     @State private var showChecklist = false
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if let manifest = party.manifest, let summary = party.summary {
@@ -170,13 +311,17 @@ struct PartyDetailView: View {
                     }
                     .padding(.vertical, 8)
                     HStack {
-                        Button("Open Stage", systemImage: "play.fill") {}
-                            .buttonStyle(.glassProminent)
-                        Button("Edit in Studio", systemImage: "slider.horizontal.3") {}
-                            .buttonStyle(.glass)
+                        Button("Open Stage", systemImage: "play.fill") {
+                            model.openStage(party)
+                            openWindow(id: "stage")
+                        }
+                        .buttonStyle(.glassProminent)
+                        Button("Edit in Studio", systemImage: "slider.horizontal.3") {
+                            model.openStage(party)
+                            openWindow(id: "studio")
+                        }
+                        .buttonStyle(.glass)
                     }
-                    .disabled(true)
-                    .help("Stage and Studio arrive in milestones M3 and M4")
                     Button("Party Checklist", systemImage: "checklist") { showChecklist = true }
                         .buttonStyle(.glass)
                 }

@@ -96,6 +96,22 @@ final class LibraryStore {
         }
     }
 
+    /// Imports a `.encore` (copied into Mixes/) or a `.encorez` (unpacked into Mixes/).
+    func importMix(at url: URL) async throws {
+        prepareFolders()
+        let mixes = mixesFolder
+        try await Task.detached(priority: .userInitiated) {
+            if url.pathExtension == EncorePackage.zippedExtension {
+                try ZipArchive.unpack(url, into: mixes)
+            } else if url.deletingLastPathComponent().standardizedFileURL != mixes.standardizedFileURL {
+                let destination = mixes.appending(path: url.lastPathComponent)
+                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+                try FileManager.default.copyItem(at: url, to: destination)
+            }
+        }.value
+        await rescan()
+    }
+
     /// Builds the demo mix into the library (Help › Install Demo Mix).
     func installDemo() async throws {
         prepareFolders()
