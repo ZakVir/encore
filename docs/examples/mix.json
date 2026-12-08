@@ -1,0 +1,22 @@
+{
+  "tool": "my-ai-dj",
+  "event": { "name": "Test Night", "date": "2026-12-20", "timezone": "America/Chicago", "start_time": "18:00" },
+  "tracks": [
+    { "id": "saffron-skies", "audio": "saffron-skies.flac", "title": "Saffron Skies", "artist": "Arjun Mehra",
+      "duration": 61.935, "bpm": 124, "first_downbeat": 0.0, "key": "A minor", "camelot": "8A", "energy": 6,
+      "genre": "Bollywood", "language": "hi",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"},
+                   {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0,0,0,0,0,0,0,0, 1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1, 0,0,0,0,0,0,0,0] },
+    { "id": "golden-hour-bhangra", "audio": "golden-hour-bhangra.flac", "title": "Golden Hour Bhangra", "artist": "Simran Kaur",
+      "duration": 60.952, "bpm": 126, "first_downbeat": 0.0, "key": "E minor", "camelot": "9A", "energy": 7,
+      "genre": "Bhangra", "language": "pa",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"},
+                   {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ] }
+  ],
+  "transitions": [
+    { "from": "saffron-skies", "to": "golden-hour-bhangra", "technique": "blend",
+      "out_bar": 25, "in_bar": 1, "length_bars": 8, "reason": "8A to 9A, outro over intro, no vocals overlap." }
+  ],
+  "blocks": [ { "name": "Warm-up", "tracks": ["saffron-skies", "golden-hour-bhangra"] } ]
+}
