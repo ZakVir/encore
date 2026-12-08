@@ -29,6 +29,10 @@ struct EncoreiOSApp: App {
                                 model.engine.cue(at: seconds)
                             }
                             model.togglePlayPause()
+                            if args.contains("-mic") {
+                                try? await Task.sleep(for: .seconds(3))
+                                model.setMic(on: true)
+                            }
                             for _ in 0..<12 {
                                 print("[encore] -play: mix=\(model.engine.mixTime) playing=\(model.engine.isPlaying) error=\(model.engine.lastError ?? "none") backup=\(model.engine.isUsingBackup)")
                                 try? await Task.sleep(for: .seconds(4))
@@ -97,7 +101,8 @@ struct RootTabView: View {
         .tabViewBottomAccessory(isEnabled: tracks.first != nil && !isExpandedMiniPhase) {
             if let now = tracks.first {
                 MiniPlayerView(title: now.title,
-                               subtitle: model.miniPlayerPhase == .countdown
+                               subtitle: micOn ? "Mic on · music paused · \(ManifestSummary.clock(model.micSeconds))"
+                                   : model.miniPlayerPhase == .countdown
                                    ? model.upcomingTransition.map { "Up Next in \(ManifestSummary.clock($0.secondsUntil))" } : nil,
                                artColor: .pink, artURL: model.artURL(for: now),
                                isPlaying: isPlaying, micOn: micOn,
@@ -192,7 +197,7 @@ struct RootTabView: View {
                     onQueue: { nowPlayingMode = .queue },
                     onMore: {},
                     micButtonTitle: model.mic.buttonTitle,
-                    micBannerTitle: model.mic.reason == .holdPoint ? "Hold point" : "Mic On",
+                    micBannerTitle: model.mic.reason == .holdPoint ? "Hold point" : "Mic on",
                     holdMomentName: model.mic.reason == .holdPoint ? model.mic.momentName : nil
                 )
             case .lyrics:
@@ -617,6 +622,29 @@ struct MacView: View {
                      : "This iPhone plays the mix itself, for small parties or when no Mac is around.")
             }
 
+            Section("Mixes on This iPhone") {
+                ForEach(library.parties) { party in
+                    HStack(spacing: 14) {
+                        ArtImage(url: party.manifest?.playOrder.first.flatMap { party.manifest?.tracks[$0]?.art }.map { party.url.appending(path: $0) })
+                            .frame(width: 40, height: 40)
+                            .clipShape(.rect(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(party.name)
+                            Text(sizeText(party.url)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                }
+                Button("Import from Files…") { showImporter = true }
+                if let progress = model.syncProgress {
+                    ProgressView("Syncing with Mac…", value: progress)
+                } else {
+                    Button("Sync with Mac Now") { Task { await model.syncWithMac() } }
+                        .disabled(model.connection != .connected)
+                }
+                if let error = model.syncError { Text(error).font(.footnote).foregroundStyle(.red) }
+            }
             if model.mode == .local || model.connection != .connected {
                 Section("Find Your Mac") {
                     if model.discoveredMacs.isEmpty {
@@ -649,31 +677,9 @@ struct MacView: View {
                 }
             }
 
-            Section("Mixes on This iPhone") {
-                ForEach(library.parties) { party in
-                    HStack(spacing: 14) {
-                        ArtImage(url: party.manifest?.playOrder.first.flatMap { party.manifest?.tracks[$0]?.art }.map { party.url.appending(path: $0) })
-                            .frame(width: 40, height: 40)
-                            .clipShape(.rect(cornerRadius: 8))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(party.name)
-                            Text(sizeText(party.url)).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                }
-                Button("Import from Files…") { showImporter = true }
-                if let progress = model.syncProgress {
-                    ProgressView("Syncing with Mac…", value: progress)
-                } else {
-                    Button("Sync with Mac Now") { Task { await model.syncWithMac() } }
-                        .disabled(model.connection != .connected)
-                }
-                if let error = model.syncError { Text(error).font(.footnote).foregroundStyle(.red) }
-            }
         }
         .listStyle(.insetGrouped)
+        .headerProminence(.standard)
         .navigationTitle("Mac")
         .onAppear {
             model.startBrowsing()

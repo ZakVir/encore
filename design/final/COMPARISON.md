@@ -197,3 +197,15 @@ Fixed: the banner reads "Music paused at <time> · <timer>"; the Mic and Skip To
 
 ### Now Playing › Skip To (`MacSkip-round1..3.png` vs `MacSkip.png`)
 The harness now composites the attached sheet (sheets are separate windows). The sheet shows the title, search, songs with their auto-chosen style, the three timings (On the Next Bar / Right Now / At the End of This Phrase, each with its technique), the "Afterwards the mix carries on…" footer, and Cancel / Skip. It matches the reference structure.
+
+## iConnect (Claude, `iConnect-round2.png`)
+Round 1: Find Your Mac and Party Network (shown when not connected) pushed Mixes on This iPhone off-screen. Round 2: the order now matches the reference (card, footer, Mixes on This iPhone, Import from Files…, Sync with Mac Now); Find Your Mac and Party Network follow, and only while not connected. Headers keep the system's title case (the prompt allows ALL-CAPS only where Apple uses them).
+
+## iMic / iMicMini (Claude, `iMic-round1.png`, `iMicMini-round1.png`, live Mic on during playback)
+iMic matches: banner, dimmed cover, "Paused at … · fades back in over 2 s", red "Resume Music" capsule. Fixed: the banner case is now "Mic on". iMicMini: added the subtitle "Mic on · music paused · 0:02"; the red Mic button is there.
+
+## iHome round 4 notes
+Search sits inside the tab bar and "+" sits above the large title. Both are how this iOS lays out a native `Tab(role: .search)` with a bottom accessory and a large-title toolbar item, so they're left native.
+
+## iLock
+The Live Activity's Lock Screen view can't be captured automatically (the simulator can't be locked from the command line). The view exists in Apps/Widgets (EncoreWidgetsBundle).

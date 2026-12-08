@@ -27,7 +27,7 @@ struct NowPlayingView: View {
     /// "Resume Music", or "Start <moment>" at a hold point (B4).
     var micButtonTitle: String = "Resume Music"
     /// Banner text: "Mic On" for announcements, "Hold point" when the plan paused the music.
-    var micBannerTitle: String = "Mic On"
+    var micBannerTitle: String = "Mic on"
     /// Set at a hold point: the moment that's waiting (frame iHold).
     var holdMomentName: String? = nil
 
