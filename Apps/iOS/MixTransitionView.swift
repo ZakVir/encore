@@ -340,6 +340,7 @@ struct MixTransitionView: View {
             HStack(spacing: 42) {
                 Button(action: onMicToggle) {
                     Image(systemName: "mic.fill")
+                        .modifier(MicBounce(trigger: isMicOn))
                         .font(.title3)
                         .frame(width: 54, height: 54)
                 }
@@ -350,16 +351,17 @@ struct MixTransitionView: View {
 
                 Button(action: onPlayPause) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
                         .font(.system(size: 38, weight: .bold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
                 Button(action: onSkip) {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 28, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Skip To")
             }
         }

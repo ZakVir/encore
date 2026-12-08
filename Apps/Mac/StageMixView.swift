@@ -362,23 +362,26 @@ struct StageMixView: View {
                 HStack(spacing: 20) {
                     Button(action: onToggleMic) {
                         Image(systemName: "mic.fill")
+                            .modifier(MicBounce(trigger: isMicOn))
+                            .foregroundStyle(isMicOn ? Color.red : Color.primary)
                             .frame(width: 22, height: 22)
                             .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .buttonBorderShape(.circle)
                     .tint(isMicOn ? .red : .primary)
                     .help("Mic: fade music out for an announcement (M)")
 
                     Button(action: onTogglePlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.title3)
                             .foregroundStyle(.white)
                             .frame(width: 48, height: 48)
                             .background(Circle().fill(.black.opacity(0.7)))
                             .accessibilityLabel(isPlaying ? "Pause" : "Play")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .buttonBorderShape(.circle)
                     .help(isPlaying ? "Pause (Space)" : "Play (Space)")
 
@@ -387,7 +390,7 @@ struct StageMixView: View {
                             .frame(width: 22, height: 22)
                             .accessibilityLabel("Skip To")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .buttonBorderShape(.circle)
                     .help("Skip To… (Command-Right Arrow)")
                 }

@@ -111,7 +111,13 @@ final class RemoteHost {
             lastMic = engine.mic
             server.broadcast(.mic(engine.mic))
         }
-        if let status = engine.transitionStatus {
+        // A mix finished, or was cut short (skip, hold point): tell the phone so it leaves the mixing display.
+        if let last = lastTransitionBar,
+           engine.transitionStatus == nil || engine.transitionStatus?.transition.id != last.id || (engine.transitionStatus?.progress ?? 0) >= 1 {
+            server.broadcast(.transitionFinished(transitionID: last.id, bar: max(last.bar, 0), totalBars: engine.transitionStatus?.totalBars ?? 0))
+            lastTransitionBar = nil
+        }
+        if let status = engine.transitionStatus, status.progress < 1 {
             let id = status.transition.id
             let currentBar = Int(status.barPosition)
             if status.progress <= 0, status.secondsUntil < 20, lastTransitionBar?.id != id {

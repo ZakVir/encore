@@ -102,21 +102,23 @@ struct StageQueueView: View {
                 HStack(spacing: 20) {
                     Button(action: onToggleMic) {
                         Image(systemName: "mic.fill")
+                            .modifier(MicBounce(trigger: isMicOn))
                             .frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .foregroundStyle(isMicOn ? Color.red : Color.primary)
                     .accessibilityLabel(isMicOn ? "Resume Music" : "Mic: fade music out for an announcement")
                     .keyboardShortcut("m", modifiers: [])
 
                     Button(action: onTogglePlay) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.title3)
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .background(Circle().fill(.black.opacity(0.7)))
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel(isPlaying ? "Pause" : "Play")
                     .keyboardShortcut(.space, modifiers: [])
 
@@ -124,7 +126,7 @@ struct StageQueueView: View {
                         Image(systemName: "forward.fill")
                             .frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Skip To")
                     .keyboardShortcut(.rightArrow, modifiers: .command)
                 }

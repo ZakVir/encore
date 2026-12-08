@@ -171,7 +171,7 @@ struct QueueView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Lyrics")
 
             Spacer()
@@ -182,7 +182,7 @@ struct QueueView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Audio Output")
 
             Spacer()
@@ -194,7 +194,7 @@ struct QueueView: View {
                     .frame(width: 44, height: 44)
                     .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close Queue")
         }
     }

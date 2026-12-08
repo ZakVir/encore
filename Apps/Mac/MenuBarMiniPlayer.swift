@@ -55,6 +55,7 @@ struct MenuBarMiniPlayer: View {
                 HStack(spacing: 16) {
                     Button(action: onTogglePlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
                             .frame(width: 24, height: 24)
                             .accessibilityLabel(isPlaying ? "Pause" : "Play")
                     }
@@ -67,7 +68,7 @@ struct MenuBarMiniPlayer: View {
                             .frame(width: 24, height: 24)
                             .accessibilityLabel("Skip To")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .foregroundStyle(.primary)
                     .help("Skip To… (Command-Right Arrow)")
                 }

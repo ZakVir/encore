@@ -31,6 +31,8 @@ struct EncoreMacApp: App {
                             // Debug: `-autoplay` opens Stage on the first party and plays (used for end-to-end tests).
                             if CommandLine.arguments.contains("-autoplay"), let party = library.parties.first {
                                 model.openStage(party)
+                                let args = CommandLine.arguments
+                                if let i = args.firstIndex(of: "-seek"), i + 1 < args.count, let t = Double(args[i + 1]) { model.engine.cue(at: t) }
                                 model.engine.play()
                             }
                         }

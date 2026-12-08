@@ -13,6 +13,7 @@ struct SkipSheet: View {
     private static let timingOrder: [SkipTiming] = [.nextBar, .nextBeat, .phraseEnd]
 
     @State private var selectedTiming: SkipTiming = .nextBar
+    @State private var skipTriggered = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -157,6 +158,7 @@ struct SkipSheet: View {
                 .containerRelativeFrame(.horizontal) { width, _ in (width - 10) / 3 }
 
                 Button {
+                    skipTriggered.toggle()
                     onSkip(selectedTiming)
                 } label: {
                     Text("Skip")
@@ -167,6 +169,7 @@ struct SkipSheet: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .frame(maxWidth: .infinity)
+                .sensoryFeedback(.success, trigger: skipTriggered)
             }
         }
     }

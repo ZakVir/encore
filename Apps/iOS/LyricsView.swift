@@ -197,7 +197,7 @@ struct LyricsView: View {
                     .frame(width: 44, height: 44)
                     .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close Lyrics")
 
             Spacer()
@@ -208,7 +208,7 @@ struct LyricsView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Audio Output")
 
             Spacer()
@@ -219,7 +219,7 @@ struct LyricsView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Playing Next Queue")
         }
     }

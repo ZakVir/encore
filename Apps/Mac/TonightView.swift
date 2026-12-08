@@ -505,30 +505,22 @@ struct TonightView: View {
                     engine.togglePlayPause()
                 } label: {
                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
                         .frame(width: 22, height: 22)
                         .accessibilityLabel(engine.isPlaying ? "Pause" : "Play")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.pressable)
                 .buttonBorderShape(.circle)
 
-                if engine.mic.isOn {
-                    Button {
-                        model.toggleMic()
-                    } label: {
-                        Label(engine.mic.buttonTitle, systemImage: "mic.fill")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
-                    .accessibilityLabel(engine.mic.buttonTitle)
-                } else {
-                    Button {
-                        model.toggleMic()
-                    } label: {
-                        Label(engine.mic.buttonTitle, systemImage: "mic.fill")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(engine.mic.buttonTitle)
+                Button {
+                    model.toggleMic()
+                } label: {
+                    Label(engine.mic.buttonTitle, systemImage: "mic.fill")
+                        .modifier(MicBounce(trigger: engine.mic.isOn))
                 }
+                .buttonStyle(.pressable)
+                .foregroundStyle(engine.mic.isOn ? Color.red : Color.primary)
+                .accessibilityLabel(engine.mic.buttonTitle)
 
                 Button {
                     if let party = activeParty, model.stageParty?.url != party.url {
@@ -539,7 +531,7 @@ struct TonightView: View {
                 } label: {
                     Label("Skip To…", systemImage: "forward.fill")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Skip To")
             }
             .padding(.horizontal, 14)

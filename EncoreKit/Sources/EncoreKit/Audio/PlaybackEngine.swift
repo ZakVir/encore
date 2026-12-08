@@ -460,11 +460,17 @@ public final class PlaybackEngine {
 
     /// Plans a skip to `trackID` (it doesn't start until `confirmSkip()`).
     public func planSkip(to trackID: String, timing: SkipTiming) -> SkipPlan? {
-        guard let manifest, let current = currentItem, current.momentID == nil else {
-            // Inside a moment: plan from the moment's track if any.
-            guard let manifest, let current = currentItem else { return nil }
-            return try? skipPlanner.plan(manifest: manifest, from: current.trackID, at: current.trackPosition(atMixTime: mixTime),
-                                         to: trackID, timing: timing)
+        guard let manifest, let current = currentItem else { return nil }
+        // Inside a moment (e.g. a pre-cut performance with no beat grid): emergency stop, B5:
+        // fade the moment out over 2 s, then start the target at its best vocal-free entry.
+        if let momentID = current.momentID {
+            guard let target = manifest.tracks[trackID] else { return nil }
+            let landing = skipPlanner.bestCue(in: target, preferVocalFree: true)
+                ?? EntryCue(rank: 0, bar: 1, time: target.beatgrid.downbeats.first ?? 0, label: "Start", vocalFree: true)
+            return SkipPlan(fromTrackID: momentID, toTrackID: trackID, timing: timing, technique: .fade,
+                            startTime: current.trackPosition(atMixTime: mixTime + 0.3), lengthBars: 1, landing: landing,
+                            incomingRate: 1, rampBackBars: 0, outgoingToInstrumental: false, echoBeats: nil, echoFeedback: nil,
+                            reason: "Fades the moment out over 2 s, then starts the song.")
         }
         return try? skipPlanner.plan(manifest: manifest, from: current.trackID, at: current.trackPosition(atMixTime: mixTime),
                                      to: trackID, timing: timing)
@@ -530,11 +536,14 @@ public final class PlaybackEngine {
     private func commitSkip(_ plan: SkipPlan, at start: Double) {
         pendingSkip = nil
         pendingSkipAt = nil
-        guard let manifest, let fromTrack = manifest.tracks[plan.fromTrackID] else { return }
+        guard let manifest else { return }
+        // The outgoing may be a moment (no track): use a 120 BPM bar for timing then.
+        let fromTrack = manifest.tracks[plan.fromTrackID]
+        let fromBPM = fromTrack?.bpm ?? 120
         let base = MixSchedule(manifest: manifest).items
         guard let targetIndex = base.firstIndex(where: { $0.trackID == plan.toTrackID && $0.momentID == nil })
                 ?? base.firstIndex(where: { $0.trackID == plan.toTrackID }) else { return }
-        let bar = 60 / fromTrack.bpm * Double(fromTrack.beatgrid.beatsPerBar)
+        let bar = 60 / fromBPM * Double(fromTrack?.beatgrid.beatsPerBar ?? 4)
         let length = plan.lengthBars * bar
 
         // Outgoing: fade (and echo) whatever is sounding, from the skip start.
@@ -546,20 +555,20 @@ public final class PlaybackEngine {
         case .filterSweep: fadeLength = length; incomingAt = start + length
         case .echoOut, .backspin, .brake: fadeLength = length + bar; incomingAt = start + length
         case .fade: fadeLength = 2; incomingAt = start + 2
-        default: fadeLength = 60 / fromTrack.bpm // cut: one beat
+        default: fadeLength = 60 / fromBPM // cut: one beat
         }
         // B5: when the plan says the outgoing vocals would clash, the outgoing song switches to its instrumental stem.
         var instrumentalSwitch: (itemID: String, item: MixSchedule.Item, stemPath: String)?
         for deck in decks where deck.itemID != nil {
             if deck.pieceStart <= start + 0.01 {
-                if plan.outgoingToInstrumental, instrumentalSwitch == nil, let stemPath = fromTrack.stems?.instrumental,
+                if plan.outgoingToInstrumental, instrumentalSwitch == nil, let stemPath = fromTrack?.stems?.instrumental,
                    let itemID = deck.itemID, let item = timeline.first(where: { $0.id == itemID }),
                    item.momentID == nil, item.trackID == plan.fromTrackID {
                     // Faded below, once the stem is rendered (or the full mix fades if it's late).
                     instrumentalSwitch = (itemID, item, stemPath)
                     continue
                 }
-                fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromTrack.bpm)
+                fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromBPM)
             } else {
                 release(deck) // not started yet: unschedule
             }
@@ -568,7 +577,7 @@ public final class PlaybackEngine {
             let url = package.resolve(instrumentalSwitch.stemPath)
             let from = instrumentalSwitch.item.trackPosition(atMixTime: start)
             let itemID = instrumentalSwitch.itemID
-            let bpm = fromTrack.bpm
+            let bpm = fromBPM
             let rate = sampleRate
             let cache = cache
             Task { [weak self] in
@@ -592,7 +601,7 @@ public final class PlaybackEngine {
                 self?.finishInstrumentalSwitch(channels, itemID: itemID, start: start, fadeLength: fadeLength, plan: plan, bpm: bpm)
             }
         } else if let instrumentalSwitch, let deck = decks.first(where: { $0.itemID == instrumentalSwitch.itemID }) {
-            fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromTrack.bpm)
+            fadeOut(deck, start: start, fadeLength: fadeLength, plan: plan, bpm: fromBPM)
         }
 
         // Re-flow: the target plays from its landing cue, then the planned order carries on.

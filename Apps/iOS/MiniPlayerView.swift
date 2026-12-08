@@ -42,10 +42,11 @@ struct MiniPlayerView: View {
 
             Button(action: onPlayPause) {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.body.weight(.semibold))
                     .frame(width: 36, height: 36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
             if !isInline {
@@ -87,27 +88,18 @@ struct MiniPlayerView: View {
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder
     private var micButton: some View {
-        if micOn {
-            Button(action: onMicToggle) {
-                Image(systemName: "mic.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.red, in: .circle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Mic On, Resume Music")
-        } else {
-            Button(action: onMicToggle) {
-                Image(systemName: "mic")
-                    .font(.body.weight(.medium))
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Mic, Fade Music Out for an Announcement")
+        Button(action: onMicToggle) {
+            Image(systemName: micOn ? "mic.fill" : "mic")
+                .contentTransition(.symbolEffect(.replace))
+                .modifier(MicBounce(trigger: micOn))
+                .font(micOn ? .body.weight(.semibold) : .body.weight(.medium))
+                .foregroundStyle(micOn ? Color.white : Color.primary)
+                .frame(width: 36, height: 36)
+                .background(micOn ? Color.red : Color.clear, in: .circle)
         }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(micOn ? "Mic On, Resume Music" : "Mic, Fade Music Out for an Announcement")
     }
 }
 

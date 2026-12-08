@@ -282,6 +282,8 @@ final class PhoneModel {
     private func handle(_ message: ServerMessage) {
         switch message {
         case let .state(nowTrackID, nextTrackID, position, _, _, isPlaying, _, _):
+            // A new song is playing: any mix display from before is over.
+            if nowTrackID != remoteNowID { remoteTransition = nil }
             remoteNowID = nowTrackID
             remoteNextID = nextTrackID
             remotePosition = position

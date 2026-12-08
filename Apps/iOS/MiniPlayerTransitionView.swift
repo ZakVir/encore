@@ -58,7 +58,7 @@ struct MiniPlayerTransitionView: View {
             }
             .contentShape(.rect)
             .onTapGesture(perform: onTap)
-            .glassEffect(.regular, in: .rect(cornerRadius: phase == .mixing || phase == .unfolding ? 24 : 28))
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: phase == .mixing || phase == .unfolding ? 24 : 28))
             .animation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.45, bounce: 0.16), value: phase)
         }
     }
@@ -83,6 +83,7 @@ struct MiniPlayerTransitionView: View {
 
             Button(action: onMicToggle) {
                 Image(systemName: "mic.fill")
+                    .modifier(MicBounce(trigger: isMicOn))
                     .font(.subheadline)
                     .frame(width: 30, height: 30)
             }
@@ -93,10 +94,11 @@ struct MiniPlayerTransitionView: View {
 
             Button(action: onPlayPause) {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.title3)
                     .frame(width: 32, height: 32)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(isPlaying ? "Pause" : "Play")
         }
         .padding(.horizontal, 14)
@@ -124,10 +126,11 @@ struct MiniPlayerTransitionView: View {
 
                 Button(action: onPlayPause) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
                         .font(.title3)
                         .frame(width: 32, height: 32)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel(isPlaying ? "Pause" : "Play")
             }
 

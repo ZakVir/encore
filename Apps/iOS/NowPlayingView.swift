@@ -241,10 +241,12 @@ struct NowPlayingView: View {
 
                     Button(action: onPlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 42, weight: .semibold))
                             .frame(width: 66, height: 66)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
+                    .sensoryFeedback(.impact(weight: .light), trigger: isPlaying)
                     .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
                     Button(action: onSkip) {
@@ -252,12 +254,13 @@ struct NowPlayingView: View {
                             .font(.system(size: 32, weight: .semibold))
                             .frame(width: 60, height: 60)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Skip, choose a song to jump to")
                 }
             }
         }
         .frame(height: 66)
+        .sensoryFeedback(.impact(weight: .light), trigger: micOn)
     }
 
     private var volumeRow: some View {
@@ -304,7 +307,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Lyrics")
 
             Spacer()
@@ -315,7 +318,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Audio Output")
 
             Spacer()
@@ -326,7 +329,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Playing Next Queue")
         }
         .padding(.horizontal, 18)
