@@ -58,6 +58,9 @@ struct StageMixView: View {
     var micSince: Date?
     /// Set when the mic is held at a hold point: the moment the button will start.
     var holdMomentName: String?
+    /// Set when a set-end hold waits: the set "Start <set>" begins (and the closure that starts it).
+    var holdSetName: String?
+    var onStartSet: (() -> Void)?
     @Binding var stageMode: StageMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onTogglePlayPause: () -> Void
@@ -187,7 +190,14 @@ struct StageMixView: View {
                 .accessibilityLabel("Mic active")
 
             VStack(alignment: .leading, spacing: 2) {
-                if let holdMomentName {
+                if let holdSetName {
+                    Text("Set finished")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("Next: \(holdSetName) · waiting")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let holdMomentName {
                     Text("Hold point")
                         .font(.headline)
                         .foregroundStyle(.primary)
@@ -504,7 +514,9 @@ struct StageMixView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if isMicOn {
+            if isMicOn, let holdSetName, let onStartSet {
+                StartSetButton(setName: holdSetName, action: onStartSet)
+            } else if isMicOn {
                 Button(action: onToggleMic) {
                     HStack(spacing: 8) {
                         Image(systemName: "mic.fill")

@@ -18,6 +18,16 @@ public struct MixSchedule: Sendable {
         public var holdPointID: String?
         /// Set when a tempo plan time-stretches the start of this item (the transition overlap).
         public var stretch: Stretch?
+        /// The set this item belongs to.
+        public var setID: String = MixSet.legacyID
+        /// Baked fade at the end of the item (a set that ends with `hold` or `stop`).
+        public var endFadeSeconds: Double?
+        /// A set-end hold: the set the host starts next ("Start <set>").
+        public var holdNextSetID: String?
+        /// The last item of a looping set's pass: the engine appends another pass.
+        public var loopSetID: String?
+        /// The set ends with `stop` here: playback stops at `end`.
+        public var stopsAfter = false
 
         /// The incoming track's tempo-matched overlap: `sourceLength` seconds of the track starting at `sourceFrom`
         /// play over `outputLength` mix seconds (rate = sourceLength / outputLength). After it the track plays at
@@ -36,77 +46,188 @@ public struct MixSchedule: Sendable {
             public var rate: Double { sourceLength / max(outputLength, .leastNonzeroMagnitude) }
         }
 
+        public init(trackID: String, blockID: String, momentID: String? = nil, start: Double, end: Double, trackFrom: Double,
+                    holdAt: Double? = nil, holdPointID: String? = nil, stretch: Stretch? = nil, setID: String = MixSet.legacyID) {
+            self.trackID = trackID
+            self.blockID = blockID
+            self.momentID = momentID
+            self.start = start
+            self.end = end
+            self.trackFrom = trackFrom
+            self.holdAt = holdAt
+            self.holdPointID = holdPointID
+            self.stretch = stretch
+            self.setID = setID
+        }
+
         public var id: String { "\(blockID)/\(trackID)/\(Int(start * 1000))" }
         public var duration: Double { end - start }
         /// Track position at a mix time inside this item.
         /// Exact after a stretched overlap (`start + stretch.outputLength`); inside it the track plays at the stretch rate.
         public func trackPosition(atMixTime time: Double) -> Double { trackFrom + (time - start) }
+
+        /// Shifted by `delta` seconds on the mix clock.
+        public func shifted(by delta: Double) -> Item {
+            var moved = self
+            moved.start += delta
+            moved.end += delta
+            moved.holdAt = moved.holdAt.map { $0 + delta }
+            return moved
+        }
     }
 
     public var items: [Item]
     public var totalDuration: Double
 
-    /// Lays tracks end to end, overlapping each pair by its transition length.
-    /// A track before a hold point ends where the hold fade ends; the next item starts right there.
+    /// The night from its start set, following each set's end into the next.
     public init(manifest: Manifest) {
-        var items: [Item] = []
-        var cursor = 0.0
-        // The previous track: its mix start and the track position it started from.
-        var previous: (id: String, mixStart: Double, trackFrom: Double)?
-        for block in manifest.timeline {
-            if block.kind == .moment, let moment = block.momentID.flatMap(manifest.moment(id:)), block.entries.isEmpty {
-                let length = moment.duration + moment.rules.preRollSeconds
-                items.append(Item(trackID: moment.audio.first?.trackID ?? moment.id, blockID: block.id, momentID: moment.id,
-                                  start: cursor, end: cursor + length, trackFrom: moment.audio.first?.inTime ?? 0))
-                cursor += length
-                previous = nil
+        self.init(manifest: manifest, setID: manifest.startSet?.id)
+    }
+
+    /// Lays a set out from mix time `startAt`, then follows its end mode: `next_set` appends the next set (the exit
+    /// transition overlaps them), `hold` fades and waits before it, `stop` fades and ends (unless the next set starts
+    /// `after_previous`), and `loop` ends after one pass (the engine extends loops live).
+    /// `chain: false` lays out just this one set.
+    public init(manifest: Manifest, setID: String?, startAt: Double = 0, chain: Bool = true) {
+        var builder = Builder(manifest: manifest, cursor: startAt)
+        var visited = Set<String>()
+        var current = setID.flatMap(manifest.set(id:)) ?? manifest.startSet
+        while let set = current, !visited.contains(set.id) {
+            visited.insert(set.id)
+            let next = manifest.nextSet(after: set.id)
+            builder.layout(set)
+            guard let last = builder.items.indices.last, builder.items[last].setID == set.id else {
+                current = chain ? next : nil
                 continue
             }
-            for entry in block.entries {
-                guard let track = manifest.tracks[entry.trackID] else { continue }
-                var trackFrom = entry.playFrom ?? 0
-                var trackTo = entry.playTo ?? track.duration
-                var start = cursor
-                var stretch: Item.Stretch?
-                if let previous,
-                   let transition = manifest.transitions.first(where: { $0.from == previous.id && $0.to == entry.trackID }),
-                   let prevTrack = manifest.tracks[previous.id],
-                   let outTime = prevTrack.time(ofBar: transition.outBar),
-                   let inTime = track.time(ofBar: transition.inBar) {
-                    // The incoming track enters at the transition start, from its in_bar.
-                    start = previous.mixStart + (outTime - previous.trackFrom)
-                    trackFrom = inTime
-                    let overlap = Double(transition.lengthBars) * 60 / prevTrack.bpm * Double(prevTrack.beatgrid.beatsPerBar)
-                    if let last = items.indices.last { items[last].end = start + overlap }
-                    // A tempo plan plays the incoming track at toBPM / its own BPM for the overlap, so it consumes
-                    // overlap * r seconds of source; after that it returns to natural tempo. Keep the linear mapping
-                    // trackPosition(t) = trackFrom + (t - start) right for t >= start + overlap.
-                    if let plan = transition.tempoPlan, track.bpm > 0, plan.toBPM > 0, overlap > 0 {
-                        let rate = plan.toBPM / track.bpm
-                        let shifted = inTime + overlap * rate - overlap
-                        if abs(rate - 1) >= 0.001, shifted < trackTo {
-                            stretch = Item.Stretch(sourceFrom: inTime, sourceLength: overlap * rate, outputLength: overlap)
-                            trackFrom = shifted
-                        }
-                    }
+            switch set.end.mode {
+            case .loop:
+                builder.items[last].loopSetID = set.id
+                current = nil
+            case .nextSet:
+                current = chain ? next : nil
+                if current == nil { builder.endWithFade(set, stop: true) }
+            case .hold:
+                builder.endWithFade(set, stop: next == nil)
+                if let next { builder.items[builder.items.count - 1].holdNextSetID = next.id }
+                current = chain ? next : nil
+            case .stop:
+                guard manifest.hasSets else {
+                    // One set (every v1 file): the night simply ends with its last song, exactly as before.
+                    current = nil
+                    break
                 }
-                var holdAt: Double?
-                var holdID: String?
-                if let hold = manifest.holdPoints.first(where: { $0.afterTrackID == entry.trackID }) {
-                    let holdStart = hold.atBar.flatMap { track.time(ofBar: $0) } ?? trackTo - hold.fadeOutSeconds
-                    trackTo = min(trackTo, holdStart + hold.fadeOutSeconds)
-                    holdAt = start + (trackTo - trackFrom)
-                    holdID = hold.id
-                }
-                let end = start + (trackTo - trackFrom)
-                items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
-                                  trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID, stretch: stretch))
-                cursor = end
-                previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
+                let continues = chain && next?.start.mode == .afterPrevious
+                builder.endWithFade(set, stop: !continues)
+                current = continues ? next : nil
             }
         }
-        self.items = items
-        self.totalDuration = items.map(\.end).max() ?? 0
+        self.items = builder.items
+        self.totalDuration = builder.items.map(\.end).max() ?? 0
+    }
+
+    /// Another pass of a looping set after its current last item: the loop transition (from the last song back
+    /// to the set's first song) overlaps them. Returns the last item (its end moves to the overlap) and the pass,
+    /// whose own last item is flagged to loop again. Empty if the set has nothing to play.
+    public static func loopPass(manifest: Manifest, setID: String, after last: Item, overlap: Bool = true) -> (last: Item, pass: [Item]) {
+        guard let set = manifest.set(id: setID) else { return (last, []) }
+        var builder = Builder(manifest: manifest, cursor: last.end)
+        var tail = last
+        tail.loopSetID = nil
+        builder.previous = overlap && last.momentID == nil ? (last.trackID, last.start, last.trackFrom) : nil
+        builder.items = [tail]
+        builder.layout(set)
+        guard builder.items.count > 1 else { return (last, []) }
+        builder.items[builder.items.count - 1].loopSetID = set.id
+        return (builder.items[0], Array(builder.items.dropFirst()))
+    }
+
+    struct Builder {
+        let manifest: Manifest
+        var cursor: Double
+        var items: [Item] = []
+        /// The previous track: its mix start and the track position it started from.
+        var previous: (id: String, mixStart: Double, trackFrom: Double)?
+
+        init(manifest: Manifest, cursor: Double) {
+            self.manifest = manifest
+            self.cursor = cursor
+        }
+
+        /// Ends the set's last track with a fade (a set-end `hold` or `stop`).
+        mutating func endWithFade(_ set: MixSet, stop: Bool) {
+            guard let last = items.indices.last, items[last].momentID == nil, items[last].holdAt == nil else {
+                if let last = items.indices.last { items[last].stopsAfter = stop }
+                previous = nil
+                return
+            }
+            let fade = set.end.fadeSeconds
+            var item = items[last]
+            if set.end.mode == .hold {
+                item.holdAt = item.end
+            }
+            item.endFadeSeconds = min(fade, item.duration)
+            item.stopsAfter = stop && set.end.mode != .hold
+            items[last] = item
+            cursor = item.end
+            previous = nil
+        }
+
+        mutating func layout(_ set: MixSet) {
+            let allowedHolds = set.holdPoints.map(Set.init)
+            for block in set.timeline {
+                if block.kind == .moment, let moment = block.momentID.flatMap(manifest.moment(id:)), block.entries.isEmpty {
+                    let length = moment.duration + moment.rules.preRollSeconds
+                    items.append(Item(trackID: moment.audio.first?.trackID ?? moment.id, blockID: block.id, momentID: moment.id,
+                                      start: cursor, end: cursor + length, trackFrom: moment.audio.first?.inTime ?? 0, setID: set.id))
+                    cursor += length
+                    previous = nil
+                    continue
+                }
+                for entry in block.entries {
+                    guard let track = manifest.tracks[entry.trackID] else { continue }
+                    var trackFrom = entry.playFrom ?? 0
+                    var trackTo = entry.playTo ?? track.duration
+                    var start = cursor
+                    var stretch: Item.Stretch?
+                    if let previous,
+                       let transition = manifest.transitions.first(where: { $0.from == previous.id && $0.to == entry.trackID }),
+                       let prevTrack = manifest.tracks[previous.id],
+                       let outTime = prevTrack.time(ofBar: transition.outBar),
+                       let inTime = track.time(ofBar: transition.inBar) {
+                        // The incoming track enters at the transition start, from its in_bar.
+                        start = previous.mixStart + (outTime - previous.trackFrom)
+                        trackFrom = inTime
+                        let overlap = Double(transition.lengthBars) * 60 / prevTrack.bpm * Double(prevTrack.beatgrid.beatsPerBar)
+                        if let last = items.indices.last { items[last].end = start + overlap }
+                        // A tempo plan plays the incoming track at toBPM / its own BPM for the overlap, so it consumes
+                        // overlap * r seconds of source; after that it returns to natural tempo. Keep the linear mapping
+                        // trackPosition(t) = trackFrom + (t - start) right for t >= start + overlap.
+                        if let plan = transition.tempoPlan, track.bpm > 0, plan.toBPM > 0, overlap > 0 {
+                            let rate = plan.toBPM / track.bpm
+                            let shifted = inTime + overlap * rate - overlap
+                            if abs(rate - 1) >= 0.001, shifted < trackTo {
+                                stretch = Item.Stretch(sourceFrom: inTime, sourceLength: overlap * rate, outputLength: overlap)
+                                trackFrom = shifted
+                            }
+                        }
+                    }
+                    var holdAt: Double?
+                    var holdID: String?
+                    if let hold = manifest.holdPoints.first(where: { $0.afterTrackID == entry.trackID && (allowedHolds?.contains($0.id) ?? true) }) {
+                        let holdStart = hold.atBar.flatMap { track.time(ofBar: $0) } ?? trackTo - hold.fadeOutSeconds
+                        trackTo = min(trackTo, holdStart + hold.fadeOutSeconds)
+                        holdAt = start + (trackTo - trackFrom)
+                        holdID = hold.id
+                    }
+                    let end = start + (trackTo - trackFrom)
+                    items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
+                                      trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID, stretch: stretch, setID: set.id))
+                    cursor = end
+                    previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
+                }
+            }
+        }
     }
 }
 
@@ -118,7 +239,11 @@ public struct ManifestSummary: Sendable {
     }
 
     public var trackCount: Int { Set(manifest.playOrder).count }
-    public var totalDuration: Double { MixSchedule(manifest: manifest).totalDuration }
+    /// Run time: the whole night for one set; with sets, every set's one pass added up (loops count once).
+    public var totalDuration: Double {
+        guard manifest.hasSets else { return MixSchedule(manifest: manifest).totalDuration }
+        return manifest.sets.reduce(0) { $0 + MixSchedule(manifest: manifest, setID: $1.id, chain: false).totalDuration }
+    }
 
     /// Short line for the import toast, e.g. "Cousin's Party — 186 songs, 4:02 — ready".
     public var toastLine: String {
@@ -131,7 +256,7 @@ public struct ManifestSummary: Sendable {
         lines.append("\(manifest.event.name) · \(manifest.event.date)\(manifest.event.venue.map { " · \($0)" } ?? "")")
         lines.append("Format encore v\(manifest.version), made by \(manifest.createdBy.tool)\(manifest.createdBy.model.map { " (\($0))" } ?? "")")
         lines.append("\(manifest.tracks.count) tracks (\(trackCount) in the mix), \(manifest.transitions.count) transitions, \(manifest.moments.count) moments, \(manifest.holdPoints.count) hold points")
-        lines.append("Run time \(Self.clock(schedule.totalDuration))")
+        lines.append("Run time \(Self.clock(totalDuration))")
         lines.append("")
         lines.append("The Night")
         for block in manifest.timeline {

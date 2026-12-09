@@ -12,6 +12,14 @@ enum DebugSnapshot {
         return (args[snapIdx + 1], URL(fileURLWithPath: args[outIdx + 1]))
     }
 
+    /// Seconds to wait before capturing: the set-end hold needs a few seconds of real playback to be reached.
+    static func settleSeconds(for screen: String) -> Double {
+        screen == "MacHold" ? 7 : 2
+    }
+
+    /// Song-set screens need a party with more than one set.
+    private static func needsSets(_ screen: String) -> Bool { screen == "MacSets" || screen == "MacHold" }
+
     @MainActor
     static func view(for screen: String, model: AppModel) -> AnyView {
         let demoURL = model.library.mixesFolder.appending(path: "Cousin's Party.encore")
@@ -63,12 +71,21 @@ enum DebugSnapshot {
             )
 
         // The three modes are captured from the real window and the live engine (no stand-ins).
-        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio":
+        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio", "MacSets", "MacHold":
             return AnyView(
                 MacRootView()
                     .environment(model)
                     .environment(model.library)
                     .task {
+                        var party = party
+                        if needsSets(screen) {
+                            // Prefer a party with several sets (the library may not have scanned yet).
+                            await model.library.rescan()
+                            if party.manifest?.hasSets != true,
+                               let withSets = model.library.parties.first(where: { $0.manifest?.hasSets == true }) {
+                                party = withSets
+                            }
+                        }
                         model.openStage(party)
                         switch screen {
                         case "Tonight": model.mode = .tonight
@@ -77,12 +94,17 @@ enum DebugSnapshot {
                             model.mode = .nowPlaying
                             model.stageMode = screen == "Queue" ? .queue : screen == "Lyrics" ? .lyrics : .mix
                         }
-                        // Start a few seconds before the first planned mix, like the references ("0:42 until mix").
-                        model.engine.cue(at: 4)
-                        model.engine.play()
+                        if screen == "MacHold" {
+                            cueSetHold(model.engine)
+                        } else {
+                            // Start a few seconds before the first planned mix, like the references ("0:42 until mix").
+                            model.engine.cue(at: 4)
+                            model.engine.play()
+                        }
                         try? await Task.sleep(for: .milliseconds(600))
                         if screen == "MacMic" { model.engine.setMic(on: true) }
                         if screen == "MacSkip" { model.showSkipPicker = true }
+                        if screen == "MacSets" { model.showSetsPopover = true }
                     }
             )
 
@@ -128,6 +150,23 @@ enum DebugSnapshot {
         }
     }
 
+    /// Plays the first set that ends with a hold from just before its end, so the set-end hold waits ("Start <set>").
+    @MainActor
+    private static func cueSetHold(_ engine: PlaybackEngine) {
+        guard let manifest = engine.manifest, let holdSet = manifest.sets.first(where: { $0.end.mode == .hold }) else {
+            engine.cue(at: 4)
+            engine.play()
+            return
+        }
+        // Not started yet: this swaps in the hold set's chain (and starts it); stop, then cue near the hold and play.
+        engine.goToSet(holdSet.id)
+        engine.stop()
+        if let item = engine.timeline.first(where: { $0.holdNextSetID != nil }) {
+            engine.cue(at: max(0, (item.holdAt ?? item.end) - 3))
+        }
+        engine.play()
+    }
+
     @MainActor
     static func capture(window: NSWindow, to url: URL) {
         let targetWindow: NSWindow
@@ -164,6 +203,24 @@ enum DebugSnapshot {
                 NSBezierPath(roundedRect: NSRect(origin: origin, size: size), xRadius: 16, yRadius: 16).fill()
                 sheetRep.draw(in: NSRect(origin: origin, size: size), from: .zero, operation: .sourceOver, fraction: 1,
                               respectFlipped: true, hints: nil)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        // Popovers are child windows: draw each on top at its frame relative to the window's content.
+        let contentRect = targetWindow.contentRect(forFrameRect: targetWindow.frame)
+        for child in targetWindow.childWindows ?? [] where child.isVisible && child.frame.width > 20 && child.frame.height > 20 {
+            guard let childView = child.contentView,
+                  let childRep = childView.bitmapImageRepForCachingDisplay(in: childView.bounds) else { continue }
+            childView.cacheDisplay(in: childView.bounds, to: childRep)
+            let frame = NSRect(x: child.frame.minX - contentRect.minX, y: child.frame.minY - contentRect.minY,
+                               width: child.frame.width, height: child.frame.height)
+            NSGraphicsContext.saveGraphicsState()
+            if let context = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.current = context
+                // Popover material doesn't render in cacheDisplay; back it with a dark panel so its text shows.
+                NSColor(white: 0.17, alpha: 0.96).setFill()
+                NSBezierPath(roundedRect: frame, xRadius: 14, yRadius: 14).fill()
+                childRep.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
             NSGraphicsContext.restoreGraphicsState()
         }

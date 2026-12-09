@@ -1,0 +1,251 @@
+{
+  "tool": "my-ai-dj",
+  "event": {
+    "name": "Sets Night",
+    "date": "2026-12-20",
+    "timezone": "America/Chicago",
+    "venue": "Community Hall",
+    "start_time": "18:00"
+  },
+  "tracks": [
+    {
+      "id": "saffron-skies",
+      "audio": "saffron-skies.flac",
+      "title": "Saffron Skies",
+      "artist": "Arjun Mehra",
+      "duration": 61.935,
+      "bpm": 124,
+      "first_downbeat": 0.0,
+      "key": "A minor",
+      "camelot": "8A",
+      "energy": 6,
+      "genre": "Bollywood",
+      "language": "hi",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": "golden-hour-bhangra",
+      "audio": "golden-hour-bhangra.flac",
+      "title": "Golden Hour Bhangra",
+      "artist": "Simran Kaur",
+      "duration": 60.952,
+      "bpm": 126,
+      "first_downbeat": 0.0,
+      "key": "E minor",
+      "camelot": "9A",
+      "energy": 7,
+      "genre": "Bhangra",
+      "language": "pa",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ]
+    },
+    {
+      "id": "dil-nachda",
+      "audio": "dil-nachda.flac",
+      "title": "Dil Nachda",
+      "artist": "Your Pick",
+      "duration": 60.952,
+      "bpm": 126,
+      "first_downbeat": 0.0,
+      "key": "G major",
+      "camelot": "9B",
+      "energy": 8,
+      "genre": "Bollywood",
+      "language": "hi",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+      "clean_status": "EXPLICIT",
+      "user_added": true
+    },
+    {
+      "id": "dhol-diaries",
+      "audio": "dhol-diaries.flac",
+      "title": "Dhol Diaries",
+      "artist": "Sukh Brar",
+      "duration": 60.472,
+      "bpm": 127,
+      "first_downbeat": 0.0,
+      "key": "D major",
+      "camelot": "10B",
+      "energy": 9,
+      "genre": "Bhangra",
+      "language": "pa",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": "chogada-lights",
+      "audio": "chogada-lights.flac",
+      "title": "Chogada Lights",
+      "artist": "Mira Patel",
+      "duration": 65.085,
+      "bpm": 118,
+      "first_downbeat": 0.0,
+      "key": "B minor",
+      "camelot": "10A",
+      "energy": 6,
+      "genre": "Garba",
+      "language": "gu",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "id": "raas-rangeela",
+      "audio": "raas-rangeela.flac",
+      "title": "Raas Rangeela",
+      "artist": "Dev Shah",
+      "duration": 61.935,
+      "bpm": 124,
+      "first_downbeat": 0.0,
+      "key": "F# minor",
+      "camelot": "11A",
+      "energy": 8,
+      "genre": "Garba",
+      "language": "gu",
+      "phrases": [ {"start_bar": 1, "bars": 8, "label": "intro"}, {"start_bar": 9, "bars": 8, "label": "verse"}, {"start_bar": 17, "bars": 8, "label": "chorus"}, {"start_bar": 25, "bars": 8, "label": "outro"} ],
+      "vocal_activity": [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "tr-01",
+      "from": "saffron-skies",
+      "to": "golden-hour-bhangra",
+      "technique": "blend",
+      "out_bar": 25,
+      "in_bar": 1,
+      "length_bars": 8,
+      "reason": "8A to 9A, outro over intro, no vocals overlap."
+    },
+    {
+      "id": "tr-02",
+      "from": "dil-nachda",
+      "to": "dhol-diaries",
+      "technique": "blend",
+      "out_bar": 25,
+      "in_bar": 1,
+      "length_bars": 8,
+      "reason": "9B to 10B, 126 to 127 BPM: a long bass-swap blend lifts the floor."
+    },
+    {
+      "id": "tr-03",
+      "from": "dhol-diaries",
+      "to": "chogada-lights",
+      "technique": "echo_out",
+      "out_bar": 25,
+      "in_bar": 1,
+      "length_bars": 4,
+      "reason": "127 to 118 BPM is a 7% gap: echo out, then the performance starts clean on its downbeat."
+    }
+  ],
+  "sets": [
+    {
+      "id": "dinner",
+      "name": "Dinner",
+      "kind": "background",
+      "tracks": [
+        "saffron-skies",
+        "golden-hour-bhangra"
+      ],
+      "start": {
+        "mode": "manual"
+      },
+      "end": {
+        "mode": "loop",
+        "loop_transition": {
+          "from": "golden-hour-bhangra",
+          "to": "saffron-skies",
+          "technique": "blend",
+          "out_bar": 25,
+          "in_bar": 1,
+          "length_bars": 8,
+          "reason": "Dinner loops: 9A back to 8A with the same long blend, so nobody notices the repeat."
+        }
+      },
+      "level_db": -8,
+      "entry": {
+        "technique": "fade",
+        "timing": "phrase_end",
+        "length_bars": 4,
+        "entry_cue_rank": 1
+      }
+    },
+    {
+      "id": "dance",
+      "name": "Dance Party",
+      "kind": "dance",
+      "tracks": [
+        "dil-nachda",
+        "dhol-diaries"
+      ],
+      "start": {
+        "mode": "manual"
+      },
+      "end": {
+        "mode": "next_set",
+        "next_set_id": "performance",
+        "exit_transition": "tr-03"
+      },
+      "level_db": 0,
+      "entry": {
+        "technique": "echo_out",
+        "timing": "next_bar",
+        "length_bars": 2,
+        "entry_cue_rank": 1
+      }
+    },
+    {
+      "id": "performance",
+      "name": "Performance",
+      "kind": "performance",
+      "tracks": [
+        "chogada-lights"
+      ],
+      "start": {
+        "mode": "after_previous"
+      },
+      "end": {
+        "mode": "hold",
+        "next_set_id": "dance",
+        "fade_out_seconds": 3
+      },
+      "level_db": -2,
+      "entry": {
+        "technique": "fade",
+        "timing": "phrase_end",
+        "length_bars": 2,
+        "entry_cue_rank": 1
+      }
+    },
+    {
+      "id": "cake",
+      "name": "Cake Cutting",
+      "kind": "ceremony",
+      "tracks": [
+        "raas-rangeela"
+      ],
+      "start": {
+        "mode": "manual"
+      },
+      "end": {
+        "mode": "hold",
+        "next_set_id": "dance",
+        "fade_out_seconds": 3
+      },
+      "level_db": -3,
+      "entry": {
+        "technique": "filter_sweep",
+        "timing": "phrase_end",
+        "length_bars": 2,
+        "entry_cue_rank": 1
+      }
+    }
+  ],
+  "default_set_order": [
+    "dinner",
+    "dance",
+    "performance",
+    "cake"
+  ],
+  "start_set_id": "dinner"
+}

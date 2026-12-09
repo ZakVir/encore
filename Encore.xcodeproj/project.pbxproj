@@ -27,6 +27,7 @@
 		5038190FCA919F6EFF9CD45F /* MicIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC5A2868969C05DAA1C6677 /* MicIntents.swift */; };
 		50F99816C0C8CFF5CEBE3AFB /* StudioEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB44267EA899FE122A2C895 /* StudioEditor.swift */; };
 		5356E7F4B1FD290958ABCA3E /* PARTY_NIGHT_GUIDE.md in Resources */ = {isa = PBXBuildFile; fileRef = A869DFBEEB473E85C4250F40 /* PARTY_NIGHT_GUIDE.md */; };
+		540906D5D35CD8DEAD9D581F /* SetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */; };
 		56D7ECF3A3B2075B96D12216 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = FA04B914C3ADB291880F0D46 /* EncoreKit */; };
 		62A2C8D088497226E2EABBF4 /* PartyBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695802C79B30B630D61F78 /* PartyBrief.swift */; };
 		69579EC96DCE951DB77B9250 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2EDD8BED7E49C94D0634456 /* EncoreKit */; };
@@ -49,6 +50,7 @@
 		A4253086D9BD72DC865721F0 /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8002B9994782A3212B9DFA3D /* MacRootView.swift */; };
 		A6211C4687C0CFF7CAAC3FDE /* MicIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC5A2868969C05DAA1C6677 /* MicIntents.swift */; };
 		A7990AD3BCA0E2167607DAB9 /* EncoreWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13E130244F813AE4BD367CF4 /* EncoreWidgetsBundle.swift */; };
+		AD01E9D0C58F185E2B684888 /* SetInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBE125C89D0057FB489DAC18 /* SetInspector.swift */; };
 		BB9D408B605E307781AB477B /* EncoreMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9529F612E828C404369607 /* EncoreMacApp.swift */; };
 		BE66422566306F64291C1955 /* TransitionInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A37BBA651F52B42ABE1D852 /* TransitionInspector.swift */; };
 		C05C709466BC70FCEE964E83 /* EncoreiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069F6F151DB8580C80AFB809 /* EncoreiOSApp.swift */; };
@@ -64,6 +66,7 @@
 		D9A0344A44E07FDD39613974 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = EFFBDAC31F951160C6526D19 /* EncoreKit */; };
 		DB3FFB5CE7F62E68972987BB /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27DCD2697C75DC83CF41FA0D /* MiniPlayerView.swift */; };
 		DCE03D7E38F24E3869947F4F /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F93392B53D158273536569EC /* KeychainStore.swift */; };
+		DF471E2B440B7E56631325EC /* SetsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4034F0D0E3761AC41C3C302C /* SetsViews.swift */; };
 		E1500B2B7834DA248EEB61BC /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1F207BF86A577CF0F255389C /* EncoreKit */; };
 		E473E1FCA682CA8E0F8D6439 /* MixTransitionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD47241DB4868AE3F5E18F7 /* MixTransitionView.swift */; };
 		E6578608E04C1E3309DC3A71 /* LyricsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F8D07CBA3718D6F8C53316 /* LyricsView.swift */; };
@@ -146,6 +149,7 @@
 		31C7F4D326740AF8D9B897A8 /* StageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageView.swift; sourceTree = "<group>"; };
 		39565A78F4AFC130C17CD421 /* EncoreDocument.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = EncoreDocument.icns; sourceTree = "<group>"; };
 		3CB1730A038941BF66DEAB1E /* TonightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TonightView.swift; sourceTree = "<group>"; };
+		4034F0D0E3761AC41C3C302C /* SetsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetsViews.swift; sourceTree = "<group>"; };
 		4BD47241DB4868AE3F5E18F7 /* MixTransitionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixTransitionView.swift; sourceTree = "<group>"; };
 		4DBE308A6253387FE464975F /* EncoreActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncoreActivityAttributes.swift; sourceTree = "<group>"; };
 		59F2040D533912C902EA1160 /* PartyClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyClock.swift; sourceTree = "<group>"; };
@@ -166,11 +170,13 @@
 		8D09FB491F6D1B0599E79428 /* MenuBarMiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMiniPlayer.swift; sourceTree = "<group>"; };
 		93B382605237B011B62D707F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		99C1142933AAC774F0DE5AA7 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
+		A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetViews.swift; sourceTree = "<group>"; };
 		A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoppingListScreen.swift; sourceTree = "<group>"; };
 		A869DFBEEB473E85C4250F40 /* PARTY_NIGHT_GUIDE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = PARTY_NIGHT_GUIDE.md; sourceTree = "<group>"; };
 		A8F8D07CBA3718D6F8C53316 /* LyricsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsView.swift; sourceTree = "<group>"; };
 		B69D5EF9A8AB3A75ABC72BDB /* EncoreQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EncoreQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7654424C87F41DA1DC7813F /* DebugSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSnapshot.swift; sourceTree = "<group>"; };
+		BBE125C89D0057FB489DAC18 /* SetInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetInspector.swift; sourceTree = "<group>"; };
 		CDB9CA980AAC234D02B033AF /* PhoneModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneModel.swift; sourceTree = "<group>"; };
 		CE3305359141874DABD5C203 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -248,6 +254,8 @@
 				2FF2D13F22C55F8BB2C6D18C /* NewPartyBriefView.swift */,
 				1FAA8D6804C9B35FD48C20DC /* PartyChecklistSheet.swift */,
 				7E3F43CD861EA37466E402FD /* RemoteHost.swift */,
+				BBE125C89D0057FB489DAC18 /* SetInspector.swift */,
+				4034F0D0E3761AC41C3C302C /* SetsViews.swift */,
 				A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */,
 				804828716BFB746B0C8EE27F /* SkipPickerSheet.swift */,
 				D362F42D46504E6DA264FE90 /* StageMixView.swift */,
@@ -317,6 +325,7 @@
 				865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */,
 				99C1142933AAC774F0DE5AA7 /* QueueView.swift */,
 				228E318B9E45604C9372BEB4 /* RoutePicker.swift */,
+				A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */,
 				5B19FFB3E89BDCF5BFDB4D89 /* SkipSheet.swift */,
 			);
 			path = iOS;
@@ -584,6 +593,8 @@
 				D8C62E93967565C1018364D1 /* PartyChecklistSheet.swift in Sources */,
 				928259F45C5D149E1ADD5F9E /* PartyClock.swift in Sources */,
 				199B8638304D22A9E6859745 /* RemoteHost.swift in Sources */,
+				AD01E9D0C58F185E2B684888 /* SetInspector.swift in Sources */,
+				DF471E2B440B7E56631325EC /* SetsViews.swift in Sources */,
 				8D358A48D69ABD651EC55531 /* ShoppingListScreen.swift in Sources */,
 				398AA33F48A3F473D9D7C5C3 /* SkipPickerSheet.swift in Sources */,
 				A2B224D96407285C159AD830 /* StageMixView.swift in Sources */,
@@ -638,6 +649,7 @@
 				CBA42531049ED1A78D5448D7 /* PhoneSystemIntegration.swift in Sources */,
 				D213821C32E52B2ABE80FFA5 /* QueueView.swift in Sources */,
 				E8FA3DD58E2B33E8350F7D6F /* RoutePicker.swift in Sources */,
+				540906D5D35CD8DEAD9D581F /* SetViews.swift in Sources */,
 				EEB968A4BA02A491C5774D4F /* SkipSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

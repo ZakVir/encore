@@ -1,6 +1,6 @@
-# Encore Mix Format Specification (`.encore` v1)
+# Encore Mix Format Specification (`.encore` v2)
 
-This document specifies the `.encore` document package format and `manifest.json` schema (`https://encore.app/schema/v1/manifest.json`).
+This document specifies the `.encore` document package format and `manifest.json` schema (`https://encore.app/schema/v2/manifest.json`). Version 2 adds **song sets** (section 4); version 1 files still open and play exactly as before.
 
 ---
 
@@ -40,7 +40,7 @@ Party Name.encore/
 - **Optionality:** Non-optional Swift properties are required in JSON; optional properties may be omitted.
 - **Dates:** ISO 8601 strings (`date-time`, e.g. `2026-06-14T19:00:00Z`). Local dates use `yyyy-MM-dd`; local clock times use `HH:mm`.
 - **Enums:** Serialised as their exact raw string values (e.g. `quick_blend`, `CLEAN`, `s_curve`).
-- **Forward compatibility:** Top-level `additionalProperties: true` allows future extensions without breaking v1 readers.
+- **Forward compatibility:** Top-level `additionalProperties: true` allows future extensions without breaking existing readers.
 
 ---
 
@@ -51,12 +51,15 @@ Party Name.encore/
 | Name | Type | Required | Meaning |
 |---|---|---|---|
 | `format` | `string` (`"encore"`) | Yes | Format identifier; always `"encore"`. |
-| `version` | `integer` (`>= 1`) | Yes | Schema version (currently `1`). |
+| `version` | `integer` (`1`–`2`) | Yes | Schema version (currently `2`). |
 | `created_by` | `CreatedBy` | Yes | Authoring tool and model metadata. |
 | `created_at` | `string` (ISO 8601) | Yes | Creation timestamp. |
 | `event` | `Event` | Yes | Event details and run of show. |
 | `tracks` | `object<string, Track>` | Yes | Map of tracks keyed by track `id`. |
-| `timeline` | `Block[]` | Yes | Ordered blocks forming the main path of the night. |
+| `timeline` | `Block[]` | v1 only | Ordered blocks forming the main path of the night. Present in a v1 file *instead of* `sets`; it loads as one set, "Main". |
+| `sets` | `MixSet[]` | v2 only | The event's mixes in run-of-show order (see section 4). Present *instead of* `timeline`. Exactly one of `timeline` or `sets` is required. |
+| `default_set_order` | `string[]` | No | Set ids in the order the night moves through them (omit = the order of `sets`). |
+| `start_set_id` | `string` | No | The set the night starts with (omit = the first set in order). |
 | `transitions` | `Transition[]` | Yes | Planned transitions between tracks. |
 | `moments` | `Moment[]` | Yes | Special dances, performances, and ceremonies. |
 | `hold_points` | `HoldPoint[]` | Yes | Planned fade-and-pause points. |
@@ -311,7 +314,105 @@ Party Name.encore/
 
 ---
 
-## 4. Musical & Playback Rules
+## 4. Sets (v2)
+
+One `.encore` file is one event, and an event can hold several mixes: a dinner background loop, the dance party, a performance, cake cutting. Each is a **set**. `tracks`, `transitions`, `moments` and `hold_points` stay at the top level and are shared by every set. A set owns its own `timeline` of blocks and says how it starts, how it ends, how loud it plays, and how the night enters it.
+
+A set's `hold_points` and `moments` lists say which of the shared hold points and moments belong to it. If `hold_points` is omitted, a hold point applies wherever its track plays in that set (the v1 behaviour).
+
+### `MixSet`
+
+`kind` enum: `background` | `dance` | `performance` | `ceremony` | `entrance` | `group_dance` | `slow` | `custom`.
+
+| Name | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `id` | `string` | Yes | | Unique set id. |
+| `name` | `string` | Yes | | Display name (e.g. `"Dinner"`). |
+| `kind` | `SetKind` | No | `custom` | What the set is for. A `performance` set plays exactly as cut: no transitions inside it. |
+| `art` | `string` | No | | Package-relative cover art path. |
+| `timeline` | `Block[]` | No | `[]` | Ordered blocks of this set. A set needs at least one song or moment block. |
+| `hold_points` | `string[]` | No | any | Hold point ids that belong to this set. |
+| `moments` | `string[]` | No | | Moment ids that belong to this set. |
+| `start` | `SetStart` | No | `{ "mode": "manual" }` | How the set starts. |
+| `end` | `SetEnd` | No | `{ "mode": "stop" }` | How the set ends. |
+| `level_db` | `number` (−18…0) | No | `0` | Gain offset for the whole set, in dB. |
+| `entry` | `SetEntry` | No | see below | How the night enters this set when the host starts it while something else is playing. |
+
+### `SetStart`
+
+`mode` enum: `manual` | `at_time` | `after_previous`.
+
+| Name | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `mode` | `SetStartMode` | No | `manual` | `manual`: when the host starts it. `at_time`: at a clock time. `after_previous`: right after the previous set ends. |
+| `time` | `string` (`HH:mm`) | With `at_time` | | Local time on `event.date` in `event.timezone`. Not before `event.start_time`, and within 24 hours of it. |
+
+### `SetEnd`
+
+`mode` enum: `loop` | `next_set` | `stop` | `hold`.
+
+| Name | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `mode` | `SetEndMode` | No | `stop` | What happens when the set runs out. |
+| `loop_transition_id` | `string` | With `loop` | | Transition from the set's last song back to a song in its first block. |
+| `exit_transition_id` | `string` | No | | `next_set`: transition from the set's last song into the next set's first song. |
+| `next_set_id` | `string` | No | next in order | The set that follows (`next_set`, `hold`, or `stop` into an `after_previous` set). |
+| `fade_out_seconds` | `number` | No | `2` | Fade length for `stop` and `hold`. |
+
+### `SetEntry`
+
+`technique` enum: `echo_out` | `filter_sweep` | `fade` | `quick_blend` | `cut`. `timing` enum: `next_bar` | `phrase_end` | `now`.
+
+| Name | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `technique` | `Technique` | No | `quick_blend` | How the music changes into this set. |
+| `timing` | `SetEntryTiming` | No | `next_bar` | When it happens. `now` means the next beat. |
+| `length_bars` | `integer` (`>= 0`) | No | `2` | Transition length in bars (a `cut` is one beat). |
+| `entry_cue_rank` | `integer` (`>= 1`) | No | `1` | Which entry cue of the set's first song to land on (`1` = best; if that rank is missing, the nearest lower one). |
+
+### Order, start set, and v1 files
+
+- **`default_set_order`** lists set ids in the order the night moves through them; sets it doesn't list follow in `sets` order. **`start_set_id`** picks the set the night begins with. Both are optional.
+- A v1 file has a top-level `timeline` and no `sets`. It loads as one set: `id "main"`, `name "Main"`, kind `dance`, start `manual`, end `stop`, level `0`, default entry. A manifest with `version` 1 that still has just that one set is written back as v1 (top-level `timeline`, no `sets`), so a v1 file round-trips and plays exactly as before. New files are v2 and write `sets` with no top-level `timeline`.
+
+### Playback
+
+- **Start.** `manual` starts when the host taps. `at_time` shows a countdown in the last 60 seconds (with Cancel and +5 min) and changes sets at the next phrase end using the set's `entry`; a timed start missed by more than 15 minutes (the app wasn't playing) doesn't fire late. `after_previous` follows the previous set's end.
+- **End.**
+  - `loop`: the set repeats through `loop_transition_id`; the engine appends another pass when the last song nears its end.
+  - `next_set`: the next set's blocks follow, and `exit_transition_id` (a normal from/to transition) overlaps them.
+  - `hold`: the last song fades out over `fade_out_seconds` and the music waits. The Mic button reads "Start `<next set>`"; one tap starts it.
+  - `stop`: the last song fades out and the night ends there, unless the next set starts `after_previous`, which then follows straight after the fade.
+- **Changing sets.** Going to a set (the host picks it, a timed start fires, or Skip To a song in another set) is an Emergency Skip shaped by the target set's `entry`: its technique and length, quantised to `timing`, landing on `entry_cue_rank` of the set's first song. A performance moment as the first item fades out cleanly and plays from the top.
+- **Level.** `level_db` is a gain stage after the decks and before the limiter. During an overlap between two sets the level moves across the overlap from the outgoing set's level to the incoming one; otherwise it is the sounding set's level. It never changes faster than 12 dB per second, so a cut between sets never jumps.
+- **Mic, hold points and Emergency Skip** work inside every set unchanged. **Next Set** starts the held set, or goes to the next set in order on the next bar.
+
+### Validator codes
+
+Set codes are `E7xx` (errors) and `W7xx` (warnings); the `E5xx` codes belong to hold points. Set checks run only for `version >= 2` or a manifest with more than one set; a v1 file is validated exactly as before. Paths use `sets[i]…` and `sets[i].timeline[j]` when the manifest has sets.
+
+| Code | Severity | Check |
+|---|---|---|
+| `E700_DUPLICATE_SET` | error | Two sets share an id. |
+| `E701_EMPTY_SET` | error | A set has no songs and no moment blocks. |
+| `E702_UNKNOWN_REFERENCE` | error | The set's `hold_points` or `moments`, or `loop_transition_id` / `exit_transition_id`, names something that doesn't exist. (A block's unknown `moment_id` or `transition_ids` entry is `E302_UNKNOWN_MOMENT` / `E307_UNKNOWN_TRANSITION`; block ids repeated across sets are `E300_DUPLICATE_ID`.) |
+| `E703_LOOP` | error | `loop` without a `loop_transition_id`, or a transition that doesn't go from the set's last song to a song in its first block. |
+| `E704_NEXT_SET` | error | `next_set` on the last set in order, with no `next_set_id`. |
+| `E705_AT_TIME` | error | `at_time` without a `time`, an unparsable time, a time before `event.start_time`, or more than 24 hours after it. |
+| `E706_LEVEL` | error | `level_db` outside −18…0. |
+| `E707_ENTRY_TECHNIQUE` | error | `entry.technique` not allowed, `length_bars` below 0, or `entry_cue_rank` below 1. |
+| `E708_PERFORMANCE_TRANSITIONS` | error | A `performance` set has a block with `transition_ids` or two songs. |
+| `E709_UNKNOWN_SET` | error | An unknown set id in `default_set_order`, `start_set_id` or `end.next_set_id`. |
+| `E710_EXIT_TRANSITION` | error | `exit_transition_id` doesn't go from this set's last song to the next set's first song. |
+| `W711_BACKGROUND_SHORT` | warning | A `background` set that doesn't loop plays for less time than the gap before the next `at_time` set starts. |
+| `W712_DUPLICATE_SET_NAME` | warning | Two sets have the same name. |
+| `W713_UNREACHABLE` | warning | An `after_previous` set that is not the start set, and no set leads into it (a previous set that loops never leads anywhere). |
+
+Existing checks stay set-aware: block order (`W301_ORDER`) is compared within each set, and a hold point (`E501_NOT_IN_TIMELINE`) may sit after a song in any set.
+
+---
+
+## 5. Musical & Playback Rules
 
 ### Transitions on Phrase Boundaries
 - Every transition's `out_bar` and `in_bar` are 1-based indices into each track's `beatgrid.downbeats` (Bar 1 = `downbeats[0]`).
@@ -337,12 +438,12 @@ Every track MUST carry complete skip data so the live engine can build a clean r
 
 ## Example manifest
 
-Built from the demo mix (`encore demo`, `"Cousin's Party.encore/manifest.json"`), abridged to one track (`saffron-skies`), one transition (`tr-01`), both moments, the hold point, and two recommendations:
+Built from the demo mix (`encore demo`, `"Cousin's Party.encore/manifest.json"`), abridged to one track (`saffron-skies`), one transition (`tr-01`), both moments, and two recommendations (the other tracks and transitions it names are omitted). It has three sets: a dinner loop at −8 dB, the dance party that moves on with `next_set`, and cake cutting, which holds and then returns to the dance:
 
 ```json
 {
   "format": "encore",
-  "version": 1,
+  "version": 2,
   "created_by": {
     "tool": "encore demo",
     "tool_version": "1.0"
@@ -423,53 +524,88 @@ Built from the demo mix (`encore demo`, `"Cousin's Party.encore/manifest.json"`)
       ]
     }
   },
-  "timeline": [
+  "sets": [
     {
-      "id": "b-warmup",
-      "name": "Warm-up",
-      "kind": "main",
-      "planned_start": 0,
-      "energy_target": 5,
-      "entries": [
-        { "track_id": "saffron-skies" },
-        { "track_id": "golden-hour-bhangra" }
+      "id": "dinner",
+      "name": "Dinner",
+      "kind": "background",
+      "timeline": [
+        {
+          "id": "b-warmup",
+          "name": "Warm-up",
+          "kind": "main",
+          "planned_start": 0,
+          "energy_target": 5,
+          "entries": [
+            { "track_id": "saffron-skies" },
+            { "track_id": "golden-hour-bhangra" }
+          ],
+          "transition_ids": ["tr-01"]
+        }
       ],
-      "transition_ids": ["tr-01"]
+      "start": { "mode": "manual" },
+      "end": { "mode": "loop", "loop_transition_id": "tr-05" },
+      "level_db": -8,
+      "entry": { "technique": "fade", "timing": "phrase_end", "length_bars": 4, "entry_cue_rank": 1 }
     },
     {
-      "id": "b-family",
-      "name": "Family Dance Medley",
-      "kind": "moment",
-      "planned_start": 107.404,
-      "entries": [],
-      "transition_ids": [],
-      "moment_id": "m-family"
+      "id": "dance",
+      "name": "Dance Party",
+      "kind": "dance",
+      "timeline": [
+        {
+          "id": "b-peak",
+          "name": "Bhangra Peak",
+          "kind": "main",
+          "planned_start": 0,
+          "energy_target": 9,
+          "entries": [
+            { "track_id": "dil-nachda" },
+            { "track_id": "dhol-diaries" }
+          ],
+          "transition_ids": ["tr-02"]
+        },
+        {
+          "id": "b-garba",
+          "name": "Garba Set",
+          "kind": "main",
+          "planned_start": 110,
+          "energy_target": 8,
+          "entries": [
+            { "track_id": "chogada-lights" },
+            { "track_id": "raas-rangeela" }
+          ],
+          "transition_ids": ["tr-04"]
+        }
+      ],
+      "start": { "mode": "manual" },
+      "end": { "mode": "next_set", "next_set_id": "cake" },
+      "level_db": 0,
+      "entry": { "technique": "echo_out", "timing": "next_bar", "length_bars": 2, "entry_cue_rank": 2 }
     },
     {
-      "id": "b-peak",
-      "name": "Bhangra Peak",
-      "kind": "main",
-      "planned_start": 169.87792290249433,
-      "energy_target": 9,
-      "entries": [
-        { "track_id": "dil-nachda" },
-        { "track_id": "dhol-diaries" }
+      "id": "cake",
+      "name": "Cake Cutting",
+      "kind": "ceremony",
+      "timeline": [
+        {
+          "id": "b-family",
+          "name": "Family Dance Medley",
+          "kind": "moment",
+          "planned_start": 0,
+          "entries": [],
+          "transition_ids": [],
+          "moment_id": "m-family"
+        }
       ],
-      "transition_ids": ["tr-02", "tr-03"]
-    },
-    {
-      "id": "b-garba",
-      "name": "Garba Set",
-      "kind": "main",
-      "planned_start": 279.87792290249433,
-      "energy_target": 8,
-      "entries": [
-        { "track_id": "chogada-lights" },
-        { "track_id": "raas-rangeela" }
-      ],
-      "transition_ids": ["tr-04"]
+      "moments": ["m-family"],
+      "start": { "mode": "after_previous" },
+      "end": { "mode": "hold", "next_set_id": "dance", "fade_out_seconds": 2 },
+      "level_db": -3
     }
   ],
+  "default_set_order": ["dinner", "dance", "cake"],
+  "start_set_id": "dinner",
   "transitions": [
     {
       "id": "tr-01",
@@ -557,16 +693,7 @@ Built from the demo mix (`encore demo`, `"Cousin's Party.encore/manifest.json"`)
       "notes": "Builds 118 → 124 BPM; no genre interruptions until the set ends."
     }
   ],
-  "hold_points": [
-    {
-      "id": "h-family",
-      "after_track_id": "golden-hour-bhangra",
-      "at_bar": 25,
-      "label": "Before Family Dance Medley",
-      "moment_id": "m-family",
-      "fade_out_seconds": 2
-    }
-  ],
+  "hold_points": [],
   "rules": {
     "user_picks_always_allowed": true,
     "additions_must_be_clean": true,

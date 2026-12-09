@@ -5,8 +5,13 @@ struct StudioView: View {
     let party: PartyItem
     /// Called with the id of the outgoing transition of the clip the user selects, so the editor's card follows it.
     var onSelectTransition: (String) -> Void = { _ in }
+    /// The set whose songs the lane and list show (nil = the first set). Only matters when the event has several sets.
+    var selectedSetID: Binding<String?> = .constant(nil)
+    /// Called with (track id, target set id) when a song is dropped on a set or moved from its context menu.
+    var onMoveSong: (String, String) -> Void = { _, _ in }
 
     @State private var selectedIndex: Int = 0
+    @State private var dropTargetSetID: String?
     @Environment(AppModel.self) private var model
     @State private var outgoingWaveform: WaveformFile?
     @State private var incomingWaveform: WaveformFile?
@@ -15,9 +20,22 @@ struct StudioView: View {
 
     private var manifest: Manifest? { party.manifest }
 
-    private var schedule: MixSchedule? {
-        manifest.map(MixSchedule.init(manifest:))
+    /// The set the editor is showing: the selected one, else the first in order.
+    private var selectedSet: MixSet? {
+        guard let manifest else { return nil }
+        return selectedSetID.wrappedValue.flatMap(manifest.set(id:)) ?? manifest.orderedSets.first
     }
+
+    /// With several sets, just the selected set's own songs; a one-set (v1) file plays the whole night as before.
+    private var schedule: MixSchedule? {
+        guard let manifest else { return nil }
+        if manifest.hasSets, let set = selectedSet {
+            return MixSchedule(manifest: manifest, setID: set.id, chain: false)
+        }
+        return MixSchedule(manifest: manifest)
+    }
+
+    private var visibleBlocks: [Block] { selectedSet?.timeline ?? manifest?.timeline ?? [] }
 
     private var scheduledTracks: [(item: MixSchedule.Item, track: Track)] {
         guard let manifest, let schedule else { return [] }
@@ -58,6 +76,7 @@ struct StudioView: View {
 
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 20) {
+                            if manifest.hasSets { setPickerRow(manifest: manifest) }
                             deckHeaderRow
                             dualWaveformSection
                             timelineSection(manifest: manifest, schedule: schedule)
@@ -74,6 +93,10 @@ struct StudioView: View {
                 }
                 .task(id: "\(activeTrack?.id ?? "")-\(nextTrack?.id ?? "")") {
                     await loadWaveforms()
+                }
+                .onChange(of: selectedSet?.id) { _, _ in selectedIndex = 0 }
+                .onChange(of: scheduledTracks.count) { _, count in
+                    if selectedIndex >= count { selectedIndex = max(0, count - 1) }
                 }
             } else {
                 ContentUnavailableView(
@@ -249,19 +272,19 @@ struct StudioView: View {
     private func timelineSection(manifest: Manifest, schedule: MixSchedule) -> some View {
         let activeBlockID = scheduledTracks.indices.contains(selectedIndex)
             ? scheduledTracks[selectedIndex].item.blockID
-            : manifest.timeline.first?.id
+            : visibleBlocks.first?.id
         let totalWidth = max(720, CGFloat(schedule.totalDuration) * pointsPerSecond + 80)
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Tonight")
+                Text(manifest.hasSets ? (selectedSet?.name ?? "Tonight") : "Tonight")
                     .font(.headline)
                     .foregroundStyle(.primary)
 
                 Spacer()
 
                 HStack(spacing: 14) {
-                    ForEach(manifest.timeline) { block in
+                    ForEach(visibleBlocks) { block in
                         Text(block.name)
                             .font(.caption.weight(block.id == activeBlockID ? .semibold : .regular))
                             .foregroundStyle(block.id == activeBlockID ? .primary : .secondary)
@@ -277,7 +300,7 @@ struct StudioView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     // Block & Moment bands
                     ZStack(alignment: .leading) {
-                        ForEach(manifest.timeline) { block in
+                        ForEach(visibleBlocks) { block in
                             let range = blockTimeRange(block: block, schedule: schedule)
                             let x = CGFloat(range.start) * pointsPerSecond + 24
                             let w = max(64, CGFloat(range.end - range.start) * pointsPerSecond - 4)
@@ -348,6 +371,8 @@ struct StudioView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .modifier(SongDraggable(trackID: entry.item.trackID, enabled: canMove(entry.item)))
+                            .contextMenu { moveMenu(for: entry.item) }
                             .offset(x: x, y: laneY)
                         }
 
@@ -447,6 +472,8 @@ struct StudioView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .modifier(SongDraggable(trackID: entry.item.trackID, enabled: canMove(entry.item)))
+                        .contextMenu { moveMenu(for: entry.item) }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -454,6 +481,105 @@ struct StudioView: View {
             }
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+
+    // MARK: - Set Picker
+
+    /// One glass segment per set, in the order the night moves through them. Dropping a song on a segment moves it there.
+    private func setPickerRow(manifest: Manifest) -> some View {
+        let current = selectedSet
+        return HStack(spacing: 14) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(manifest.orderedSets) { set in
+                        setSegment(set, isSelected: set.id == current?.id)
+                    }
+                }
+            }
+            Spacer(minLength: 12)
+            if let current {
+                Text(setSummary(current, in: manifest))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func setSegment(_ set: MixSet, isSelected: Bool) -> some View {
+        Group {
+            if isSelected {
+                Button { selectedSetID.wrappedValue = set.id } label: { setSegmentLabel(set) }
+                    .buttonStyle(.glassProminent)
+                    .tint(.encorePink)
+            } else {
+                Button { selectedSetID.wrappedValue = set.id } label: { setSegmentLabel(set) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .overlay {
+            if dropTargetSetID == set.id {
+                Capsule().strokeBorder(Color.encorePink, lineWidth: 2)
+            }
+        }
+        .accessibilityLabel("\(set.name) set")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help("Drop a song here to move it to \(set.name)")
+        .dropDestination(for: String.self) { items, _ in
+            guard let payload = items.first(where: { $0.hasPrefix(SongDraggable.prefix) }),
+                  set.id != selectedSet?.id else { return false }
+            onMoveSong(String(payload.dropFirst(SongDraggable.prefix.count)), set.id)
+            return true
+        } isTargeted: { targeted in
+            if targeted {
+                dropTargetSetID = set.id
+            } else if dropTargetSetID == set.id {
+                dropTargetSetID = nil
+            }
+        }
+    }
+
+    private func setSegmentLabel(_ set: MixSet) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: Self.icon(for: set.kind))
+                .accessibilityHidden(true)
+            Text(set.name)
+                .lineLimit(1)
+        }
+        .font(.subheadline.weight(.semibold))
+    }
+
+    private func setSummary(_ set: MixSet, in manifest: Manifest) -> String {
+        let start = set.startDescription(previous: manifest.previousSet(before: set.id))
+        return "\(set.kind.displayName) · \(start) · \(set.levelLabel)"
+    }
+
+    private static func icon(for kind: MixSet.Kind) -> String {
+        switch kind {
+        case .background: "cup.and.saucer"
+        case .dance: "figure.dance"
+        case .performance: "music.mic"
+        case .ceremony: "party.popper"
+        case .entrance: "door.left.hand.open"
+        case .groupDance: "person.3"
+        case .slow: "heart"
+        case .custom: "music.note.list"
+        }
+    }
+
+    /// A song (not a moment) in a multi-set event can be dragged or moved to another set.
+    private func canMove(_ item: MixSchedule.Item) -> Bool {
+        item.momentID == nil && (manifest?.hasSets ?? false)
+    }
+
+    @ViewBuilder
+    private func moveMenu(for item: MixSchedule.Item) -> some View {
+        if canMove(item), let manifest {
+            ForEach(manifest.orderedSets.filter { $0.id != selectedSet?.id }) { set in
+                Button("Move to \(set.name)") { onMoveSong(item.trackID, set.id) }
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -507,6 +633,21 @@ struct StudioView: View {
             let x = Double(i) * 0.23 + Double(seed) * 1.7
             let v = 0.28 + 0.58 * abs(sin(x) * cos(x * 0.37))
             return Float(min(max(v, 0.08), 0.96))
+        }
+    }
+}
+
+/// Makes a song draggable onto a set segment in the picker (a text payload, so nothing else accepts it by accident).
+private struct SongDraggable: ViewModifier {
+    static let prefix = "encore-song:"
+    let trackID: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.draggable(Self.prefix + trackID)
+        } else {
+            content
         }
     }
 }

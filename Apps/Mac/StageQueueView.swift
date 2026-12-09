@@ -15,6 +15,18 @@ struct StageQueueView: View {
         let transitionLabel: String?
         var artURL: URL? = nil
         var canSkip = true
+        /// Set only for events with more than one set: the queue groups rows under a header per set.
+        var setID: String? = nil
+        var setName: String? = nil
+        var setDetail: String? = nil
+        var setLoops = false
+        var setIsCurrent = false
+    }
+
+    private struct QueueGroup: Identifiable {
+        let id: Int
+        let first: QueueRow
+        var rows: [QueueRow]
     }
 
     let nowPlayingTitle: String
@@ -25,6 +37,9 @@ struct StageQueueView: View {
     let isPlaying: Bool
     let isMicOn: Bool
     let queue: [QueueRow]
+    /// Set when a set-end hold waits: the set "Start <set>" begins (and the closure that starts it).
+    var holdSetName: String?
+    var onStartSet: (() -> Void)?
 
     let onTogglePlay: () -> Void
     let onToggleMic: () -> Void
@@ -69,6 +84,10 @@ struct StageQueueView: View {
 
             transportCapsule
                 .frame(maxWidth: 380)
+
+            if isMicOn, let holdSetName, let onStartSet {
+                StartSetButton(setName: holdSetName, action: onStartSet)
+            }
 
             Spacer()
         }
@@ -178,81 +197,140 @@ struct StageQueueView: View {
             .padding(.vertical, 12)
 
             List {
-                ForEach(queue) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 10) {
-                            Group {
-                                if row.isPlaying {
-                                    Image(systemName: "play.fill")
-                                        .font(.caption2)
-                                        .accessibilityLabel("Playing")
-                                } else {
-                                    Text("\(row.index)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(width: 20, alignment: .center)
-
-                            if let url = row.artURL {
-                                CoverImage(url: url)
-                                    .frame(width: 36, height: 36)
-                                    .clipShape(.rect(cornerRadius: 6))
-                                    .accessibilityHidden(true)
-                            }
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title)
-                                    .font(.body.weight(row.isPlaying ? .semibold : .regular))
-                                    .foregroundStyle(row.isSkipped ? .tertiary : .primary)
-                                    .lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Text(row.artist)
-                                        .font(.caption)
-                                        .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
-                                        .lineLimit(1)
-                                    if row.isSkipped {
-                                        Text("Skipped")
-                                            .font(.caption2.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-
-                            Spacer()
-
-                            Text(Self.formatTime(row.duration))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
-                        }
-                        .padding(.vertical, 4)
-
-                        if let transitionLabel = row.transitionLabel {
-                            Text(transitionLabel)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                                .padding(.leading, 30)
+                if queue.contains(where: { $0.setName != nil }) {
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.rows) { row in queueRow(row) }
+                        } header: {
+                            setHeader(group.first)
                         }
                     }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(row.isPlaying ? Color.black.opacity(0.35) : Color.clear)
-                            .padding(.horizontal, 4)
-                    )
-                    .contextMenu {
-                        if row.canSkip, !row.isPlaying {
-                            Button {
-                                onSkipTo(row.id)
-                            } label: {
-                                Label("Skip Here", systemImage: "forward.end.fill")
-                            }
-                        }
-                    }
+                } else {
+                    ForEach(queue) { row in queueRow(row) }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// The queue split into runs of the same set (one header each). Only used when rows carry set names.
+    private var groups: [QueueGroup] {
+        var result: [QueueGroup] = []
+        for row in queue {
+            if let last = result.last, last.first.setID == row.setID {
+                result[result.count - 1].rows.append(row)
+            } else {
+                result.append(QueueGroup(id: result.count, first: row, rows: [row]))
+            }
+        }
+        return result
+    }
+
+    private func setHeader(_ row: QueueRow) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: row.setLoops ? "repeat" : "rectangle.stack")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(row.setIsCurrent ? Color.encorePink : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.setName ?? "")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let detail = row.setDetail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            if row.setIsCurrent {
+                Text("Playing")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.encorePink))
+            }
+        }
+        .textCase(nil)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Set: \(row.setName ?? "")\(row.setIsCurrent ? ", playing" : "")")
+    }
+
+    @ViewBuilder
+    private func queueRow(_ row: QueueRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Group {
+                    if row.isPlaying {
+                        Image(systemName: "play.fill")
+                            .font(.caption2)
+                            .accessibilityLabel("Playing")
+                    } else {
+                        Text("\(row.index)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 20, alignment: .center)
+
+                if let url = row.artURL {
+                    CoverImage(url: url)
+                        .frame(width: 36, height: 36)
+                        .clipShape(.rect(cornerRadius: 6))
+                        .accessibilityHidden(true)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.body.weight(row.isPlaying ? .semibold : .regular))
+                        .foregroundStyle(row.isSkipped ? .tertiary : .primary)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(row.artist)
+                            .font(.caption)
+                            .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
+                            .lineLimit(1)
+                        if row.isSkipped {
+                            Text("Skipped")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Text(Self.formatTime(row.duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(row.isSkipped ? .tertiary : .secondary)
+            }
+            .padding(.vertical, 4)
+
+            if let transitionLabel = row.transitionLabel {
+                Text(transitionLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.leading, 30)
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(row.isPlaying ? Color.black.opacity(0.35) : Color.clear)
+                .padding(.horizontal, 4)
+        )
+        .contextMenu {
+            if row.canSkip, !row.isPlaying {
+                Button {
+                    onSkipTo(row.id)
+                } label: {
+                    Label("Skip Here", systemImage: "forward.end.fill")
+                }
+            }
         }
     }
 

@@ -30,6 +30,15 @@ struct NowPlayingView: View {
     var micBannerTitle: String = "Mic on"
     /// Set at a hold point: the moment that's waiting (frame iHold).
     var holdMomentName: String? = nil
+    /// The set playing now, above the song title (events with more than one set).
+    var setName: String? = nil
+    /// The Sets menu entries; empty hides the button.
+    var setOptions: [SetMenuOption] = []
+    var onGoToSet: (String, SkipTiming) -> Void = { _, _ in }
+    /// Non-nil while a set change is pending or scheduled: shows "Cancel Set Change" in the Sets menu.
+    var onCancelSetChange: (() -> Void)? = nil
+    /// "Going to Dance Party in 0:12": replaces the "Next:" line while a set change is pending.
+    var setNotice: String? = nil
 
     var body: some View {
         ZStack {
@@ -135,6 +144,13 @@ struct NowPlayingView: View {
     private var titleRow: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
+                if let setName {
+                    Text(setName.uppercased())
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("Set: \(setName)")
+                }
                 Text(title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
@@ -146,14 +162,21 @@ struct NowPlayingView: View {
                     .minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
-            Button(action: onMore) {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 34, height: 34)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    if !setOptions.isEmpty {
+                        SetsMenu(options: setOptions, onGoToSet: onGoToSet, onCancelSetChange: onCancelSetChange)
+                    }
+                    Button(action: onMore) {
+                        Image(systemName: "ellipsis")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("More Options")
+                }
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel("More Options")
         }
     }
 
@@ -194,6 +217,12 @@ struct NowPlayingView: View {
                  : "Paused at \(Self.formatTime(elapsed)) · fades back in over 2 s")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        } else if let setNotice {
+            Text(setNotice)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.pink)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity)
         } else if let nextSongTitle {
             Text(nextStatusText(song: nextSongTitle))

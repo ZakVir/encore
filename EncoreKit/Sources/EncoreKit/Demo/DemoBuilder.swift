@@ -4,7 +4,8 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Builds the demo `.encore` (M1): synthetic tracks named after the design mockups,
+/// Builds the demo `.encore`: one event with three sets (Dinner background loop at −8 dB → Dance party →
+/// Cake cutting, which holds and goes back to the dance party), synthetic tracks named after the design mockups,
 /// one hold point, one performance moment and one garba block. Real audio, real skip data.
 public struct DemoBuilder {
     public struct Spec: Sendable {
@@ -95,37 +96,62 @@ public struct DemoBuilder {
         }
 
         let transitions = [
-            blend("tr-01", "saffron-skies", "golden-hour-bhangra", technique: .echoOut,
-                  reason: "8A → 9A is one step up; the echo out keeps the hook from clashing."),
+            blend("tr-01", "saffron-skies", "golden-hour-bhangra",
+                  reason: "8A → 9A is one step up; a long, quiet blend for dinner."),
             blend("tr-02", "dil-nachda", "dhol-diaries", reason: "9B → 10B, 126 → 127 BPM: a long bass-swap blend lifts the floor."),
             blend("tr-03", "dhol-diaries", "chogada-lights", technique: .echoOut, bars: 4,
                   reason: "127 → 118 BPM is a 7% gap: echo out, then the garba starts clean on its downbeat."),
             blend("tr-04", "chogada-lights", "raas-rangeela", reason: "The garba set builds 118 → 124 BPM with a tight blend."),
+            blend("tr-05", "golden-hour-bhangra", "saffron-skies",
+                  reason: "Dinner loops: 9A back to 8A with the same long blend, so nobody notices the repeat."),
+            blend("tr-06", "raas-rangeela", "saffron-skies", technique: .echoOut, bars: 4,
+                  reason: "Out of the garba into the cake cutting: an echo out, then the song starts clean."),
         ]
 
-        // Warm-up: Saffron Skies until its mix-out (bar 25), then Golden Hour Bhangra in full.
-        let warmupLength = tracks["saffron-skies"]!.time(ofBar: 25)! + tracks["golden-hour-bhangra"]!.duration
         var manifest = package.manifest
+        manifest.version = Manifest.currentVersion
         manifest.tracks = tracks
         manifest.transitions = transitions
-        manifest.timeline = [
-            Block(id: "b-warmup", name: "Warm-up", plannedStart: 0, energyTarget: 5,
-                  entries: [BlockEntry(trackID: "saffron-skies"), BlockEntry(trackID: "golden-hour-bhangra")],
-                  transitionIDs: ["tr-01"]),
-            Block(id: "b-family", name: "Family Dance Medley", kind: .moment, plannedStart: warmupLength,
-                  entries: [], momentID: "m-family"),
-            Block(id: "b-peak", name: "Bhangra Peak", plannedStart: warmupLength + performanceDuration + 2, energyTarget: 9,
-                  entries: [BlockEntry(trackID: "dil-nachda"), BlockEntry(trackID: "dhol-diaries")],
-                  transitionIDs: ["tr-02", "tr-03"]),
-            Block(id: "b-garba", name: "Garba Set", plannedStart: warmupLength + performanceDuration + 2 + 110, energyTarget: 8,
-                  entries: [BlockEntry(trackID: "chogada-lights"), BlockEntry(trackID: "raas-rangeela")],
-                  transitionIDs: ["tr-04"]),
+        manifest.sets = [
+            MixSet(id: "dinner", name: "Dinner", kind: .background,
+                   timeline: [Block(id: "b-dinner", name: "Dinner", plannedStart: 0, energyTarget: 3,
+                                    entries: [BlockEntry(trackID: "saffron-skies"), BlockEntry(trackID: "golden-hour-bhangra")],
+                                    transitionIDs: ["tr-01"])],
+                   start: MixSet.Start(mode: .manual),
+                   end: MixSet.End(mode: .loop, loopTransitionID: "tr-05"),
+                   levelDB: -8,
+                   entry: MixSet.Entry(technique: .fade, timing: .phraseEnd, lengthBars: 4, entryCueRank: 1)),
+            MixSet(id: "dance", name: "Dance Party", kind: .dance,
+                   timeline: [
+                       Block(id: "b-peak", name: "Bhangra Peak", plannedStart: 0, energyTarget: 9,
+                             entries: [BlockEntry(trackID: "dil-nachda"), BlockEntry(trackID: "dhol-diaries")],
+                             transitionIDs: ["tr-02"]),
+                       Block(id: "b-family", name: "Family Dance Medley", kind: .moment, plannedStart: 0,
+                             entries: [], momentID: "m-family"),
+                       Block(id: "b-garba", name: "Garba Set", plannedStart: 0, energyTarget: 8,
+                             entries: [BlockEntry(trackID: "chogada-lights"), BlockEntry(trackID: "raas-rangeela")],
+                             transitionIDs: ["tr-04", "tr-06"]),
+                   ],
+                   holdPoints: ["h-family"], moments: ["m-family", "m-garba"],
+                   start: MixSet.Start(mode: .manual),
+                   end: MixSet.End(mode: .nextSet, exitTransitionID: "tr-06", nextSetID: "cake"),
+                   levelDB: 0,
+                   entry: MixSet.Entry(technique: .echoOut, timing: .nextBar, lengthBars: 2, entryCueRank: 1)),
+            MixSet(id: "cake", name: "Cake Cutting", kind: .ceremony,
+                   timeline: [Block(id: "b-cake", name: "Cake Cutting", plannedStart: 0, energyTarget: 5,
+                                    entries: [BlockEntry(trackID: "saffron-skies")])],
+                   start: MixSet.Start(mode: .afterPrevious),
+                   end: MixSet.End(mode: .hold, nextSetID: "dance", fadeOutSeconds: 3),
+                   levelDB: -3,
+                   entry: MixSet.Entry(technique: .filterSweep, timing: .phraseEnd, lengthBars: 2, entryCueRank: 1)),
         ]
+        manifest.defaultSetOrder = ["dinner", "dance", "cake"]
+        manifest.startSetID = "dinner"
         manifest.moments = [
             Moment(id: "m-family", name: "Family Dance Medley", kind: .performance, blockID: "b-family", holdBefore: true,
                    audio: [MomentAudio(file: "segments/m-family.flac", inTime: 0, outTime: performanceDuration)],
                    rules: MomentRules(noTransitionsInside: true, hardStart: true, preRollSeconds: 2, countdown: false,
-                                      fadeOutSeconds: 0, after: "dil-nachda"),
+                                      fadeOutSeconds: 0, after: "chogada-lights"),
                    cueSheet: [CueSheetLine(time: 0, text: "Two-second pause"), CueSheetLine(time: 2, text: "Kids open"),
                               CueSheetLine(time: 2 + (pieceA.to - pieceA.from), text: "Everyone, finale")],
                    performers: ["The cousins", "The aunties"], notes: "Plays exactly as cut. Toasts follow; music waits."),
@@ -137,7 +163,7 @@ public struct DemoBuilder {
                    notes: "Builds 118 → 124 BPM; no genre interruptions until the set ends."),
         ]
         manifest.holdPoints = [
-            HoldPoint(id: "h-family", afterTrackID: "golden-hour-bhangra", atBar: 25, label: "Before Family Dance Medley",
+            HoldPoint(id: "h-family", afterTrackID: "dhol-diaries", atBar: 25, label: "Before Family Dance Medley",
                       momentID: "m-family", fadeOutSeconds: 2),
         ]
         manifest.recommendations = [
@@ -150,6 +176,14 @@ public struct DemoBuilder {
             Recommendation(id: "r-04", title: "Midnight Baraat", artist: "The Lalli Brothers", version: "Clean", bpmLow: 123, bpmHigh: 127,
                            why: "Great reset before the next push", star: false, status: .missing),
         ]
+        // Planned starts: seconds from the start of each set's first pass.
+        for set in manifest.sets.indices {
+            let schedule = MixSchedule(manifest: manifest, setID: manifest.sets[set].id, chain: false)
+            for block in manifest.sets[set].timeline.indices {
+                let id = manifest.sets[set].timeline[block].id
+                manifest.sets[set].timeline[block].plannedStart = schedule.items.first { $0.blockID == id }?.start ?? 0
+            }
+        }
         manifest.render = RenderInfo(loudnessTargetLUFS: -9, truePeakCeilingDBTP: -1, sampleRate: Int(Self.sampleRate),
                                      validSegments: ["m-family"],
                                      segmentChain: [])

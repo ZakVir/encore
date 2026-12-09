@@ -25,14 +25,25 @@ struct StudioEditor: View {
     @State private var loadedURL: URL?
     @State private var previewPlayer: AVAudioPlayer?
     @State private var isPreviewing = false
+    /// The set whose songs and transitions Studio shows (a one-set file has just its one).
+    @State private var selectedSetID: String?
+    @State private var showSetInspector = false
 
     var body: some View {
-        StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 })
+        StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 },
+                   selectedSetID: $selectedSetID, onMoveSong: { moveSong($0, to: $1) })
             // The transition inspector floats over the timeline as a glass card, like the reference.
             .overlay(alignment: .top) {
                 transitionCard
                     .padding(.top, 540)
                     .padding(.trailing, 380)
+            }
+            // The set inspector floats below the waveforms, beside the transition card and the song list.
+            .overlay(alignment: .topTrailing) {
+                setCard
+                    .padding(.top, 300)
+                    .padding(.trailing, 376)
+                    .padding(.bottom, 16)
             }
             .sheet(isPresented: $showCurveEditor) {
                 curveEditor
@@ -53,6 +64,16 @@ struct StudioEditor: View {
                     .help("Redo")
                     .disabled(redoStack.isEmpty)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
+                }
+                if manifest?.hasSets == true {
+                    ToolbarSpacer(.fixed)
+                    ToolbarItem {
+                        Toggle(isOn: $showSetInspector) {
+                            Label("Set Settings", systemImage: "slider.horizontal.below.rectangle")
+                        }
+                        .toggleStyle(.button)
+                        .help(showSetInspector ? "Hide the set settings" : "Show the set settings")
+                    }
                 }
                 ToolbarSpacer(.fixed)
                 ToolbarItem {
@@ -77,6 +98,7 @@ struct StudioEditor: View {
                 }
             }
             .task(id: party.url) { load() }
+            .onChange(of: selectedSetID) { _, _ in keepTransitionSelectionInSet() }
             .onChange(of: model.studioRequest) { _, request in
                 guard let request else { return }
                 handle(request)
@@ -108,12 +130,44 @@ struct StudioEditor: View {
         }
     }
 
+    private var selectedSetIndex: Int? {
+        guard let manifest else { return nil }
+        return manifest.sets.firstIndex { $0.id == selectedSetID } ?? manifest.sets.firstIndex { $0.id == manifest.orderedSets.first?.id }
+    }
+
+    /// Name, kind, start, end, level and entry for the selected set (only when the event has several sets).
+    @ViewBuilder private var setCard: some View {
+        if showSetInspector, let manifest, manifest.hasSets, let index = selectedSetIndex {
+            SetInspector(set: manifest.sets[index], manifest: manifest, onChange: updateSet,
+                         onMakeLoop: makeLoopTransition, onMakeExit: makeExitTransition,
+                         onSelectTransition: { selectedTransitionID = $0 }, onPreview: { preview($0) })
+        }
+    }
+
+    /// The transitions the picker lists: with several sets, the selected set's own (between its songs, plus its
+    /// loop and its way into the next set); otherwise all of them.
+    private func transitionChoices(in manifest: Manifest) -> [(transition: EncoreKit.Transition, tag: String?)] {
+        guard manifest.hasSets, let index = selectedSetIndex else { return manifest.transitions.map { ($0, nil) } }
+        return SetLinks.visibleTransitions(in: manifest, set: manifest.sets[index])
+    }
+
+    /// After switching sets, the transition card follows to a transition of the new set.
+    private func keepTransitionSelectionInSet() {
+        guard let manifest, manifest.hasSets else { return }
+        let choices = transitionChoices(in: manifest)
+        if !choices.contains(where: { $0.transition.id == selectedTransitionID }) {
+            selectedTransitionID = choices.first?.transition.id
+        }
+    }
+
     @ViewBuilder private var curveEditor: some View {
         if let manifest {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Transition", selection: $selectedTransitionID) {
-                    ForEach(manifest.transitions) { transition in
-                        Text("\(manifest.tracks[transition.from]?.title ?? transition.from) → \(manifest.tracks[transition.to]?.title ?? transition.to)")
+                    ForEach(Array(transitionChoices(in: manifest).enumerated()), id: \.offset) { _, choice in
+                        let transition = choice.transition
+                        let title = "\(manifest.tracks[transition.from]?.title ?? transition.from) → \(manifest.tracks[transition.to]?.title ?? transition.to)"
+                        Text(choice.tag.map { "\(title) · \($0)" } ?? title)
                             .tag(Optional(transition.id))
                     }
                 }
@@ -152,7 +206,12 @@ struct StudioEditor: View {
         }
         original = saved ?? package.manifest
         manifest = package.manifest
+        // Debug hooks for screenshots: ENCORE_STUDIO_SET=<set id> picks the set, ENCORE_STUDIO_SET_INSPECTOR=1 opens its card.
+        let environment = ProcessInfo.processInfo.environment
+        selectedSetID = environment["ENCORE_STUDIO_SET"].flatMap { package.manifest.set(id: $0)?.id } ?? package.manifest.orderedSets.first?.id
+        showSetInspector = environment["ENCORE_STUDIO_SET_INSPECTOR"] == "1"
         selectedTransitionID = package.manifest.transitions.first?.id
+        keepTransitionSelectionInSet()
         undoStack = []
         redoStack = []
     }
@@ -202,9 +261,11 @@ struct StudioEditor: View {
             reset(index)
         case .swapWithNext:
             guard !updated.transitions[index].locked else { notice = lockedNotice; return }
-            switch swapOutgoingTrackWithNext(updated.transitions[index].from, in: &updated) {
+            let reference = manifest
+            switch swapOutgoingTrackWithNext(updated.transitions[index].from, setID: selectedSetID, in: &updated) {
             case .swapped:
                 commit(updated)
+                if let reference { announceClearedLinks(from: reference, to: updated) }
             case .lockedTransition:
                 notice = lockedNotice
             case .noNeighbour:
@@ -218,25 +279,30 @@ struct StudioEditor: View {
     }
 
     /// Swaps `outgoing` with the song after it in its block (or, as the last song of a block, with the first song
-    /// of the next main block), then rebuilds the transitions so each consecutive pair has exactly one.
+    /// of the next main block of the same set), then rebuilds the transitions so each consecutive pair has exactly one.
     private enum SwapResult { case swapped, noNeighbour, lockedTransition }
 
     /// Only transitions whose song pair actually changes are touched; the rest keep every field. If a locked
     /// transition's pair would change, nothing is modified and `.lockedTransition` is returned.
-    private func swapOutgoingTrackWithNext(_ outgoing: String, in m: inout Manifest) -> SwapResult {
-        guard let b = m.timeline.firstIndex(where: { $0.kind == .main && $0.entries.contains { $0.trackID == outgoing } }),
-              let e = m.timeline[b].entries.firstIndex(where: { $0.trackID == outgoing }) else { return .noNeighbour }
+    /// Works inside one set (`setID`, else the set that plays the song); a swap never crosses into another set.
+    private func swapOutgoingTrackWithNext(_ outgoing: String, setID: String?, in m: inout Manifest) -> SwapResult {
+        let owner = setID.flatMap { id in m.set(id: id)?.playOrder.contains(outgoing) == true ? id : nil } ?? m.setID(forTrack: outgoing)
+        guard let si = m.sets.firstIndex(where: { $0.id == owner }) else { return .noNeighbour }
+        var tl = m.sets[si].timeline
+        guard let b = tl.firstIndex(where: { $0.kind == .main && $0.entries.contains { $0.trackID == outgoing } }),
+              let e = tl[b].entries.firstIndex(where: { $0.trackID == outgoing }) else { return .noNeighbour }
         let before = m
-        let oldIDs = m.timeline.map(\.transitionIDs)
-        let oldLast = m.timeline.map { $0.entries.last?.trackID }
-        let oldFirst = m.timeline.map { $0.entries.first?.trackID }
+        let linked = SetEditing.linkedTransitionIDs(m)
+        let oldIDs = tl.map(\.transitionIDs)
+        let oldLast = tl.map { $0.entries.last?.trackID }
+        let oldFirst = tl.map { $0.entries.first?.trackID }
 
-        if e + 1 < m.timeline[b].entries.count {
-            m.timeline[b].entries.swapAt(e, e + 1)
-        } else if let nb = m.timeline.indices.first(where: { $0 > b && m.timeline[$0].kind == .main && !m.timeline[$0].entries.isEmpty }) {
-            let moved = m.timeline[b].entries[e]
-            m.timeline[b].entries[e] = m.timeline[nb].entries[0]
-            m.timeline[nb].entries[0] = moved
+        if e + 1 < tl[b].entries.count {
+            tl[b].entries.swapAt(e, e + 1)
+        } else if let nb = tl.indices.first(where: { $0 > b && tl[$0].kind == .main && !tl[$0].entries.isEmpty }) {
+            let moved = tl[b].entries[e]
+            tl[b].entries[e] = tl[nb].entries[0]
+            tl[nb].entries[0] = moved
         } else {
             return .noNeighbour
         }
@@ -244,16 +310,16 @@ struct StudioEditor: View {
         // A hold point sits after the last song of a block; keep it after whichever song now ends that block.
         // The old bar belonged to the previous song, so it falls back to "at its end".
         for h in m.holdPoints.indices {
-            guard let bi = m.timeline.indices.first(where: { oldLast[$0] == m.holdPoints[h].afterTrackID }),
-                  let newLast = m.timeline[bi].entries.last?.trackID, newLast != m.holdPoints[h].afterTrackID else { continue }
+            guard let bi = tl.indices.first(where: { oldLast[$0] == m.holdPoints[h].afterTrackID }),
+                  let newLast = tl[bi].entries.last?.trackID, newLast != m.holdPoints[h].afterTrackID else { continue }
             m.holdPoints[h].afterTrackID = newLast
             m.holdPoints[h].atBar = nil
         }
         // A moment that names the song that plays after it follows whichever song now opens that block.
         for mi in m.moments.indices {
             guard let after = m.moments[mi].rules.after,
-                  let bi = m.timeline.indices.first(where: { m.timeline[$0].kind == .main && oldFirst[$0] == after }),
-                  let newFirst = m.timeline[bi].entries.first?.trackID, newFirst != after else { continue }
+                  let bi = tl.indices.first(where: { tl[$0].kind == .main && oldFirst[$0] == after }),
+                  let newFirst = tl[bi].entries.first?.trackID, newFirst != after else { continue }
             m.moments[mi].rules.after = newFirst
         }
 
@@ -270,13 +336,16 @@ struct StudioEditor: View {
             return "tr-swap-\(nextNumber)"
         }
 
-        for bi in m.timeline.indices where m.timeline[bi].kind == .main {
-            let ids = m.timeline[bi].entries.map(\.trackID)
+        for bi in tl.indices where tl[bi].kind == .main {
+            let ids = tl[bi].entries.map(\.trackID)
             var pairs = Array(zip(ids, ids.dropFirst())).map { ($0.0, $0.1) }
             // A trailing id is the transition out of this block into the next one.
-            if oldIDs[bi].count > max(ids.count - 1, 0), let last = ids.last, bi + 1 < m.timeline.count,
-               m.timeline[bi + 1].kind == .main, let first = m.timeline[bi + 1].entries.first {
+            let hasTrailing = oldIDs[bi].count > max(ids.count - 1, 0)
+            var crossPair = false
+            if hasTrailing, let last = ids.last, bi + 1 < tl.count,
+               tl[bi + 1].kind == .main, let first = tl[bi + 1].entries.first {
                 pairs.append((last, first.trackID))
+                crossPair = true
             }
             var newIDs: [String] = []
             for (k, pair) in pairs.enumerated() {
@@ -322,11 +391,17 @@ struct StudioEditor: View {
                 referenced.insert(t.id)
                 rebuilt.append(t)
             }
-            m.timeline[bi].transitionIDs = newIDs
+            // The set's own way out (its exit transition) stays listed on its last block while it still leaves from the last song.
+            if hasTrailing, !crossPair, let last = ids.last, let tail = oldIDs[bi].last, linked.contains(tail),
+               pool[tail]?.from == last {
+                newIDs.append(tail)
+            }
+            tl[bi].transitionIDs = newIDs
         }
 
-        // Write the rebuilt transitions back in place; drop only ones a main block used to own and no longer does.
-        let owned = Set(oldIDs.enumerated().filter { m.timeline[$0.offset].kind == .main }.flatMap { $0.element })
+        // Write the rebuilt transitions back in place; drop only ones a main block used to own and no longer does
+        // (a set's loop and exit transitions belong to the set and always stay).
+        let owned = Set(oldIDs.enumerated().filter { tl[$0.offset].kind == .main }.flatMap { $0.element }).subtracting(linked)
         var result: [EncoreKit.Transition] = []
         for t in m.transitions where !owned.contains(t.id) || referenced.contains(t.id) {
             result.append(rebuilt.first(where: { $0.id == t.id }) ?? t)
@@ -337,6 +412,9 @@ struct StudioEditor: View {
             return .lockedTransition
         }
         m.transitions = result
+        m.sets[si].timeline = tl
+        // A swap can change the set's first or last song: forget a loop or exit link that no longer fits.
+        SetEditing.repairLinks(&m, comparedTo: before)
         return .swapped
     }
 
@@ -357,7 +435,7 @@ struct StudioEditor: View {
         }
         guard let manifest else { return }
         isPreviewing = true
-        let package = EncorePackage(url: party.url, manifest: manifest)
+        let package = EncorePackage(url: party.url, manifest: previewManifest(for: transitionID, in: manifest))
         Task {
             let url = await Task.detached(priority: .userInitiated) { () -> URL? in
                 guard let output = try? MixRenderer().renderTransitionPreview(transitionID: transitionID, package: package) else { return nil }
@@ -373,6 +451,40 @@ struct StudioEditor: View {
             previewPlayer = player
             player.play()
         }
+    }
+
+    /// The renderer finds a transition's two songs side by side in the night's schedule. A set's loop (last song back to its
+    /// first) and exit never sit side by side there, and a set the night doesn't reach on its own isn't in the schedule at
+    /// all, so with several sets the preview is rendered from a stand-in one-set manifest holding just what it needs.
+    private func previewManifest(for transitionID: String, in manifest: Manifest) -> Manifest {
+        guard manifest.hasSets, let transition = manifest.transition(id: transitionID) else { return manifest }
+        let linked = SetEditing.linkedTransitionIDs(manifest).contains(transitionID)
+        var owner: MixSet?
+        if linked {
+            owner = manifest.sets.first { $0.end.loopTransitionID == transitionID || $0.end.exitTransitionID == transitionID }
+        } else if let index = selectedSetIndex, manifest.sets[index].playOrder.contains(transition.from) {
+            owner = manifest.sets[index]
+        } else if let id = manifest.setID(forTrack: transition.from) {
+            owner = manifest.set(id: id)
+        }
+        guard var set = owner else { return manifest }
+        var stand = manifest
+        if linked {
+            set.timeline = [Block(id: "b-preview", name: "Preview", plannedStart: 0,
+                                  entries: [BlockEntry(trackID: transition.from), BlockEntry(trackID: transition.to)],
+                                  transitionIDs: [transitionID])]
+            set.holdPoints = nil
+            set.moments = nil
+            stand.holdPoints = []
+            stand.moments = []
+        }
+        set.start = MixSet.Start()
+        set.end = MixSet.End(mode: .stop)
+        set.levelDB = 0
+        stand.sets = [set]
+        stand.defaultSetOrder = nil
+        stand.startSetID = nil
+        return stand
     }
 
     private func runCheck() {
@@ -411,6 +523,76 @@ struct StudioEditor: View {
         restored.dirty = true
         updated.transitions[index] = restored
         commit(updated)
+    }
+
+    // MARK: Sets
+
+    /// Writes the inspector's change into the selected set (its songs are never touched from here).
+    private func updateSet(_ edited: MixSet) {
+        guard var updated = manifest, let index = selectedSetIndex else { return }
+        var value = edited
+        value.id = updated.sets[index].id
+        value.timeline = updated.sets[index].timeline
+        guard updated.sets[index] != value else { return }
+        updated.sets[index] = value
+        commit(updated)
+    }
+
+    private func makeLoopTransition() {
+        guard var updated = manifest, let index = selectedSetIndex else { return }
+        guard let transition = SetLinks.makeLoopTransition(for: updated.sets[index], in: updated) else {
+            notice = StudioNotice(title: "Studio", message: "This set needs songs before it can loop.")
+            return
+        }
+        if updated.transition(id: transition.id)?.locked == true { notice = lockedNotice; return }
+        SetLinks.upsert(transition, into: &updated)
+        updated.sets[index].end.loopTransitionID = transition.id
+        commit(updated)
+        selectedTransitionID = transition.id
+    }
+
+    private func makeExitTransition() {
+        guard var updated = manifest, let index = selectedSetIndex else { return }
+        guard let transition = SetLinks.makeExitTransition(for: updated.sets[index], in: updated) else {
+            notice = StudioNotice(title: "Studio", message: "Pick a next set that has songs first.")
+            return
+        }
+        if updated.transition(id: transition.id)?.locked == true { notice = lockedNotice; return }
+        SetLinks.upsert(transition, into: &updated)
+        updated.sets[index].end.exitTransitionID = transition.id
+        commit(updated)
+        selectedTransitionID = transition.id
+    }
+
+    /// Moves a song from the selected set to another one (drag onto the picker, or "Move to" on the song).
+    private func moveSong(_ trackID: String, to targetSetID: String) {
+        guard var updated = manifest, let index = selectedSetIndex else { return }
+        let reference = updated
+        switch SetEditing.moveSong(trackID, from: updated.sets[index].id, to: targetSetID, in: &updated) {
+        case .moved:
+            commit(updated)
+            announceClearedLinks(from: reference, to: updated)
+            keepTransitionSelectionInSet()
+        case .onlySong:
+            notice = StudioNotice(title: "Studio", message: "A set needs at least one song. Move another song in first, or leave this one here.")
+        case .locked:
+            notice = lockedNotice
+        case .notFound:
+            break
+        }
+    }
+
+    /// Says so when an edit made a set's loop or exit transition stop fitting and it was cleared.
+    private func announceClearedLinks(from before: Manifest, to after: Manifest) {
+        var lines: [String] = []
+        for set in after.sets {
+            guard let old = before.set(id: set.id) else { continue }
+            if old.end.loopTransitionID != nil, set.end.loopTransitionID == nil { lines.append("\(set.name): loop transition") }
+            if old.end.exitTransitionID != nil, set.end.exitTransitionID == nil { lines.append("\(set.name): transition into the next set") }
+        }
+        guard !lines.isEmpty else { return }
+        notice = StudioNotice(title: "Set Transition Cleared",
+                              message: "These no longer connect the right songs, so they were cleared. Open Set Settings to make new ones.\n\n" + lines.joined(separator: "\n"))
     }
 
     private func commit(_ updated: Manifest) {

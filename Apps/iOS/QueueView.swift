@@ -2,11 +2,16 @@ import EncoreKit
 import SwiftUI
 
 struct QueueItem: Identifiable, Sendable {
-    var id: String { track.id }
+    /// Place in the queue: a song can come up twice (a looping set).
+    var position = 0
+    var id: String { "\(position)/\(track.id)" }
     let track: Track
     let transitionLabel: String?
     let artColor: Color
     var artURL: URL? = nil
+    /// The set this song plays in; nil for events with a single set (no headers).
+    var setID: String? = nil
+    var setName: String? = nil
 }
 
 struct QueueView: View {
@@ -45,22 +50,22 @@ struct QueueView: View {
                 .padding(.bottom, 6)
 
                 List {
-                    ForEach(items) { item in
-                        queueRow(for: item)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 24))
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button {
-                                    onSkipHere(item.track)
-                                } label: {
-                                    Label("Skip Here", systemImage: "forward.end.fill")
-                                }
-                                .tint(.accentColor)
+                    if groups.contains(where: { $0.setName != nil }) {
+                        // Events with sets: a header per set, then its songs, in play order.
+                        ForEach(groups) { group in
+                            if let setName = group.setName {
+                                setHeader(setName)
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 6, leading: 24, bottom: 0, trailing: 24))
                             }
-                    }
-                    .onMove { source, destination in
-                        onMove?(source, destination)
+                            ForEach(group.items) { item in queueListRow(item) }
+                        }
+                    } else {
+                        ForEach(items) { item in queueListRow(item) }
+                            .onMove { source, destination in
+                                onMove?(source, destination)
+                            }
                     }
                 }
                 .listStyle(.plain)
@@ -73,6 +78,49 @@ struct QueueView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// Consecutive songs of one set make a group.
+    private struct SetGroup: Identifiable {
+        let id: Int
+        let setName: String?
+        var items: [QueueItem]
+    }
+
+    private var groups: [SetGroup] {
+        var result: [SetGroup] = []
+        for item in items {
+            if let last = result.last, last.setName == item.setName {
+                result[result.count - 1].items.append(item)
+            } else {
+                result.append(SetGroup(id: result.count, setName: item.setName, items: [item]))
+            }
+        }
+        return result
+    }
+
+    private func setHeader(_ name: String) -> some View {
+        Text(name.uppercased())
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func queueListRow(_ item: QueueItem) -> some View {
+        queueRow(for: item)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 24))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    onSkipHere(item.track)
+                } label: {
+                    Label("Skip Here", systemImage: "forward.end.fill")
+                }
+                .tint(.accentColor)
+            }
     }
 
     private var currentHeader: some View {

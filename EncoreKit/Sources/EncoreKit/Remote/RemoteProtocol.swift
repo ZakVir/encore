@@ -123,6 +123,10 @@ public enum ServerMessage: Codable, Sendable, Equatable {
     case pairingResult(accepted: Bool, reason: String?)
     case syncManifest(partyName: String, files: [SyncFile])
     case fileChunk(path: String, offset: Int64, data: Data, isLast: Bool)
+    /// Which set is playing and what is about to change (sets, format v2). Sent whenever it changes.
+    case setState(SetState)
+    /// The event's sets in running order. Sent when a phone connects and when the manifest changes.
+    case setPlan([SetSummary])
 }
 
 /// Commands sent from an iPhone remote to the Mac.
@@ -137,6 +141,81 @@ public enum ClientCommand: Codable, Sendable, Equatable {
     case ping(t0: Double)
     case requestSync(partyName: String?, haveFiles: [String: Int64])
     case requestChunk(path: String, offset: Int64, length: Int)
+    /// Move the night to another set (a host action, like the Mic button). While a set-end hold waits,
+    /// going to the held set starts it.
+    case goToSet(id: String, timing: SkipTiming)
+    /// Cancels a pending or scheduled set change.
+    case cancelSetChange
+}
+
+/// Where the night is among the event's sets (Mac -> iPhone). Countdowns are whole seconds so the state
+/// only changes about once a second.
+public struct SetState: Codable, Sendable, Equatable {
+    public var currentSetID: String?
+    /// A set change is queued (the transition hasn't started yet).
+    public var pendingSetID: String?
+    public var pendingStartsIn: Double?
+    /// A set-end hold is waiting for the host to start this set.
+    public var holdingForSetID: String?
+    /// A timed (`at_time`) set is about to start by itself.
+    public var scheduledSetID: String?
+    public var scheduledIn: Double?
+
+    public init(currentSetID: String? = nil, pendingSetID: String? = nil, pendingStartsIn: Double? = nil,
+                holdingForSetID: String? = nil, scheduledSetID: String? = nil, scheduledIn: Double? = nil) {
+        self.currentSetID = currentSetID
+        self.pendingSetID = pendingSetID
+        self.pendingStartsIn = pendingStartsIn
+        self.holdingForSetID = holdingForSetID
+        self.scheduledSetID = scheduledSetID
+        self.scheduledIn = scheduledIn
+    }
+
+    /// The engine's set state, rounded up to whole seconds. Used by the Mac to broadcast it and by the
+    /// iPhone when it plays the mix itself.
+    @MainActor
+    public init(engine: PlaybackEngine) {
+        let pending = engine.pendingSetID
+        let scheduled = engine.scheduledSetChange
+        self.init(currentSetID: engine.currentSetID,
+                  pendingSetID: pending,
+                  pendingStartsIn: pending == nil ? nil : engine.secondsUntilSkip.map { $0.rounded(.up) },
+                  holdingForSetID: engine.holdingForSetID,
+                  scheduledSetID: scheduled?.setID,
+                  scheduledIn: scheduled.map { max(0, $0.fireDate.timeIntervalSinceNow.rounded(.up)) })
+    }
+}
+
+/// One set in the event's plan, as the iPhone shows it (Mac -> iPhone).
+public struct SetSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    /// `MixSet.Kind` raw value ("background", "dance", "group_dance"…).
+    public var kind: String
+    /// "When you tap", "At 8:15 PM", "After Dinner".
+    public var startDescription: String
+    public var levelDB: Double
+
+    public init(id: String, name: String, kind: String, startDescription: String, levelDB: Double) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.startDescription = startDescription
+        self.levelDB = levelDB
+    }
+
+    public init(set: MixSet, previous: MixSet?) {
+        self.init(id: set.id, name: set.name, kind: set.kind.rawValue,
+                  startDescription: set.startDescription(previous: previous), levelDB: set.levelDB)
+    }
+
+    /// "Background", "Group Dance"…
+    public var kindName: String { MixSet.Kind(rawValue: kind)?.displayName ?? kind.capitalized }
+
+    /// The manifest's sets in running order.
+    public static func plan(for manifest: Manifest) -> [SetSummary] {
+        manifest.orderedSets.map { SetSummary(set: $0, previous: manifest.previousSet(before: $0.id)) }
+    }
 }
 
 public enum RemoteFramingError: Error, LocalizedError, Sendable {

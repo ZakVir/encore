@@ -19,7 +19,7 @@ struct EncoreMacApp: App {
                         .task {
                             FileHandle.standardError.write(Data("[snap] task started\n".utf8))
                             await library.rescan()
-                            try? await Task.sleep(for: .seconds(2))
+                            try? await Task.sleep(for: .seconds(DebugSnapshot.settleSeconds(for: snapshot.screen)))
                             FileHandle.standardError.write(Data("[snap] windows: \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width))x\(Int($0.frame.height))" })\n".utf8))
                             if let window = NSApp.keyWindow ?? NSApp.windows.first { DebugSnapshot.capture(window: window, to: snapshot.out) }
                         }
@@ -64,7 +64,10 @@ struct EncoreMacApp: App {
                               isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                               onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                               onSkipTo: { model.mode = .nowPlaying; model.showSkipPicker = true },
-                              artURL: engine.currentTrack?.art.flatMap { model.stageParty?.url.appending(path: $0) })
+                              artURL: engine.currentTrack?.art.flatMap { model.stageParty?.url.appending(path: $0) },
+                              setName: menuBarSetName, nextSetName: menuBarNextSetName,
+                              isHoldingForSet: engine.holdingForSetID != nil,
+                              onNextSet: { engine.goToNextSet() })
                 .padding()
                 .frame(width: 320)
         }
@@ -74,6 +77,16 @@ struct EncoreMacApp: App {
             EncoreSettingsView(libraryRoot: library.root,
                                backupMixURL: (model.stageParty ?? library.parties.first)?.url.appending(path: "backup/full_mix.m4a"))
         }
+    }
+
+    /// Set names only for events with more than one set.
+    private var menuBarSetName: String? {
+        engine.manifest?.hasSets == true ? engine.currentSet?.name : nil
+    }
+
+    private var menuBarNextSetName: String? {
+        guard engine.manifest?.hasSets == true, let id = engine.nextSetID else { return nil }
+        return engine.manifest?.set(id: id)?.name
     }
 
     private var menuBarCountdown: String {
@@ -135,6 +148,9 @@ struct EncoreCommands: Commands {
             Button("Cancel Skip") { model.engine.cancelSkip() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(model.engine.pendingSkip == nil)
+            Button("Next Set") { model.engine.goToNextSet() }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+                .disabled(model.engine.nextSetID == nil)
             Divider()
             Button("Play Backup Mix") { playBackupMix() }
                 .keyboardShortcut("b", modifiers: [.command, .option])

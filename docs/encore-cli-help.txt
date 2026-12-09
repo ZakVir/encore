@@ -2,14 +2,22 @@ encore — tools for Encore mix files (.encore / .encorez)
 
 USAGE
   encore validate <file> [--json]          Check a mix; numbered errors. Exit 1 if invalid.
-  encore info <file> [--json]              Summary: event, blocks, moments, run time.
+  encore info <file> [--json]              Summary: event, sets, blocks, moments, run time.
   encore schema                            Print the manifest JSON Schema.
   encore new --brief <brief.json> <out.encore>   Create an empty skeleton from a brief.
   encore pack <file.encore> [out.encorez]  Zip a mix for AirDrop / sharing.
   encore unpack <file.encorez> [dir]       Unzip a shared mix.
   encore skipplan <file> --from <id> --at <seconds> --to <id> [--timing next_beat|next_bar|phrase_end]
                                            Show the Emergency Skip plan the engine would use.
-  encore skiptest <file> [--count 500]     Plan random emergency skips and report any problems.
+  encore skiptest <file> [--count 500] [--sets 200]
+                                           Plan random emergency skips and report any problems.
+                                           --sets N also renders N random set changes and checks them
+                                           for clicks, gaps, peaks and loudness jumps. Exit 1 on any failure.
+  encore setrender <file> <out-dir> [--count 10]
+                                           Render representative set changes (every set pair, every timing,
+                                           a loop wrap and a set hand-off) to WAV files plus a README.md.
+  encore soak <file> [--loops N] [--no-skip]   Play the whole mix with mic, skip, holds and an output change.
   encore demo [out.encore]                 Build the demo mix (Cousin's Party).
-  encore render | preview                  Native renderer (coming in milestone M2).
+  encore render <file.encore> [--only-dirty]  Render the backup mix (backup/full_mix.m4a).
+  encore preview <file.encore> --transition <id>  Render a 40 s transition preview (previews/<id>.m4a).
   encore --version

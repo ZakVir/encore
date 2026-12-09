@@ -25,6 +25,10 @@ struct TonightView: View {
     @State private var partyToDelete: PartyItem?
     @State private var showDeleteConfirm = false
     @State private var deleteError: String?
+    /// The set the Night shelf shows (nil = follow the playing set).
+    @State private var selectedSetID: String?
+    /// Planned length of each set, for the hero timeline's bands (only with sets).
+    @State private var setBands: [SetBand] = []
 
     private var engine: PlaybackEngine { model.engine }
 
@@ -38,6 +42,12 @@ struct TonightView: View {
 
     private var activeManifest: Manifest? {
         engine.manifest ?? activeParty?.manifest
+    }
+
+    /// The set the Night shelf shows: the one the host picked, else the playing set, else the first.
+    private func shownSetID(_ manifest: Manifest) -> String? {
+        if let id = selectedSetID, manifest.set(id: id) != nil { return id }
+        return engine.currentSetID.flatMap { manifest.set(id: $0) != nil ? $0 : nil } ?? manifest.startSet?.id
     }
 
     var body: some View {
@@ -63,6 +73,7 @@ struct TonightView: View {
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
         .onChange(of: selection) { _, newValue in
+            selectedSetID = nil
             if case .party(let url) = newValue,
                let party = model.library.parties.first(where: { $0.url == url }) {
                 model.openStage(party)
@@ -233,6 +244,7 @@ struct TonightView: View {
 
                 if let party = activeParty, let manifest = activeManifest {
                     heroCard(party: party, manifest: manifest)
+                    if manifest.hasSets { setsShelf(party: party, manifest: manifest) }
                     theNightShelf(party: party, manifest: manifest)
                     momentsShelf(manifest: manifest)
                 } else {
@@ -248,10 +260,25 @@ struct TonightView: View {
             .padding(.top, 24)
             .padding(.bottom, 100)
         }
+        .task(id: activeManifest.map(SetsUI.signature) ?? "") {
+            setBands = activeManifest.map(SetBand.make(manifest:)) ?? []
+        }
+    }
+
+    private func setsShelf(party: PartyItem, manifest: Manifest) -> some View {
+        SetsShelf(manifest: manifest, packageURL: party.url, selectedSetID: shownSetID(manifest),
+                  onSelect: { selectedSetID = $0 },
+                  onGo: { id in
+                      if model.stageParty?.url != party.url { model.openStage(party) }
+                      engine.goToSet(id)
+                  })
     }
 
     private func heroCard(party: PartyItem, manifest: Manifest) -> some View {
-        let totalSeconds = engine.totalDuration > 0 ? engine.totalDuration : MixSchedule(manifest: manifest).totalDuration
+        // With sets the night is the sum of the sets' planned lengths (a looping set counts once).
+        let totalSeconds = manifest.hasSets
+            ? setBands.map(\.duration).reduce(0, +)
+            : (engine.totalDuration > 0 ? engine.totalDuration : MixSchedule(manifest: manifest).totalDuration)
         let trackCount = manifest.tracks.count
 
         return VStack(alignment: .leading, spacing: 18) {
@@ -306,7 +333,11 @@ struct TonightView: View {
                 }
             }
 
-            heroTimelineBar(manifest: manifest, totalDuration: totalSeconds)
+            if manifest.hasSets {
+                setBandsBar(manifest: manifest, totalDuration: totalSeconds)
+            } else {
+                heroTimelineBar(manifest: manifest, totalDuration: totalSeconds)
+            }
         }
         .padding(22)
         .background(
@@ -317,6 +348,36 @@ struct TonightView: View {
                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                 )
         )
+    }
+
+    /// The sets as labelled bands (↻ marks loops), with the clock labels the plain timeline has.
+    private func setBandsBar(manifest: Manifest, totalDuration: Double) -> some View {
+        let clockLabel = PartyClock.time(manifest.event, offset: engine.mixTime)
+        return VStack(alignment: .leading, spacing: 8) {
+            SetBandsTimeline(manifest: manifest, bands: setBands,
+                             segmentColor: { block, index in blockSegmentColor(block: block, index: index) })
+
+            HStack {
+                Text(PartyClock.time(manifest.event, offset: 0))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+
+                Spacer()
+
+                Text(clockLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+
+                Spacer()
+
+                Text(PartyClock.time(manifest.event, offset: max(totalDuration, 1)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
     }
 
     private func heroTimelineBar(manifest: Manifest, totalDuration: Double) -> some View {
@@ -400,15 +461,18 @@ struct TonightView: View {
     private func theNightShelf(party: PartyItem, manifest: Manifest) -> some View {
         let items = engine.timeline.isEmpty ? MixSchedule(manifest: manifest).items : engine.timeline
         let activeBlockID = engine.currentItem?.blockID
+        // With sets the shelf shows the selected set's blocks (default: the playing set).
+        let shownSet = manifest.hasSets ? shownSetID(manifest).flatMap { manifest.set(id: $0) } : nil
+        let shelfBlocks = (shownSet?.timeline ?? manifest.timeline).filter { $0.kind == .main }
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("The Night")
+            Text(shownSet.map { "The Night · \($0.name)" } ?? "The Night")
                 .font(.title2.bold())
                 .foregroundStyle(.primary)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
-                    ForEach(manifest.timeline.filter { $0.kind == .main }) { block in
+                    ForEach(shelfBlocks) { block in
                         let span = blockSpan(block: block, items: items)
                         let isCurrent = block.id == activeBlockID
                         let artURL = firstTrackArtURL(for: block, manifest: manifest, packageURL: party.url)
@@ -437,7 +501,8 @@ struct TonightView: View {
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
 
-                                Text("\(PartyClock.time(manifest.event, offset: span.start)) · \(block.entries.count) songs")
+                                // Sets lay out on their own clocks, so a set's blocks show their song count only.
+                                Text(shownSet == nil ? "\(PartyClock.time(manifest.event, offset: span.start)) · \(block.entries.count) songs" : "\(block.entries.count) songs")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()

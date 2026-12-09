@@ -7,3 +7,6 @@ DerivedData/
 .swiftpm/
 /demo-out/
 .mirroir-mcp/
+
+# Rendered set changes (regenerate with: encore setrender <file> tests/sets)
+tests/sets/*.wav

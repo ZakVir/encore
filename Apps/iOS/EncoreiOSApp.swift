@@ -168,7 +168,6 @@ struct RootTabView: View {
 
     @ViewBuilder
     private func nowPlayingSheet(party: PartyItem, manifest: Manifest, now: Track) -> some View {
-        let upcoming = Array(tracks.dropFirst())
         // "Next:" follows the schedule (moments included), not the first queue row.
         let next = model.nextTrack
         let nextTransition = manifest.transitions.first { $0.from == now.id }
@@ -213,8 +212,13 @@ struct RootTabView: View {
                     onQueue: { nowPlayingMode = .queue },
                     onMore: { showMore = true },
                     micButtonTitle: model.mic.buttonTitle,
-                    micBannerTitle: model.mic.reason == .holdPoint ? "Hold point" : "Mic on",
-                    holdMomentName: model.mic.reason == .holdPoint ? model.mic.momentName : nil
+                    micBannerTitle: model.mic.reason == .holdPoint ? (model.holdingForSetID != nil ? "Set ended" : "Hold point") : "Mic on",
+                    holdMomentName: model.mic.reason == .holdPoint ? model.mic.momentName : nil,
+                    setName: model.hasSets ? model.currentSet?.name : nil,
+                    setOptions: setMenuOptions,
+                    onGoToSet: { id, timing in model.goToSet(id, timing: timing) },
+                    onCancelSetChange: cancelSetChangeAction,
+                    setNotice: model.setNotice
                 )
             case .lyrics:
                 LyricsView(
@@ -238,7 +242,7 @@ struct RootTabView: View {
                     currentArtColor: .pink,
                     currentArtURL: nowArtURL,
                     blockName: blockName,
-                    items: buildQueueItems(upcoming: upcoming, current: now, manifest: manifest, partyURL: party.url),
+                    items: buildQueueItems(entries: model.upcomingQueueEntries, current: now, manifest: manifest, partyURL: party.url),
                     onSkipHere: { target in skipTarget = target },
                     onMove: nil,
                     onLyrics: { nowPlayingMode = .lyrics },
@@ -277,19 +281,36 @@ struct RootTabView: View {
         }
     }
 
-    private func buildQueueItems(upcoming: [Track], current: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {
+    /// "Cancel Set Change" in the Sets menu, only while a change is pending or a timed set is counting down.
+    private var cancelSetChangeAction: (() -> Void)? {
+        guard model.hasSets, model.pendingSetID != nil || model.scheduledSetID != nil else { return nil }
+        return { model.cancelSetChange() }
+    }
+
+    /// The Sets menu entries (empty unless the event has more than one set).
+    private var setMenuOptions: [SetMenuOption] {
+        guard model.hasSets else { return [] }
+        return model.sets.map { SetMenuOption(id: $0.id, name: $0.name, isCurrent: $0.id == model.currentSetID && model.holdingForSetID == nil,
+                                              isHolding: $0.id == model.holdingForSetID) }
+    }
+
+    private func buildQueueItems(entries: [QueueEntry], current: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {
         var previousID = current.id
-        return upcoming.enumerated().map { index, track in
+        return entries.enumerated().map { index, entry in
+            let track = entry.track
             let transition = manifest.transitions.first { $0.from == previousID && $0.to == track.id }
             previousID = track.id
             let label: String? = transition.map { t in
                 t.lengthBars > 0 ? "\(t.technique.displayName) · \(t.lengthBars) bars" : t.technique.displayName
             }
             return QueueItem(
+                position: index,
                 track: track,
                 transitionLabel: label,
                 artColor: index.isMultiple(of: 2) ? .orange : .pink,
-                artURL: track.art.map { partyURL.appending(path: $0) }
+                artURL: track.art.map { partyURL.appending(path: $0) },
+                setID: entry.setID,
+                setName: entry.setID.flatMap { manifest.set(id: $0)?.name }
             )
         }
     }
@@ -360,6 +381,10 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         tonightCard(party: party, manifest: manifest, schedule: schedule)
                             .padding(.horizontal)
+
+                        if model.hasSets {
+                            SetsShelf()
+                        }
 
                         VStack(alignment: .leading, spacing: 12) {
                             SectionHeader(title: "The Night")
@@ -463,7 +488,7 @@ struct TonightCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("TONIGHT").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
                     Text(manifest.event.name).font(.title.bold()).foregroundStyle(.white)
-                    Text("\(PartyClock.day(manifest.event)) · \(PartyClock.length(schedule.totalDuration))")
+                    Text("\(PartyClock.day(manifest.event)) · \(PartyClock.length(ManifestSummary(manifest).totalDuration))")
                         .font(.body).foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()

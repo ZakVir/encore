@@ -12,6 +12,12 @@ struct MenuBarMiniPlayer: View {
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
     var artURL: URL? = nil
+    /// The playing set and the next one (only for events with more than one set).
+    var setName: String? = nil
+    var nextSetName: String? = nil
+    /// A set-end hold is waiting: the Next Set button reads "Start <set>".
+    var isHoldingForSet = false
+    var onNextSet: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,6 +28,13 @@ struct MenuBarMiniPlayer: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
+                    if let setName {
+                        Label(setName, systemImage: "rectangle.stack")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.encorePink)
+                            .lineLimit(1)
+                            .accessibilityLabel("Current set: \(setName)")
+                    }
                     if let nowPlaying {
                         Text(nowPlaying.title)
                             .font(.headline)
@@ -77,28 +90,55 @@ struct MenuBarMiniPlayer: View {
             }
 
             GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button(action: onToggleMic) {
-                        Label(isMicOn ? "Resume Music" : "Mic", systemImage: "mic.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(isMicOn ? Color.red : Color.encorePink)
-                    .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
-                    .help("Fade music out for an announcement (M)")
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button(action: onToggleMic) {
+                            Label(isMicOn ? "Resume Music" : "Mic", systemImage: "mic.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(isMicOn ? Color.red : Color.encorePink)
+                        .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
+                        .help("Fade music out for an announcement (M)")
 
-                    Button(action: onSkipTo) {
-                        Text("Skip To…")
-                            .frame(maxWidth: .infinity)
+                        Button(action: onSkipTo) {
+                            Text("Skip To…")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel("Skip To")
+                        .help("Jump to any song in the mix")
                     }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("Skip To")
-                    .help("Jump to any song in the mix")
+                    nextSetButton
                 }
             }
         }
         .padding(16)
         .frame(width: 320)
+    }
+
+    /// "Next Set" (or "Start <set>" while a set-end hold waits). Only for events with more than one set.
+    @ViewBuilder private var nextSetButton: some View {
+        if let nextSetName, let onNextSet {
+            if isHoldingForSet {
+                Button(action: onNextSet) {
+                    Label("Start \(nextSetName)", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Color.encorePink)
+                .accessibilityLabel("Start \(nextSetName)")
+                .help("Start \(nextSetName)")
+            } else {
+                Button(action: onNextSet) {
+                    Label("Next Set", systemImage: "forward.end.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Next Set: \(nextSetName)")
+                .help("Go to \(nextSetName) on the next bar (Shift-Command-Right Arrow)")
+            }
+        }
     }
 
     private var nextLine: String? {

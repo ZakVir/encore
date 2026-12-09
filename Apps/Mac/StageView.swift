@@ -34,6 +34,8 @@ final class AppModel {
     let remote = RemoteHost()
     var stagePartyURL: URL?
     var showSkipPicker = false
+    /// The Sets popover in Now Playing's toolbar (also opened by the MacSets snapshot).
+    var showSetsPopover = false
     /// The three top-level modes (B2): Tonight, Now Playing, Studio.
     var mode: MacMode = .tonight
     /// Now Playing's view: Mix, Lyrics or Queue.
@@ -86,6 +88,7 @@ struct StageView: View {
         }
         .overlay(alignment: .top) { banners }
         .toolbar {
+            setsToolbar
             ToolbarItem(placement: .primaryAction) {
                 Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
                     showRemote.toggle()
@@ -108,39 +111,81 @@ struct StageView: View {
         .navigationTitle(engine.manifest?.event.name ?? "Stage")
     }
 
+    /// The current set's name and the Sets button (only for events with more than one set).
+    @ToolbarContentBuilder private var setsToolbar: some ToolbarContent {
+        if let manifest = engine.manifest, manifest.hasSets {
+            ToolbarItem(placement: .primaryAction) {
+                if let set = engine.currentSet { SetNameChip(set: set) }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Sets", systemImage: "rectangle.stack") { model.showSetsPopover.toggle() }
+                    .help("Move the night to another set (⇧⌘→ for the next one)")
+                    .popover(isPresented: Binding { model.showSetsPopover } set: { model.showSetsPopover = $0 }, arrowEdge: .bottom) {
+                        SetsPopover().environment(model)
+                    }
+            }
+        }
+    }
+
+    /// While a set-end hold waits: the set "Start <set>" begins.
+    private var holdSet: MixSet? {
+        engine.holdingForSetID.flatMap { engine.manifest?.set(id: $0) }
+    }
+
+    private func startHeldSet() {
+        if let id = engine.holdingForSetID { engine.goToSet(id) }
+    }
+
     @ViewBuilder
     private func content(manifest: Manifest, now: Track) -> some View {
-        let tracks = upcomingTracks(manifest)
         switch mode {
-        case .mix:
-            StageMixView(nowPlaying: now, upNext: engine.nextTrack, transition: transitionInfo(manifest),
-                         queue: tracks, partyURL: model.stageParty?.url, upcomingMoments: moments, elapsed: engine.trackPosition,
-                         mixStartFraction: mixStartFraction(now),
-                         isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
-                         micSince: engine.mic.since,
-                         holdMomentName: engine.mic.isOn && engine.mic.reason == .holdPoint ? engine.mic.momentName : nil,
-                         stageMode: modeBinding,
-                         onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                         onSkipTo: { model.showSkipPicker = true },
-                         onSkipToTrack: { track in skip(to: track.id) })
-        case .queue:
-            StageQueueView(nowPlayingTitle: now.title, nowPlayingArtist: now.artist,
-                           nowPlayingArtURL: artURL(now), currentTime: engine.trackPosition,
-                           duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
-                           queue: queueRows(manifest), onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                           onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
-                .background { StageBackground(artURL: now.art.flatMap { model.stageParty?.url.appending(path: $0) }) }
-                .environment(\.colorScheme, .dark)
-                .toolbar { modePicker }
-        case .lyrics:
-            StageLyricsView(party: model.stageParty, track: now, position: engine.trackPosition,
-                            blurProfanity: manifest.rules.lyricBlur, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
-                            onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                            onSkip: { model.showSkipPicker = true })
-                .background { StageBackground(artURL: now.art.flatMap { model.stageParty?.url.appending(path: $0) }) }
-                .environment(\.colorScheme, .dark)
-                .toolbar { modePicker }
+        case .mix: mixView(manifest: manifest, now: now)
+        case .queue: queueView(manifest: manifest, now: now)
+        case .lyrics: lyricsView(manifest: manifest, now: now)
         }
+    }
+
+    private func mixView(manifest: Manifest, now: Track) -> some View {
+        let tracks: [Track] = upcomingTracks(manifest)
+        let holdName: String? = engine.mic.isOn && engine.mic.reason == .holdPoint ? engine.mic.momentName : nil
+        let onStart: (() -> Void)? = holdSet == nil ? nil : { startHeldSet() }
+        return StageMixView(nowPlaying: now, upNext: engine.nextTrack, transition: transitionInfo(manifest),
+                            queue: tracks, partyURL: model.stageParty?.url, upcomingMoments: moments, elapsed: engine.trackPosition,
+                            mixStartFraction: mixStartFraction(now),
+                            isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                            micSince: engine.mic.since,
+                            holdMomentName: holdName,
+                            holdSetName: holdSet?.name, onStartSet: onStart,
+                            stageMode: modeBinding,
+                            onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                            onSkipTo: { model.showSkipPicker = true },
+                            onSkipToTrack: { track in skip(to: track.id) })
+    }
+
+    private func queueView(manifest: Manifest, now: Track) -> some View {
+        let rows = queueRows(manifest)
+        let onStart: (() -> Void)? = holdSet == nil ? nil : { startHeldSet() }
+        let background = now.art.flatMap { model.stageParty?.url.appending(path: $0) }
+        return StageQueueView(nowPlayingTitle: now.title, nowPlayingArtist: now.artist,
+                              nowPlayingArtURL: artURL(now), currentTime: engine.trackPosition,
+                              duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                              queue: rows, holdSetName: holdSet?.name, onStartSet: onStart,
+                              onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                              onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
+            .background { StageBackground(artURL: background) }
+            .environment(\.colorScheme, .dark)
+            .toolbar { modePicker }
+    }
+
+    private func lyricsView(manifest: Manifest, now: Track) -> some View {
+        let background = now.art.flatMap { model.stageParty?.url.appending(path: $0) }
+        return StageLyricsView(party: model.stageParty, track: now, position: engine.trackPosition,
+                               blurProfanity: manifest.rules.lyricBlur, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
+                               onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
+                               onSkip: { model.showSkipPicker = true })
+            .background { StageBackground(artURL: background) }
+            .environment(\.colorScheme, .dark)
+            .toolbar { modePicker }
     }
 
     private var modePicker: some ToolbarContent {
@@ -245,10 +290,15 @@ struct StageView: View {
     private func queueRows(_ manifest: Manifest) -> [StageQueueView.QueueRow] {
         let current = engine.currentItem
         return queueEntries(manifest).enumerated().map { index, entry in
-            StageQueueView.QueueRow(id: entry.item.id, index: index + 1, title: entry.track.title, artist: entry.track.artist,
+            // Set headers only for events with more than one set.
+            let set = manifest.hasSets ? manifest.set(id: entry.item.setID) : nil
+            return StageQueueView.QueueRow(id: entry.item.id, index: index + 1, title: entry.track.title, artist: entry.track.artist,
                                     duration: entry.track.duration, isPlaying: entry.item.id == current?.id,
                                     isSkipped: false, transitionLabel: nil, artURL: artURL(entry.track),
-                                    canSkip: manifest.tracks[entry.item.trackID] != nil && entry.item.momentID == nil)
+                                    canSkip: manifest.tracks[entry.item.trackID] != nil && entry.item.momentID == nil,
+                                    setID: set?.id, setName: set?.name,
+                                    setDetail: set.map { "\($0.kind.displayName) · \(SetsUI.startText($0, manifest: manifest))" },
+                                    setLoops: set?.end.mode == .loop, setIsCurrent: set?.id == engine.currentSetID)
         }
     }
 }

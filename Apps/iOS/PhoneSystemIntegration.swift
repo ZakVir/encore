@@ -98,8 +98,11 @@ final class PhoneSystemIntegration {
         let mixAt = Date(timeIntervalSinceNow: (transition?.secondsUntil ?? 0).rounded())
         let state = EncoreActivityAttributes.ContentState(nowTitle: now.title, nextTitle: model.nextTrack?.title ?? "",
                                                           transitionStyle: transition?.style ?? "",
-                                                          mixAt: mixAt, micOn: model.mic.isOn, micSince: model.mic.isOn ? model.mic.since : nil)
+                                                          mixAt: mixAt, micOn: model.mic.isOn, micSince: model.mic.isOn ? model.mic.since : nil,
+                                                          setName: model.hasSets ? model.currentSet?.name : nil,
+                                                          holdSetName: model.hasSets ? model.holdingForSetID.flatMap { model.setName(for: $0) } : nil)
         if let last = lastState, last.nowTitle == state.nowTitle, last.micOn == state.micOn, last.nextTitle == state.nextTitle,
+           last.setName == state.setName, last.holdSetName == state.holdSetName,
            abs(last.mixAt.timeIntervalSince(state.mixAt)) < 3 {
             return
         }

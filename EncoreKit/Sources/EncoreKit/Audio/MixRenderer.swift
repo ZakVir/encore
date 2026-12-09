@@ -96,14 +96,14 @@ public struct MixRenderer: Sendable {
         }
 
         // Incoming side of the transition into this track.
-        if let previous, previous.momentID == nil, previous.holdAt == nil,
+        if let previous, previous.momentID == nil, previous.holdAt == nil, previous.endFadeSeconds == nil,
            let incoming = transition(into: item.trackID, from: previous.trackID, manifest: manifest),
            let prev = manifest.tracks[incoming.from] {
             let frames = Int(Double(incoming.lengthBars) * barSeconds(prev) * sampleRate)
             applyIncoming(&region, transition: incoming, frames: frames)
         }
         // Outgoing side of the transition out of this track.
-        if item.holdAt == nil, let next, next.momentID == nil,
+        if item.holdAt == nil, item.endFadeSeconds == nil, let next, next.momentID == nil,
            let outgoing = transition(into: next.trackID, from: item.trackID, manifest: manifest),
            let outTime = track.time(ofBar: outgoing.outBar) {
             let begin = Int((outTime - trackFrom) * sampleRate)
@@ -114,6 +114,12 @@ public struct MixRenderer: Sendable {
         if let holdID = item.holdPointID, let hold = manifest.holdPoints.first(where: { $0.id == holdID }) {
             let fader = MicFader(fadeOutSeconds: hold.fadeOutSeconds)
             let begin = max(0, Int((item.duration - hold.fadeOutSeconds) * sampleRate))
+            for c in region.indices where begin < region[c].count { fader.applyFadeOut(&region[c], startFrame: begin, sampleRate: sampleRate) }
+        }
+        // A set that ends with `hold` or `stop` fades its last track out.
+        if item.holdPointID == nil, let fade = item.endFadeSeconds, fade > 0 {
+            let fader = MicFader(fadeOutSeconds: fade)
+            let begin = max(0, Int((item.duration - fade) * sampleRate))
             for c in region.indices where begin < region[c].count { fader.applyFadeOut(&region[c], startFrame: begin, sampleRate: sampleRate) }
         }
         return Piece(index: index, item: item, channels: region)

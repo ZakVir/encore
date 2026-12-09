@@ -20,6 +20,8 @@ final class RemoteHost {
     @ObservationIgnored private var broadcastTask: Task<Void, Never>?
     @ObservationIgnored private weak var engine: PlaybackEngine?
     @ObservationIgnored private var lastMic: MicState?
+    @ObservationIgnored private var lastSetState: SetState?
+    @ObservationIgnored private var lastSetPlan: [SetSummary]?
     @ObservationIgnored private var lastTransitionBar: (id: String, bar: Int)?
 
     init() {
@@ -85,6 +87,7 @@ final class RemoteHost {
             if !connectedDevices.contains(deviceName) { connectedDevices.append(deviceName) }
             if let name = engine.manifest?.event.name { server?.broadcast(.manifestChanged(partyName: name)) }
             server?.broadcast(.mic(engine.mic))
+            broadcastSets(force: true) // a phone that just connected needs the plan and where the night is
         case .play: engine.play()
         case .pause: engine.pause()
         case .mic(let on): engine.setMic(on: on) // desired state, never "toggle"
@@ -94,10 +97,29 @@ final class RemoteHost {
                 server?.broadcast(.skipPlan(plan))
             }
         case .cancelSkip: engine.cancelSkip()
+        case .goToSet(let id, let timing): engine.goToSet(id, timing: timing)
+        case .cancelSetChange:
+            // A queued change, else a timed set's countdown. Never a plain skip.
+            if engine.pendingSetID != nil { engine.cancelSetChange() } else { engine.cancelScheduledSetChange() }
         case .setVolume(let volume): engine.volume = Float(min(max(volume, 0), 1))
         case .ping, .requestSync, .requestChunk: break // answered by the server itself (pong, file sync)
         }
         broadcastState()
+    }
+
+    /// The set plan (when the manifest changes) and where the night is (when it changes), same cadence as the rest.
+    private func broadcastSets(force: Bool = false) {
+        guard let engine, let server else { return }
+        let plan = engine.manifest.map { SetSummary.plan(for: $0) } ?? []
+        if force || plan != lastSetPlan {
+            lastSetPlan = plan
+            server.broadcast(.setPlan(plan))
+        }
+        let state = SetState(engine: engine)
+        if force || state != lastSetState {
+            lastSetState = state
+            server.broadcast(.setState(state))
+        }
     }
 
     private func broadcastState() {
@@ -111,6 +133,7 @@ final class RemoteHost {
             lastMic = engine.mic
             server.broadcast(.mic(engine.mic))
         }
+        broadcastSets()
         // A mix finished, or was cut short (skip, hold point): tell the phone so it leaves the mixing display.
         if let last = lastTransitionBar,
            engine.transitionStatus == nil || engine.transitionStatus?.transition.id != last.id || (engine.transitionStatus?.progress ?? 0) >= 1 {

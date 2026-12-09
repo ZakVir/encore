@@ -10,6 +10,10 @@ public struct EncoreActivityAttributes: ActivityAttributes, Sendable {
         public var mixAt: Date
         public var micOn: Bool
         public var micSince: Date?
+        /// The set playing now (events with more than one set); nil otherwise.
+        public var setName: String?
+        /// While a set-end hold waits: the set the button starts ("Start <set>").
+        public var holdSetName: String?
 
         public init(
             nowTitle: String,
@@ -17,7 +21,9 @@ public struct EncoreActivityAttributes: ActivityAttributes, Sendable {
             transitionStyle: String,
             mixAt: Date,
             micOn: Bool = false,
-            micSince: Date? = nil
+            micSince: Date? = nil,
+            setName: String? = nil,
+            holdSetName: String? = nil
         ) {
             self.nowTitle = nowTitle
             self.nextTitle = nextTitle
@@ -25,6 +31,8 @@ public struct EncoreActivityAttributes: ActivityAttributes, Sendable {
             self.mixAt = mixAt
             self.micOn = micOn
             self.micSince = micSince
+            self.setName = setName
+            self.holdSetName = holdSetName
         }
     }
 

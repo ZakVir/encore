@@ -4,7 +4,9 @@ import Foundation
 /// Field names on disk are snake_case; see `Format/MIX_FORMAT_SPEC.md`.
 public struct Manifest: Codable, Sendable, Equatable {
     public static let formatName = "encore"
-    public static let currentVersion = 1
+    /// v2 adds song sets. v1 files still load (their timeline becomes one set, "Main").
+    public static let currentVersion = 2
+    public static let supportedVersions: ClosedRange<Int> = 1...2
 
     public var format: String
     public var version: Int
@@ -12,7 +14,12 @@ public struct Manifest: Codable, Sendable, Equatable {
     public var createdAt: Date
     public var event: Event
     public var tracks: [String: Track]
-    public var timeline: [Block]
+    /// The event's mixes, in run-of-show order. A v1 file has one, `main`.
+    public var sets: [MixSet]
+    /// Set ids in the order the night moves through them (nil = `sets` order).
+    public var defaultSetOrder: [String]?
+    /// The set the night starts with (nil = the first in order).
+    public var startSetID: String?
     public var transitions: [Transition]
     public var moments: [Moment]
     public var holdPoints: [HoldPoint]
@@ -21,10 +28,12 @@ public struct Manifest: Codable, Sendable, Equatable {
     public var render: RenderInfo
 
     enum CodingKeys: String, CodingKey {
-        case format, version, event, tracks, timeline, transitions, moments, rules, recommendations, render
+        case format, version, event, tracks, timeline, sets, transitions, moments, rules, recommendations, render
         case createdBy = "created_by"
         case createdAt = "created_at"
         case holdPoints = "hold_points"
+        case defaultSetOrder = "default_set_order"
+        case startSetID = "start_set_id"
     }
 
     public init(
@@ -35,6 +44,9 @@ public struct Manifest: Codable, Sendable, Equatable {
         event: Event,
         tracks: [String: Track] = [:],
         timeline: [Block] = [],
+        sets: [MixSet]? = nil,
+        defaultSetOrder: [String]? = nil,
+        startSetID: String? = nil,
         transitions: [Transition] = [],
         moments: [Moment] = [],
         holdPoints: [HoldPoint] = [],
@@ -49,7 +61,9 @@ public struct Manifest: Codable, Sendable, Equatable {
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
         self.event = event
         self.tracks = tracks
-        self.timeline = timeline
+        self.sets = sets ?? [MixSet.legacy(timeline: timeline)]
+        self.defaultSetOrder = defaultSetOrder
+        self.startSetID = startSetID
         self.transitions = transitions
         self.moments = moments
         self.holdPoints = holdPoints
@@ -57,6 +71,114 @@ public struct Manifest: Codable, Sendable, Equatable {
         self.recommendations = recommendations
         self.render = render
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decode(String.self, forKey: .format)
+        version = try c.decode(Int.self, forKey: .version)
+        createdBy = try c.decode(CreatedBy.self, forKey: .createdBy)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        event = try c.decode(Event.self, forKey: .event)
+        tracks = try c.decode([String: Track].self, forKey: .tracks)
+        if let decoded = try c.decodeIfPresent([MixSet].self, forKey: .sets) {
+            sets = decoded
+        } else {
+            // v1: the top-level timeline is the night's only set.
+            sets = [MixSet.legacy(timeline: try c.decodeIfPresent([Block].self, forKey: .timeline) ?? [])]
+        }
+        defaultSetOrder = try c.decodeIfPresent([String].self, forKey: .defaultSetOrder)
+        startSetID = try c.decodeIfPresent(String.self, forKey: .startSetID)
+        transitions = try c.decode([Transition].self, forKey: .transitions)
+        moments = try c.decode([Moment].self, forKey: .moments)
+        holdPoints = try c.decode([HoldPoint].self, forKey: .holdPoints)
+        rules = try c.decode(Rules.self, forKey: .rules)
+        recommendations = try c.decode([Recommendation].self, forKey: .recommendations)
+        render = try c.decode(RenderInfo.self, forKey: .render)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(format, forKey: .format)
+        // A v1 file that gained sets is saved as v2 (sets need it).
+        try c.encode(isLegacyShape ? version : max(version, 2), forKey: .version)
+        try c.encode(createdBy, forKey: .createdBy)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(event, forKey: .event)
+        try c.encode(tracks, forKey: .tracks)
+        if isLegacyShape {
+            try c.encode(sets[0].timeline, forKey: .timeline)
+        } else {
+            try c.encode(sets, forKey: .sets)
+            try c.encodeIfPresent(defaultSetOrder, forKey: .defaultSetOrder)
+            try c.encodeIfPresent(startSetID, forKey: .startSetID)
+        }
+        try c.encode(transitions, forKey: .transitions)
+        try c.encode(moments, forKey: .moments)
+        try c.encode(holdPoints, forKey: .holdPoints)
+        try c.encode(rules, forKey: .rules)
+        try c.encode(recommendations, forKey: .recommendations)
+        try c.encode(render, forKey: .render)
+    }
+
+    /// A v1 file that still has just its one `main` set is written back exactly as v1.
+    public var isLegacyShape: Bool {
+        version < 2 && sets.count == 1 && sets[0] == MixSet.legacy(timeline: sets[0].timeline)
+    }
+
+    // MARK: Sets
+
+    /// Every set's blocks in run-of-show order (read-only views use this; set-aware code uses `sets`).
+    /// Setting it writes blocks back to their sets by id; new blocks join the last set.
+    public var timeline: [Block] {
+        get { orderedSets.flatMap(\.timeline) }
+        set {
+            var remaining = newValue
+            for index in sets.indices {
+                let ids = Set(sets[index].timeline.map(\.id))
+                sets[index].timeline = remaining.filter { ids.contains($0.id) }
+                remaining.removeAll { ids.contains($0.id) }
+            }
+            if !remaining.isEmpty, !sets.isEmpty { sets[sets.count - 1].timeline += remaining }
+        }
+    }
+
+    /// Sets in the order the night moves through them.
+    public var orderedSets: [MixSet] {
+        guard let order = defaultSetOrder, !order.isEmpty else { return sets }
+        let byID = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let listed = order.compactMap { byID[$0] }
+        return listed + sets.filter { !order.contains($0.id) }
+    }
+
+    public func set(id: String) -> MixSet? { sets.first { $0.id == id } }
+
+    public var startSet: MixSet? { startSetID.flatMap(set(id:)) ?? orderedSets.first }
+
+    /// The set after `id`: its `end.next_set_id`, else the next one in order.
+    public func nextSet(after id: String) -> MixSet? {
+        if let explicit = set(id: id)?.end.nextSetID { return set(id: explicit) }
+        let order = orderedSets
+        guard let index = order.firstIndex(where: { $0.id == id }), index + 1 < order.count else { return nil }
+        return order[index + 1]
+    }
+
+    public func previousSet(before id: String) -> MixSet? {
+        let order = orderedSets
+        guard let index = order.firstIndex(where: { $0.id == id }), index > 0 else { return nil }
+        return order[index - 1]
+    }
+
+    /// The set a block belongs to.
+    public func setID(forBlock blockID: String) -> String? { sets.first { $0.timeline.contains { $0.id == blockID } }?.id }
+
+    /// The set that plays a track (`preferring` wins if it plays it too).
+    public func setID(forTrack trackID: String, preferring: String? = nil) -> String? {
+        if let preferring, set(id: preferring)?.playOrder.contains(trackID) == true { return preferring }
+        return orderedSets.first { $0.playOrder.contains(trackID) || $0.timeline.contains { $0.momentID == trackID } }?.id
+    }
+
+    /// True when the event has more than one set (UI shows set controls).
+    public var hasSets: Bool { sets.count > 1 }
 
     public func transition(id: String) -> Transition? { transitions.first { $0.id == id } }
     public func moment(id: String) -> Moment? { moments.first { $0.id == id } }
@@ -75,7 +197,7 @@ public struct Manifest: Codable, Sendable, Equatable {
                      beatgrid: source?.beatgrid ?? Beatgrid(beats: [], downbeats: []))
     }
 
-    /// Every track id in planned play order (main path), following the timeline blocks.
+    /// Every track id in planned play order (all sets, in run-of-show order).
     public var playOrder: [String] { timeline.flatMap { $0.entries.map(\.trackID) } }
 }
 

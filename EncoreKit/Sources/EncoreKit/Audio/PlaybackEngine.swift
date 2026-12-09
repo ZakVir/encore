@@ -27,9 +27,23 @@ public final class PlaybackEngine {
     public private(set) var skippedItemIDs: Set<String> = []
     public private(set) var lastError: String?
     public private(set) var isUsingBackup = false
+    /// A set change waiting to start (Sets popover / iPhone "Go to"), with `pendingSkip` holding its plan.
+    public private(set) var pendingSetID: String?
+    /// A timed (`at_time`) set change inside its 60 s countdown; the host can cancel or postpone it.
+    public private(set) var scheduledSetChange: SetScheduler.Upcoming?
+    /// The set level in dB right now (ramps between sets' `level_db`).
+    public private(set) var setLevelDB: Double = 0
+    /// The set whose `stop` ended playback (Play then starts the next set).
+    public private(set) var endedSetID: String?
 
     public var fader = MicFader()
     public var skipPlanner = SkipPlanner()
+    public var setScheduler = SetScheduler()
+    /// Wall clock for timed sets (tests inject one).
+    @ObservationIgnored public var now: @Sendable () -> Date = { Date() }
+    @ObservationIgnored private var lastScheduleCheck: Double = -1
+    @ObservationIgnored private var lastLevelTick: Double?
+    @ObservationIgnored private var pendingSkipSetID: String?
     public var volume: Float = 1 {
         didSet { engine.mainMixerNode.outputVolume = volume }
     }
@@ -156,6 +170,11 @@ public final class PlaybackEngine {
         handledHolds = []
         mic = MicState()
         lastError = nil
+        endedSetID = nil
+        setScheduler = SetScheduler()
+        scheduledSetChange = nil
+        extendLoops()
+        applyLevelImmediately()
     }
 
     /// Stops and forgets the loaded party (e.g. its file was deleted).
@@ -178,7 +197,9 @@ public final class PlaybackEngine {
     public func update(manifest: Manifest) {
         guard let current = package else { return }
         package = EncorePackage(url: current.url, manifest: manifest)
-        let fresh = MixSchedule(manifest: manifest).items
+        // Rebuild the chain that is playing (the set it started from, at the time it started).
+        let first = timeline.first
+        let fresh = MixSchedule(manifest: manifest, setID: first?.setID, startAt: first?.start ?? 0).items
         guard skippedItemIDs.isEmpty, fresh.count == timeline.count else { return }
         let started = Set(timeline.filter { $0.start <= mixTime + Self.lookahead }.map(\.id))
         timeline = fresh.map { item in started.contains(item.id) ? (timeline.first { $0.id == item.id } ?? item) : item }
@@ -192,7 +213,13 @@ public final class PlaybackEngine {
         if mic.isOn { setMic(on: false); return }
         // The night already played to the end (or was stopped there): start it again from the top,
         // rather than starting the clock past the last song and sitting silent.
-        if !hasStarted, mixTime >= totalDuration - 0.25 { rewindToStart() }
+        if !hasStarted, mixTime >= totalDuration - 0.25 {
+            if let ended = endedSetID, let next = manifest?.nextSet(after: ended) {
+                replaceChain(with: next.id, at: mixTime)
+            } else {
+                rewindToStart()
+            }
+        }
         do {
             if !engine.isRunning { try engine.start() }
             if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
@@ -246,8 +273,11 @@ public final class PlaybackEngine {
         rendering = []
         pendingSkip = nil
         pendingSkipAt = nil
+        pendingSetID = nil
+        pendingSkipSetID = nil
         micRamp = nil
         micMixer.outputVolume = 1
+        lastLevelTick = nil
         endActivity()
     }
 
@@ -321,7 +351,8 @@ public final class PlaybackEngine {
             isPlaying = false
             mixTime = max(now, item.holdAt!) // exact, so "now" is the waiting moment
             let hold = manifest?.holdPoints.first { $0.id == item.holdPointID }
-            let momentName = hold?.momentID.flatMap { manifest?.moment(id: $0)?.name } ?? hold?.label
+            let nextSetName = item.holdNextSetID.flatMap { manifest?.set(id: $0)?.name }
+            let momentName = nextSetName ?? hold?.momentID.flatMap { manifest?.moment(id: $0)?.name } ?? hold?.label
             mic = MicState(isOn: true, since: .now, reason: .holdPoint, momentName: momentName)
             return
         }
@@ -329,8 +360,21 @@ public final class PlaybackEngine {
         if let plan = pendingSkip, let at = pendingSkipAt, now >= at - 0.25 {
             commitSkip(plan, at: at)
         }
+        extendLoops()
+        updateLevel(at: now)
+        checkTimedSets(at: now)
         fillSchedule()
-        if now >= totalDuration + 1, isPlaying { stop(); rewindToStart() }
+        if now >= totalDuration + 1, isPlaying {
+            let last = timeline.last
+            stop()
+            if let last, manifest?.hasSets == true, last.stopsAfter {
+                // A set ended with `stop`: wait there; Play (or Go to) starts the next set.
+                endedSetID = last.setID
+                mixTime = now
+            } else {
+                rewindToStart()
+            }
+        }
     }
 
     /// Back to the first song with the original plan: skips, hold points and the mic reset.
@@ -340,6 +384,9 @@ public final class PlaybackEngine {
         skippedItemIDs = []
         handledHolds = []
         mic = MicState()
+        endedSetID = nil
+        extendLoops()
+        applyLevelImmediately()
     }
 
     // MARK: Scheduling
@@ -505,6 +552,9 @@ public final class PlaybackEngine {
         guard let current = currentItem else { return }
         pendingSkip = plan
         pendingSkipAt = current.start + (plan.startTime - current.trackFrom)
+        pendingSetID = nil
+        // Skipping into a song from another set moves the night into that set.
+        pendingSkipSetID = manifest?.setID(forTrack: plan.toTrackID, preferring: current.setID)
         prefetchInstrumental(for: plan)
     }
 
@@ -518,6 +568,140 @@ public final class PlaybackEngine {
     public func cancelSkip() {
         pendingSkip = nil
         pendingSkipAt = nil
+        pendingSetID = nil
+        pendingSkipSetID = nil
+    }
+
+    // MARK: Sets
+
+    /// The set playing now.
+    public var currentSetID: String? { currentItem?.setID ?? manifest?.startSet?.id }
+    public var currentSet: MixSet? { currentSetID.flatMap { manifest?.set(id: $0) } }
+
+    /// While a set-end hold waits: the set that "Start <set>" begins.
+    public var holdingForSetID: String? {
+        guard mic.isOn, mic.reason == .holdPoint else { return nil }
+        return timeline.last { $0.holdNextSetID != nil && ($0.holdAt ?? .infinity) <= mixTime + 0.01 }?.holdNextSetID
+    }
+
+    /// The set "Next Set" goes to: the held set, else the next one in order.
+    public var nextSetID: String? {
+        if let held = holdingForSetID { return held }
+        guard let current = currentSetID else { return nil }
+        return manifest?.nextSet(after: current)?.id
+    }
+
+    /// Plans a move to another set (doesn't start until `confirmSetChange`).
+    public func planSetChange(to setID: String, timing: SkipTiming? = nil) -> SkipPlan? {
+        guard let manifest, let current = currentItem else { return nil }
+        if current.momentID != nil, let first = SetChangePlanner.firstItem(of: setID, in: manifest) {
+            // Inside a moment: same emergency fade the skip uses, into the set's first song.
+            guard var plan = planSkip(to: first.trackID, timing: timing ?? .nextBar) else { return nil }
+            if let cue = manifest.tracks[first.trackID].flatMap({ SetChangePlanner.cue(rank: manifest.set(id: setID)?.entry.entryCueRank ?? 1, in: $0) }) {
+                plan.landing = cue
+            }
+            return plan
+        }
+        return try? SetChangePlanner(skipPlanner: skipPlanner).plan(manifest: manifest, from: current.trackID,
+                                                                    at: current.trackPosition(atMixTime: mixTime), toSet: setID, timing: timing)
+    }
+
+    /// Moves the night to `setID`. While playing it's a live, beat-matched change shaped by the set's `entry`
+    /// (cancel with `cancelSetChange`). While holding, stopped or paused, the set starts from its first song.
+    public func goToSet(_ setID: String, timing: SkipTiming? = nil) {
+        guard let manifest, manifest.set(id: setID) != nil else { return }
+        if holdingForSetID == setID { setMic(on: false); return }
+        guard isPlaying, !mic.isOn, hasStarted, let plan = planSetChange(to: setID, timing: timing) else {
+            replaceChain(with: setID, at: mixTime)
+            play()
+            return
+        }
+        confirmSkip(plan)
+        pendingSetID = setID
+        pendingSkipSetID = setID
+    }
+
+    public func cancelSetChange() { cancelSkip() }
+
+    /// Starts the held set, or moves to the next set on the next bar.
+    public func goToNextSet() {
+        guard let next = nextSetID else { return }
+        goToSet(next, timing: .nextBar)
+    }
+
+    public func cancelScheduledSetChange() {
+        guard let upcoming = scheduledSetChange else { return }
+        setScheduler.cancelled.insert(upcoming.setID)
+        scheduledSetChange = nil
+    }
+
+    public func postponeScheduledSetChange(by seconds: Double = 300) {
+        guard let upcoming = scheduledSetChange, let manifest else { return }
+        setScheduler.postpone(upcoming.setID, event: manifest.event, set: manifest.set(id: upcoming.setID), by: seconds, now: now())
+        scheduledSetChange = nil
+    }
+
+    /// Replaces the plan with `setID`'s chain starting at mix time `time` (not while playing).
+    private func replaceChain(with setID: String, at time: Double) {
+        guard let manifest else { return }
+        if hasStarted { stop() }
+        timeline = MixSchedule(manifest: manifest, setID: setID, startAt: time).items
+        mixTime = time
+        mic = MicState()
+        endedSetID = nil
+        extendLoops()
+        applyLevelImmediately()
+    }
+
+    /// Keeps looping sets going: appends another pass before the last one is rendered.
+    private func extendLoops() {
+        guard let manifest else { return }
+        var guardCount = 0
+        while let index = timeline.indices.last, let setID = timeline[index].loopSetID,
+              timeline[index].start < mixTime + Self.lookahead + 15, guardCount < 64 {
+            guardCount += 1
+            let last = timeline[index]
+            // Already rendered without its outgoing side: start the pass after it instead of overlapping.
+            let rendered = scheduled.contains(last.id) || rendering.contains(last.id)
+            let result = MixSchedule.loopPass(manifest: manifest, setID: setID, after: last, overlap: !rendered)
+            guard !result.pass.isEmpty else { timeline[index].loopSetID = nil; break }
+            timeline[index] = result.last
+            timeline += result.pass
+        }
+    }
+
+    /// The set level now, ramped (never jumps), applied after the decks and before the limiter.
+    private func updateLevel(at time: Double) {
+        guard let manifest else { return }
+        let levels = Dictionary(manifest.sets.map { ($0.id, $0.levelDB) }, uniquingKeysWith: { a, _ in a })
+        let visible = timeline.filter { !skippedItemIDs.contains($0.id) || $0.start < time }
+        let target = SetGain.targetDB(at: time, items: visible, levels: levels)
+        let dt = lastLevelTick.map { max(0, time - $0) } ?? 0
+        lastLevelTick = time
+        let next = SetGain.step(from: setLevelDB, to: target, dt: dt)
+        if abs(next - setLevelDB) > 0.0001 { setLevelDB = next }
+        deckSum.outputVolume = SetGain.linear(setLevelDB)
+    }
+
+    private func applyLevelImmediately() {
+        guard let manifest else { setLevelDB = 0; deckSum.outputVolume = 1; return }
+        let levels = Dictionary(manifest.sets.map { ($0.id, $0.levelDB) }, uniquingKeysWith: { a, _ in a })
+        setLevelDB = SetGain.targetDB(at: mixTime, items: timeline, levels: levels)
+        deckSum.outputVolume = SetGain.linear(setLevelDB)
+        lastLevelTick = nil
+    }
+
+    /// Timed sets: a 60 s countdown, then the change at the next phrase end.
+    private func checkTimedSets(at time: Double) {
+        guard let manifest, manifest.hasSets, time - lastScheduleCheck >= 1 || time < lastScheduleCheck else { return }
+        lastScheduleCheck = time
+        let result = setScheduler.check(manifest: manifest, now: now(), currentSetID: currentSetID)
+        if scheduledSetChange != result.upcoming { scheduledSetChange = result.upcoming }
+        if let due = result.due {
+            setScheduler.fired.insert(due)
+            scheduledSetChange = nil
+            if pendingSetID == nil { goToSet(due, timing: .phraseEnd) }
+        }
     }
 
     /// Seconds until the pending skip starts.
@@ -565,7 +749,10 @@ public final class PlaybackEngine {
         // The outgoing may be a moment (no track): use a 120 BPM bar for timing then.
         let fromTrack = manifest.tracks[plan.fromTrackID]
         let fromBPM = fromTrack?.bpm ?? 120
-        let base = MixSchedule(manifest: manifest).items
+        let targetSetID = pendingSkipSetID ?? manifest.setID(forTrack: plan.toTrackID, preferring: currentSetID)
+        pendingSetID = nil
+        pendingSkipSetID = nil
+        let base = MixSchedule(manifest: manifest, setID: targetSetID).items
         guard let targetIndex = base.firstIndex(where: { $0.trackID == plan.toTrackID && $0.momentID == nil })
                 ?? base.firstIndex(where: { $0.trackID == plan.toTrackID }) else { return }
         let bar = 60 / fromBPM * Double(fromTrack?.beatgrid.beatsPerBar ?? 4)
@@ -579,8 +766,14 @@ public final class PlaybackEngine {
         case .quickBlend: fadeLength = length; fadeIn = length / 2
         case .filterSweep: fadeLength = length; incomingAt = start + length
         case .echoOut, .backspin, .brake: fadeLength = length + bar; incomingAt = start + length
-        case .fade: fadeLength = 2; incomingAt = start + 2
+        case .fade: fadeLength = length > 0 ? length : 2; incomingAt = start + fadeLength
         default: fadeLength = 60 / fromBPM // cut: one beat
+        }
+        // If the outgoing song stops sounding before the incoming would enter (it was already fading for a hold
+        // point or a set end), bring the incoming in as it goes, so the change never leaves silence.
+        if let soundingEnd = timeline.filter({ $0.start <= start + 0.01 && $0.end > start && !skippedItemIDs.contains($0.id) })
+            .map(\.end).max(), incomingAt > soundingEnd {
+            incomingAt = max(start, soundingEnd - 0.05)
         }
         // B5: when the plan says the outgoing vocals would clash, the outgoing song switches to its instrumental stem.
         var instrumentalSwitch: (itemID: String, item: MixSchedule.Item, stemPath: String)?
@@ -649,10 +842,21 @@ public final class PlaybackEngine {
         let skippedNow = timeline.filter { $0.start >= start - 0.01 }.map(\.id)
         skippedItemIDs.formUnion(skippedNow)
         // Items that were sounding end at the fade.
-        let faded = keep.map { item -> MixSchedule.Item in var item = item; item.end = min(item.end, start + fadeLength); return item }
+        // Items that were sounding end at the fade, and lose their own hold, loop or stop: the change replaces them.
+        let faded = keep.map { item -> MixSchedule.Item in
+            var item = item
+            item.end = min(item.end, start + fadeLength)
+            item.holdAt = nil
+            item.holdNextSetID = nil
+            item.loopSetID = nil
+            item.stopsAfter = false
+            return item
+        }
         timeline = passed + faded + newItems
         skipEntries[newItems[0].id] = SkipEntry(fadeInSeconds: fadeIn)
         scheduled = scheduled.filter { id in timeline.contains { $0.id == id } }
+        endedSetID = nil
+        extendLoops()
         fillSchedule()
     }
 

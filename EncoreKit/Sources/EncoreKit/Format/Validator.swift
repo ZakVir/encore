@@ -178,53 +178,55 @@ public struct Validator: Sendable {
             if let segment = transition.segmentID { checkSegment(segment, manifest, "\(path).segment_id", &issues) }
         }
 
-        // Timeline
+        // Timeline (every set's blocks; paths are `sets[i].timeline[j]` when the manifest has sets)
+        let setAware = manifest.version >= 2 || manifest.hasSets
         var blockIDs = Set<String>()
-        var previousArtist: String?
-        var previousStart = -Double.infinity
-        for (index, block) in manifest.timeline.enumerated() {
-            let path = "timeline[\(index)]"
-            if !blockIDs.insert(block.id).inserted { error("E300_DUPLICATE_ID", "\(path).id", "duplicate block id “\(block.id)”") }
-            if block.plannedStart < previousStart { warn("W301_ORDER", "\(path).planned_start", "starts before the previous block") }
-            previousStart = block.plannedStart
-            if block.kind == .moment {
-                if let momentID = block.momentID {
-                    if manifest.moment(id: momentID) == nil { error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "unknown moment “\(momentID)”") }
-                } else {
-                    error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "moment blocks need a moment_id")
+        for (setIndex, set) in manifest.sets.enumerated() {
+            var previousArtist: String?
+            var previousStart = -Double.infinity
+            for (index, block) in set.timeline.enumerated() {
+                let path = setAware ? "sets[\(setIndex)].timeline[\(index)]" : "timeline[\(index)]"
+                if !blockIDs.insert(block.id).inserted { error("E300_DUPLICATE_ID", "\(path).id", "duplicate block id “\(block.id)”") }
+                if block.plannedStart < previousStart { warn("W301_ORDER", "\(path).planned_start", "starts before the previous block") }
+                previousStart = block.plannedStart
+                if let momentID = block.momentID, manifest.moment(id: momentID) == nil {
+                    error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "unknown moment “\(momentID)”")
                 }
-            } else if block.entries.isEmpty {
-                error("E303_EMPTY_BLOCK", "\(path).entries", "a main block needs at least one track")
-            }
-            for (entryIndex, entry) in block.entries.enumerated() {
-                let entryPath = "\(path).entries[\(entryIndex)]"
-                guard let track = manifest.tracks[entry.trackID] else {
-                    error("E304_UNKNOWN_TRACK", "\(entryPath).track_id", "unknown track “\(entry.trackID)”"); continue
+                if block.kind == .moment {
+                    if block.momentID == nil { error("E302_UNKNOWN_MOMENT", "\(path).moment_id", "moment blocks need a moment_id") }
+                } else if block.entries.isEmpty {
+                    error("E303_EMPTY_BLOCK", "\(path).entries", "a main block needs at least one track")
                 }
-                if let from = entry.playFrom, let to = entry.playTo, from >= to {
-                    error("E305_PLAY_RANGE", entryPath, "play_from must be before play_to")
+                for (entryIndex, entry) in block.entries.enumerated() {
+                    let entryPath = "\(path).entries[\(entryIndex)]"
+                    guard let track = manifest.tracks[entry.trackID] else {
+                        error("E304_UNKNOWN_TRACK", "\(entryPath).track_id", "unknown track “\(entry.trackID)”"); continue
+                    }
+                    if let from = entry.playFrom, let to = entry.playTo, from >= to {
+                        error("E305_PLAY_RANGE", entryPath, "play_from must be before play_to")
+                    }
+                    if let to = entry.playTo, to > track.duration + 0.05 {
+                        error("E305_PLAY_RANGE", "\(entryPath).play_to", "\(to)s is after the track ends (\(track.duration)s)")
+                    }
+                    if block.kind == .main, manifest.rules.noSameArtistBackToBack, let previousArtist, previousArtist == track.artist {
+                        warn("W306_SAME_ARTIST", entryPath, "“\(track.artist)” plays back-to-back")
+                    }
+                    previousArtist = track.artist
                 }
-                if let to = entry.playTo, to > track.duration + 0.05 {
-                    error("E305_PLAY_RANGE", "\(entryPath).play_to", "\(to)s is after the track ends (\(track.duration)s)")
+                for transitionID in block.transitionIDs {
+                    guard let transition = manifest.transition(id: transitionID) else {
+                        error("E307_UNKNOWN_TRANSITION", "\(path).transition_ids", "unknown transition “\(transitionID)”"); continue
+                    }
+                    let ids = block.entries.map(\.trackID)
+                    if !ids.contains(transition.from) {
+                        error("E308_TRANSITION_PLACEMENT", "\(path).transition_ids", "transition “\(transitionID)” starts from a track that isn’t in this block")
+                    }
                 }
-                if block.kind == .main, manifest.rules.noSameArtistBackToBack, let previousArtist, previousArtist == track.artist {
-                    warn("W306_SAME_ARTIST", entryPath, "“\(track.artist)” plays back-to-back")
-                }
-                previousArtist = track.artist
-            }
-            for transitionID in block.transitionIDs {
-                guard let transition = manifest.transition(id: transitionID) else {
-                    error("E307_UNKNOWN_TRANSITION", "\(path).transition_ids", "unknown transition “\(transitionID)”"); continue
-                }
-                let ids = block.entries.map(\.trackID)
-                if !ids.contains(transition.from) {
-                    error("E308_TRANSITION_PLACEMENT", "\(path).transition_ids", "transition “\(transitionID)” starts from a track that isn’t in this block")
-                }
-            }
-            if block.kind == .main, block.entries.count > 1 {
-                let ids = block.entries.map(\.trackID)
-                for pair in zip(ids, ids.dropFirst()) where !manifest.transitions.contains(where: { $0.from == pair.0 && $0.to == pair.1 }) {
-                    error("E309_MISSING_TRANSITION", path, "no transition from “\(pair.0)” to “\(pair.1)”")
+                if block.kind == .main, block.entries.count > 1 {
+                    let ids = block.entries.map(\.trackID)
+                    for pair in zip(ids, ids.dropFirst()) where !manifest.transitions.contains(where: { $0.from == pair.0 && $0.to == pair.1 }) {
+                        error("E309_MISSING_TRANSITION", path, "no transition from “\(pair.0)” to “\(pair.1)”")
+                    }
                 }
             }
         }
@@ -268,6 +270,9 @@ public struct Validator: Sendable {
             if hold.fadeOutSeconds <= 0 || hold.fadeOutSeconds > 10 { warn("W504_FADE", "\(path).fade_out_seconds", "use 0.5–10 s") }
         }
 
+        // Sets (v2)
+        if setAware { issues += setIssues(manifest) }
+
         // Render / segments
         var lastEnd: Double?
         for (index, segment) in manifest.render.segmentChain.enumerated() {
@@ -280,6 +285,150 @@ public struct Validator: Sendable {
         }
 
         return ValidationReport(issues: issues)
+    }
+
+    // MARK: Sets (v2)
+
+    /// Checks for song sets: ids, references, loops, timed starts, levels and entries.
+    // swiftlint:disable:next function_body_length cyclomatic_complexity
+    private func setIssues(_ manifest: Manifest) -> [ValidationIssue] {
+        var issues: [ValidationIssue] = []
+        func error(_ code: String, _ path: String, _ message: String) {
+            issues.append(ValidationIssue(severity: .error, code: code, path: path, message: message))
+        }
+        func warn(_ code: String, _ path: String, _ message: String) {
+            issues.append(ValidationIssue(severity: .warning, code: code, path: path, message: message))
+        }
+
+        let order = manifest.orderedSets
+        let setIDs = Set(manifest.sets.map(\.id))
+        let holdIDs = Set(manifest.holdPoints.map(\.id))
+        let startSetID = manifest.startSet?.id
+        var seenIDs = Set<String>()
+        var seenNames = Set<String>()
+
+        for (index, set) in manifest.sets.enumerated() {
+            let path = "sets[\(index)]"
+            if !seenIDs.insert(set.id).inserted { error("E700_DUPLICATE_SET", "\(path).id", "duplicate set id “\(set.id)”") }
+            let name = set.name.trimmingCharacters(in: .whitespaces).lowercased()
+            if !seenNames.insert(name).inserted { warn("W712_DUPLICATE_SET_NAME", "\(path).name", "another set is also called “\(set.name)”") }
+            if set.isEmpty { error("E701_EMPTY_SET", "\(path).timeline", "“\(set.name)” has no songs") }
+
+            // References
+            // A block's unknown moment or transition is already E302 / E307 at the same path.
+            for (k, id) in (set.holdPoints ?? []).enumerated() where !holdIDs.contains(id) {
+                error("E702_UNKNOWN_REFERENCE", "\(path).hold_points[\(k)]", "unknown hold point “\(id)”")
+            }
+            for (k, id) in (set.moments ?? []).enumerated() where manifest.moment(id: id) == nil {
+                error("E702_UNKNOWN_REFERENCE", "\(path).moments[\(k)]", "unknown moment “\(id)”")
+            }
+
+            // Loop
+            if set.end.mode == .loop {
+                if let id = set.end.loopTransitionID {
+                    if let transition = manifest.transition(id: id) {
+                        let firstTracks = set.timeline.first?.entries.map(\.trackID) ?? []
+                        if transition.from != set.lastTrackID || !firstTracks.contains(transition.to) {
+                            error("E703_LOOP", "\(path).end.loop_transition_id",
+                                  "“\(id)” must go from the set’s last song to a song in its first block")
+                        }
+                    } else {
+                        error("E702_UNKNOWN_REFERENCE", "\(path).end.loop_transition_id", "unknown transition “\(id)”")
+                    }
+                } else {
+                    error("E703_LOOP", "\(path).end.loop_transition_id", "a looping set needs a loop_transition_id")
+                }
+            }
+
+            // End: next set
+            if set.end.mode == .nextSet, set.end.nextSetID == nil, order.last?.id == set.id {
+                error("E704_NEXT_SET", "\(path).end", "“\(set.name)” is the last set, so next_set needs a next_set_id")
+            }
+            if let next = set.end.nextSetID, !setIDs.contains(next) {
+                error("E709_UNKNOWN_SET", "\(path).end.next_set_id", "unknown set “\(next)”")
+            }
+            if let id = set.end.exitTransitionID {
+                if let transition = manifest.transition(id: id) {
+                    if let next = manifest.nextSet(after: set.id),
+                       let last = set.timeline.last?.entries.last?.trackID, let first = next.timeline.first?.entries.first?.trackID,
+                       transition.from != last || transition.to != first {
+                        error("E710_EXIT_TRANSITION", "\(path).end.exit_transition_id",
+                              "“\(id)” must go from “\(last)” to “\(first)” (the first song of “\(next.name)”)")
+                    }
+                } else {
+                    error("E702_UNKNOWN_REFERENCE", "\(path).end.exit_transition_id", "unknown transition “\(id)”")
+                }
+            }
+
+            // Start: timed sets
+            if set.start.mode == .atTime {
+                if let time = set.start.time, Self.isClock(time), let date = SetScheduler.date(of: time, event: manifest.event) {
+                    // Times earlier than the start are after midnight (the next day); the event window is 12 hours.
+                    if let startText = manifest.event.startTime, let start = SetScheduler.date(of: startText, event: manifest.event),
+                       date.timeIntervalSince(start) > SetScheduler.eventWindow {
+                        error("E705_AT_TIME", "\(path).start.time", "\(time) is more than 12 hours after the event starts (\(startText))")
+                    }
+                } else if let time = set.start.time {
+                    error("E705_AT_TIME", "\(path).start.time", "“\(time)” isn’t a time like 20:15")
+                } else {
+                    error("E705_AT_TIME", "\(path).start.time", "an at_time set needs a time")
+                }
+            }
+
+            // Level and entry
+            if !MixSet.levelRange.contains(set.levelDB) {
+                error("E706_LEVEL", "\(path).level_db", "\(set.levelDB) dB is outside \(Int(MixSet.levelRange.lowerBound))…\(Int(MixSet.levelRange.upperBound)) dB")
+            }
+            if !MixSet.Entry.allowedTechniques.contains(set.entry.technique) {
+                error("E707_ENTRY_TECHNIQUE", "\(path).entry.technique", "“\(set.entry.technique.rawValue)” isn’t allowed for entering a set")
+            }
+            if set.entry.lengthBars < 0 { error("E707_ENTRY_TECHNIQUE", "\(path).entry.length_bars", "can’t be negative") }
+            if set.entry.entryCueRank < 1 { error("E707_ENTRY_TECHNIQUE", "\(path).entry.entry_cue_rank", "must be 1 or more") }
+
+            // Performances play exactly as cut
+            if set.kind == .performance {
+                for (blockIndex, block) in set.timeline.enumerated() where !block.transitionIDs.isEmpty || block.entries.count > 1 {
+                    error("E708_PERFORMANCE_TRANSITIONS", "\(path).timeline[\(blockIndex)]", "a performance set can’t have transitions inside it")
+                }
+            }
+
+            // A background set that ends before the next timed set starts
+            if set.kind == .background, set.end.mode != .loop,
+               let next = manifest.nextSet(after: set.id), next.start.mode == .atTime,
+               let nextText = next.start.time, let nextDate = SetScheduler.date(of: nextText, event: manifest.event) {
+                let ownText = set.start.mode == .atTime ? set.start.time : (set.id == startSetID ? manifest.event.startTime : nil)
+                if let ownText, let ownDate = SetScheduler.date(of: ownText, event: manifest.event) {
+                    let gap = nextDate.timeIntervalSince(ownDate)
+                    let length = MixSchedule(manifest: manifest, setID: set.id, chain: false).totalDuration
+                    if gap > 0, length < gap {
+                        warn("W711_BACKGROUND_SHORT", "\(path).end",
+                             "“\(set.name)” plays \(ManifestSummary.clock(length)) once but “\(next.name)” starts \(ManifestSummary.clock(gap)) after it; loop it")
+                    }
+                }
+            }
+
+            // A set nothing can start
+            if set.id != startSetID, set.start.mode == .afterPrevious {
+                let ledInto = manifest.sets.contains { other in
+                    other.id != set.id && [.nextSet, .hold, .stop].contains(other.end.mode) && manifest.nextSet(after: other.id)?.id == set.id
+                }
+                if !ledInto { warn("W713_UNREACHABLE", "\(path).start", "no set leads into “\(set.name)”, which starts after the previous set") }
+            }
+        }
+
+        for (k, id) in (manifest.defaultSetOrder ?? []).enumerated() where !setIDs.contains(id) {
+            error("E709_UNKNOWN_SET", "default_set_order[\(k)]", "unknown set “\(id)”")
+        }
+        if let id = manifest.startSetID, !setIDs.contains(id) {
+            error("E709_UNKNOWN_SET", "start_set_id", "unknown set “\(id)”")
+        }
+        return issues
+    }
+
+    /// `HH:mm`, two digits each.
+    private static func isClock(_ text: String) -> Bool {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        return parts.count == 2 && parts.allSatisfy { $0.count == 2 && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
     }
 
     // MARK: Helpers

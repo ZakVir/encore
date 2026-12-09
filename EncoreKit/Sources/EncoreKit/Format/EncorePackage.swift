@@ -109,11 +109,11 @@ extension EncorePackage {
     }
 }
 
-/// Format migrations. Version 1 is the first; add a step per new major version.
+/// Format migrations. v1 → v2 needs no data change: the decoder reads a v1 top-level `timeline` as one set
+/// ("Main"), and `Manifest.encode` writes such a manifest back in the v1 shape. Add a step per future version.
 public enum Migrations {
     public static func migrate(_ data: Data, from version: Int) throws -> Data {
-        guard version < Manifest.currentVersion else { return data }
-        // When version 2 exists: `case 1: data = try migrate1to2(data)` in a loop up to currentVersion.
-        throw EncoreError.unsupportedVersion(version)
+        guard Manifest.supportedVersions.contains(version) else { throw EncoreError.unsupportedVersion(version) }
+        return data
     }
 }

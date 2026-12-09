@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://encore.app/schema/v1/manifest.json",
+  "$id": "https://encore.app/schema/v2/manifest.json",
   "title": "Encore Mix Manifest",
   "description": "The single source of truth inside a .encore package (manifest.json). Field names on disk are snake_case.",
   "type": "object",
@@ -12,13 +12,22 @@
     "created_at",
     "event",
     "tracks",
-    "timeline",
     "transitions",
     "moments",
     "hold_points",
     "rules",
     "recommendations",
     "render"
+  ],
+  "oneOf": [
+    {
+      "required": ["timeline"],
+      "title": "v1: a single top-level timeline (loads as one set, \"Main\")"
+    },
+    {
+      "required": ["sets"],
+      "title": "v2: one or more sets"
+    }
   ],
   "properties": {
     "format": {
@@ -29,7 +38,8 @@
     "version": {
       "type": "integer",
       "minimum": 1,
-      "description": "Manifest schema version (currently 1)."
+      "maximum": 2,
+      "description": "Manifest schema version (1 = a single timeline, 2 = song sets; currently 2)."
     },
     "created_by": {
       "$ref": "#/$defs/CreatedBy",
@@ -53,10 +63,28 @@
     },
     "timeline": {
       "type": "array",
-      "description": "Ordered list of blocks forming the main path of the night.",
+      "description": "v1 only: ordered list of blocks forming the main path of the night. Loads as one set (\"Main\"); use exactly one of timeline or sets.",
       "items": {
         "$ref": "#/$defs/Block"
       }
+    },
+    "sets": {
+      "type": "array",
+      "description": "v2: the event's mixes (song sets) in run-of-show order. Use exactly one of timeline or sets.",
+      "items": {
+        "$ref": "#/$defs/MixSet"
+      }
+    },
+    "default_set_order": {
+      "type": "array",
+      "description": "Set ids in the order the night moves through them (omit = the order of sets).",
+      "items": {
+        "type": "string"
+      }
+    },
+    "start_set_id": {
+      "type": "string",
+      "description": "The set the night starts with (omit = the first set in order)."
     },
     "transitions": {
       "type": "array",
@@ -1063,6 +1091,160 @@
         "text": {
           "type": "string",
           "description": "Cue instruction text."
+        }
+      }
+    },
+    "SetKind": {
+      "type": "string",
+      "enum": ["background", "dance", "performance", "ceremony", "entrance", "group_dance", "slow", "custom"],
+      "default": "custom",
+      "description": "What the set is for. A performance set plays exactly as cut (no transitions inside)."
+    },
+    "SetStartMode": {
+      "type": "string",
+      "enum": ["manual", "at_time", "after_previous"],
+      "default": "manual",
+      "description": "manual: when the host starts it. at_time: at a clock time. after_previous: right after the previous set ends."
+    },
+    "SetEndMode": {
+      "type": "string",
+      "enum": ["loop", "next_set", "stop", "hold"],
+      "default": "stop",
+      "description": "loop: repeat the set. next_set: mix into the next set. stop: fade out and end. hold: fade out and wait for the host."
+    },
+    "SetEntryTiming": {
+      "type": "string",
+      "enum": ["next_bar", "phrase_end", "now"],
+      "default": "next_bar",
+      "description": "When the change into this set happens: the next bar, the end of the phrase, or now (the next beat)."
+    },
+    "SetEntryTechnique": {
+      "type": "string",
+      "enum": ["echo_out", "filter_sweep", "fade", "quick_blend", "cut"],
+      "default": "quick_blend",
+      "description": "Transition techniques allowed when the host moves into a set."
+    },
+    "SetStart": {
+      "type": "object",
+      "description": "How the set starts.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SetStartMode"
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "description": "Local HH:mm in event.timezone on event.date. Only with mode at_time."
+        }
+      }
+    },
+    "SetEnd": {
+      "type": "object",
+      "description": "How the set ends.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/SetEndMode"
+        },
+        "loop_transition_id": {
+          "type": "string",
+          "description": "loop: id of the transition from the set's last song back to a song in its first block."
+        },
+        "exit_transition_id": {
+          "type": "string",
+          "description": "next_set: id of the transition from the set's last song into the next set's first song."
+        },
+        "next_set_id": {
+          "type": "string",
+          "description": "The set that follows (next_set, hold, or stop into an after_previous set). Default: the next set in default_set_order."
+        },
+        "fade_out_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2,
+          "description": "Fade length for stop and hold, in seconds."
+        }
+      }
+    },
+    "SetEntry": {
+      "type": "object",
+      "description": "How the night enters this set when the host starts it while something else is playing.",
+      "properties": {
+        "technique": {
+          "$ref": "#/$defs/SetEntryTechnique"
+        },
+        "timing": {
+          "$ref": "#/$defs/SetEntryTiming"
+        },
+        "length_bars": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "Transition length in bars."
+        },
+        "entry_cue_rank": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Which entry cue of the set's first song to land on (1 = best)."
+        }
+      }
+    },
+    "MixSet": {
+      "type": "object",
+      "description": "One mix inside an event (format v2): dinner background, the dance party, a performance, cake cutting. Tracks, transitions, moments and hold points are shared at the top level.",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique set identifier."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the set."
+        },
+        "kind": {
+          "$ref": "#/$defs/SetKind"
+        },
+        "art": {
+          "type": "string",
+          "description": "Optional package-relative path to the set's cover art."
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Ordered blocks of this set.",
+          "items": {
+            "$ref": "#/$defs/Block"
+          }
+        },
+        "hold_points": {
+          "type": "array",
+          "description": "Hold point ids that belong to this set (omit = any hold point after a track this set plays).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "moments": {
+          "type": "array",
+          "description": "Moment ids that belong to this set.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "$ref": "#/$defs/SetStart"
+        },
+        "end": {
+          "$ref": "#/$defs/SetEnd"
+        },
+        "level_db": {
+          "type": "number",
+          "minimum": -18,
+          "maximum": 0,
+          "default": 0,
+          "description": "Gain offset for the whole set in dB. Level changes between sets ramp, never jump."
+        },
+        "entry": {
+          "$ref": "#/$defs/SetEntry"
         }
       }
     },

@@ -233,7 +233,19 @@ Any file you name in the manifest must exist, or you get error E104. The lyrics 
 
 ---
 
-## 7. If you only have one finished mix recording
+## 7. Sets: several mixes in one event
+
+An event is often several mixes in a row: dinner background music, the dance party, a performance that plays as cut, cake cutting. Format **v2** puts them all in one `.encore` file as **sets**:
+- **Top-level `sets` array:** each set has its own `timeline` of blocks, written exactly as in section 3.3. It replaces the single top-level `timeline`.
+- **Shared parts:** tracks, transitions and moments stay shared at the top level.
+- **Per-set behaviour:** each set says how it starts (`manual`, `at_time`, `after_previous`), how it ends (`loop`, `next_set`, `stop`, `hold`), how loud it plays (`level_db`), and how the night enters it (`entry`).
+- **Old files:** v1 files with one top-level `timeline` still work unchanged.
+
+Everything about sets is in **`Format/MULTI_SET_GUIDE.md`**: the fields, a complete example, the `make-encore.py` plan format, the validator codes, and how to design each kind of set. Read it whenever the party has more than one part.
+
+---
+
+## 8. If you only have one finished mix recording
 
 Encore is built to mix live from separate songs, so a single pre-mixed file loses most of what it does: no skips by song, no Studio edits and no song-by-song queue.
 

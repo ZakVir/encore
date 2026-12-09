@@ -50,7 +50,12 @@ struct EncoreLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
-                        if context.state.micOn {
+                        if let next = context.state.holdSetName, context.state.micOn {
+                            Text("\(context.state.setName ?? "Set") ended · waiting for \(next)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if context.state.micOn {
                             Text("Music paused for announcement")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -63,7 +68,7 @@ struct EncoreLiveActivity: Widget {
                         Spacer(minLength: 8)
                         Button(intent: ToggleMicIntent(on: !context.state.micOn)) {
                             Label(
-                                context.state.micOn ? "Resume" : "Mic",
+                                context.state.micOn ? (context.state.holdSetName.map { "Start \($0)" } ?? "Resume") : "Mic",
                                 systemImage: context.state.micOn ? "mic.fill" : "mic"
                             )
                             .font(.caption.weight(.semibold))
@@ -141,6 +146,12 @@ private struct LockScreenLiveActivityView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
+                    if let setName = state.setName {
+                        Text(setName.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
                     Text(state.nowTitle)
                         .font(.headline)
                         .foregroundStyle(.white)
@@ -148,7 +159,7 @@ private struct LockScreenLiveActivityView: View {
 
                     if state.micOn {
                         HStack(spacing: 4) {
-                            Text("Mic on · music paused")
+                            Text(state.holdSetName != nil ? "Set ended · waiting" : "Mic on · music paused")
                             if let since = state.micSince {
                                 Text("·")
                                 Text(since, style: .timer)
@@ -195,11 +206,12 @@ private struct LockScreenLiveActivityView: View {
 
                 Button(intent: ToggleMicIntent(on: !state.micOn)) {
                     Label(
-                        state.micOn ? "Resume Music" : "Mic",
+                        state.micOn ? (state.holdSetName.map { "Start \($0)" } ?? "Resume Music") : "Mic",
                         systemImage: state.micOn ? "mic.fill" : "mic"
                     )
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
                     .padding(.horizontal, 20)
                     .frame(height: 44)
                     .background(
@@ -208,7 +220,7 @@ private struct LockScreenLiveActivityView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(state.micOn ? "Mic On, Resume Music" : "Mic, Fade Music Out")
+                .accessibilityLabel(state.micOn ? (state.holdSetName.map { "Start \($0)" } ?? "Mic On, Resume Music") : "Mic, Fade Music Out")
             }
         }
         .padding(16)

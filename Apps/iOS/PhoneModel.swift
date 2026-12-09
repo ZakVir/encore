@@ -5,6 +5,12 @@ import Network
 import Observation
 import UIKit
 
+/// One upcoming song and, for events with sets, the set it plays in.
+struct QueueEntry {
+    let track: Track
+    let setID: String?
+}
+
 /// The iPhone's state, in one of two modes (C1):
 /// - **Remote for Mac** (party night): mirrors the Mac's state and sends commands; the Mac is the source of truth.
 /// - **Play on iPhone**: plays a `.encore` with the same engine.
@@ -44,6 +50,9 @@ final class PhoneModel {
     private var remotePartyName: String?
     private var remoteTransition: (id: String, bar: Int, total: Int, started: Bool)?
     private(set) var remoteSkipPlan: SkipPlan?
+    // Sets, from the Mac's `setPlan` / `setState` messages (format v2).
+    private var remoteSetPlan: [SetSummary] = []
+    private var remoteSetState = SetState()
 
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     @ObservationIgnored private var system: PhoneSystemIntegration?
@@ -167,20 +176,31 @@ final class PhoneModel {
         return party.url.appending(path: art)
     }
 
-    var upcomingQueue: [Track] {
+    var upcomingQueue: [Track] { upcomingQueueEntries.map(\.track) }
+
+    /// What's coming, each song with the set it plays in (nil unless the event has sets).
+    var upcomingQueueEntries: [QueueEntry] {
         guard let manifest else { return [] }
+        let withSets = manifest.hasSets
         if mode == .local {
             ensureLoaded()
-            guard let current = engine.currentItem else { return manifest.playOrder.dropFirst().compactMap { manifest.tracks[$0] } }
+            guard let current = engine.currentItem else {
+                return manifest.playOrder.dropFirst().compactMap { id in
+                    manifest.tracks[id].map { QueueEntry(track: $0, setID: withSets ? manifest.setID(forTrack: id) : nil) }
+                }
+            }
             return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
-                .compactMap { manifest.tracks[$0.trackID] }
+                .compactMap { item in manifest.tracks[item.trackID].map { QueueEntry(track: $0, setID: withSets ? item.setID : nil) } }
         }
-        // Remote: follow the schedule (moments included), as the Mac does.
-        let items = MixSchedule(manifest: manifest).items
+        // Remote: follow the schedule (moments included), as the Mac does. With sets, from the set that's playing.
+        let items = (withSets ? MixSchedule(manifest: manifest, setID: currentSetID) : MixSchedule(manifest: manifest)).items
+        func entry(_ item: MixSchedule.Item) -> QueueEntry? {
+            manifest.displayTrack(for: item.momentID ?? item.trackID).map { QueueEntry(track: $0, setID: withSets ? item.setID : nil) }
+        }
         guard let id = remoteNowID, let index = items.firstIndex(where: { ($0.momentID ?? $0.trackID) == id || $0.trackID == id }) else {
-            return items.compactMap { manifest.displayTrack(for: $0.momentID ?? $0.trackID) }
+            return items.compactMap(entry)
         }
-        return items[(index + 1)...].compactMap { manifest.displayTrack(for: $0.momentID ?? $0.trackID) }
+        return items[(index + 1)...].compactMap(entry)
     }
 
     /// Opens Now Playing, even if a request is already pending (the flag is reset first so the change always fires).
@@ -233,6 +253,110 @@ final class PhoneModel {
 
     func setVolume(_ volume: Double) {
         if mode == .remote { remote.send(.setVolume(volume)) } else { engine.volume = Float(volume) }
+    }
+
+    // MARK: Sets
+
+    /// Where the night is among the sets: the Mac's in remote mode, the local engine's otherwise.
+    var setState: SetState { mode == .remote ? remoteSetState : SetState(engine: engine) }
+
+    /// The event's sets in running order (the Mac's plan in remote mode; from the file otherwise).
+    var sets: [SetSummary] {
+        if mode == .remote, !remoteSetPlan.isEmpty { return remoteSetPlan }
+        return manifest.map { SetSummary.plan(for: $0) } ?? []
+    }
+
+    /// Set controls only appear for events with more than one set; v1 files look as before.
+    var hasSets: Bool { sets.count > 1 }
+
+    var currentSetID: String? {
+        if let id = setState.currentSetID { return id }
+        if mode == .remote, let nowID = remoteNowID, let id = manifest?.setID(forTrack: nowID) { return id }
+        return manifest?.startSet?.id
+    }
+    var currentSet: SetSummary? { currentSetID.flatMap { id in sets.first { $0.id == id } } }
+    var pendingSetID: String? { setState.pendingSetID }
+    var pendingStartsIn: Double? { setState.pendingStartsIn }
+    /// A set-end hold is waiting: the set "Start <set>" begins.
+    var holdingForSetID: String? { setState.holdingForSetID }
+    var scheduledSetID: String? { setState.scheduledSetID }
+    var scheduledIn: Double? { setState.scheduledIn }
+
+    /// The set "Next Set" goes to: the held set, else the next one in order.
+    var nextSetID: String? {
+        if let held = holdingForSetID { return held }
+        guard let current = currentSetID else { return nil }
+        if let next = manifest?.nextSet(after: current) { return next.id }
+        guard manifest == nil, let index = sets.firstIndex(where: { $0.id == current }), index + 1 < sets.count else { return nil }
+        return sets[index + 1].id
+    }
+
+    func setName(for id: String) -> String? { sets.first { $0.id == id }?.name }
+
+    func setStatus(for id: String) -> SetStatus {
+        if let held = holdingForSetID {
+            if id == held { return .upNext }
+            if id == currentSetID { return .done }
+        }
+        if id == pendingSetID { return .starting }
+        if id == currentSetID { return .playing }
+        if id == scheduledSetID || id == nextSetID { return .upNext }
+        if let current = sets.firstIndex(where: { $0.id == currentSetID }), let index = sets.firstIndex(where: { $0.id == id }), index < current {
+            return .done
+        }
+        return .later
+    }
+
+    /// The set's picture: its own art, else its first song's.
+    func setArtURL(for id: String) -> URL? {
+        guard let manifest, let party, let set = manifest.set(id: id) else { return nil }
+        if let art = set.art { return party.url.appending(path: art) }
+        return set.firstTrackID.flatMap { manifest.tracks[$0]?.art }.map { party.url.appending(path: $0) }
+    }
+
+    /// "Going to Dance Party in 0:12" / "Cake Cutting starts in 0:45", for Now Playing's status line.
+    var setNotice: String? {
+        guard hasSets else { return nil }
+        if let id = pendingSetID, let name = setName(for: id) {
+            if let seconds = pendingStartsIn, seconds >= 1 { return "Going to \(name) in \(ManifestSummary.clock(seconds))" }
+            return "Going to \(name)…"
+        }
+        if let id = scheduledSetID, let name = setName(for: id), let seconds = scheduledIn, seconds > 0 {
+            return "\(name) starts in \(ManifestSummary.clock(seconds))"
+        }
+        return nil
+    }
+
+    /// Moves the night to a set. In remote mode the Mac does it and reports back with `setState`.
+    func goToSet(_ id: String, timing: SkipTiming = .nextBar) {
+        if mode == .remote {
+            remote.send(.goToSet(id: id, timing: timing))
+            if id == holdingForSetID { remoteMic = MicState() } // "Start <set>" ends the hold, as the Mic button does
+        } else {
+            ensureLoaded()
+            engine.goToSet(id, timing: timing)
+        }
+    }
+
+    /// Cancels a queued set change, else a timed set's countdown.
+    func cancelSetChange() {
+        if mode == .remote {
+            remote.send(.cancelSetChange)
+        } else if engine.pendingSetID != nil {
+            engine.cancelSetChange()
+        } else {
+            engine.cancelScheduledSetChange()
+        }
+    }
+
+    /// Starts the held set, or goes to the next set on the next bar.
+    func goToNextSet() {
+        if mode == .remote {
+            if let next = nextSetID { goToSet(next, timing: .nextBar) }
+        } else {
+            ensureLoaded()
+            engine.goToNextSet()
+        }
     }
 
     // MARK: Connecting to the Mac (C4)
@@ -290,6 +414,8 @@ final class PhoneModel {
         remote.disconnect()
         mode = .local
         connectedMacName = nil
+        remoteSetPlan = []
+        remoteSetState = SetState()
     }
 
     private func handle(_ message: ServerMessage) {
@@ -307,6 +433,10 @@ final class PhoneModel {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .manifestChanged(let name):
             remotePartyName = name
+        case .setPlan(let plan):
+            remoteSetPlan = plan
+        case .setState(let state):
+            remoteSetState = state
         case let .transitionUpcoming(id, bar, total):
             remoteTransition = (id, bar, total, false)
         case let .transitionStarted(id, bar, total), let .transitionBar(id, bar, total):
