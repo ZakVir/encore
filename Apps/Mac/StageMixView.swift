@@ -73,6 +73,9 @@ struct StageMixView: View {
     /// Styles the next transition can switch to live (empty once it started).
     var transitionOptions: [Technique] = []
     var onChooseTransition: (Technique) -> Void = { _ in }
+    /// Dragging the yellow mix-start marker: a time in the song (seconds); nil when the mix can't move any more.
+    var onMoveMixStart: ((Double) -> Void)?
+    @State private var markerDrag: Double?
 
     private func artURL(_ track: Track?) -> URL? {
         guard let art = track?.art else { return nil }
@@ -501,11 +504,22 @@ struct StageMixView: View {
                             .fill(.primary)
                             .frame(width: geo.size.width * fraction, height: 5)
 
+                        let markerFraction = markerDrag ?? min(max(mixStartFraction, 0), 1)
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(.orange)
-                            .frame(width: 3, height: 13)
-                            .offset(x: max(0, geo.size.width * min(max(mixStartFraction, 0), 1) - 1.5))
-                            .help("Mix starts")
+                            .frame(width: markerDrag == nil ? 3 : 5, height: markerDrag == nil ? 13 : 18)
+                            .padding(.horizontal, 6)
+                            .contentShape(Rectangle())
+                            .offset(x: max(-6, geo.size.width * markerFraction - 1.5 - 6))
+                            .highPriorityGesture(onMoveMixStart == nil ? nil : DragGesture(minimumDistance: 1)
+                                .onChanged { value in
+                                    markerDrag = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                                }
+                                .onEnded { _ in
+                                    if let f = markerDrag { onMoveMixStart?(f * nowPlaying.duration) }
+                                    markerDrag = nil
+                                })
+                            .help(onMoveMixStart == nil ? "Mix starts" : "Mix starts here. Drag to move it; it snaps to the nearest phrase.")
                     }
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())

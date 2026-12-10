@@ -395,6 +395,37 @@ public final class PlaybackEngine {
         return true
     }
 
+    /// Moves the upcoming mix to the phrase start nearest `trackTime` (seconds into the playing song's file) that
+    /// is still ahead (at least 6 s from now). If the full length no longer fits before the song ends, the blend gets
+    /// shorter (16, 8, 4, 2, 1 bars). Saves and replans live. Returns the new start time in the song, or nil.
+    @discardableResult
+    public func moveUpcomingTransition(toTrackTime trackTime: Double) -> Double? {
+        guard let package, var transition = changeableTransition, let item = currentItem,
+              let track = package.manifest.tracks[item.trackID] else { return nil }
+        let notBefore = item.trackPosition(atMixTime: currentMixTime()) + 6
+        let starts = Set(track.phrases.map(\.startBar)).sorted()
+        var best: (bar: Int, length: Int, time: Double)?
+        for bar in starts {
+            guard let time = track.time(ofBar: bar), time >= notBefore else { continue }
+            let length = ([transition.lengthBars] + [16, 8, 4, 2, 1].filter { $0 < transition.lengthBars })
+                .first { bar + $0 <= track.barCount + 1 } ?? 0
+            guard length > 0 || transition.technique == .cut else { continue }
+            if best == nil || abs(time - trackTime) < abs(best!.time - trackTime) { best = (bar, max(length, 1), time) }
+        }
+        guard let best else { return nil }
+        guard best.bar != transition.outBar || best.length != transition.lengthBars else { return best.time }
+        var manifest = package.manifest
+        guard let index = manifest.transitions.firstIndex(where: { $0.id == transition.id }) else { return nil }
+        transition.outBar = best.bar
+        transition.lengthBars = best.length
+        transition.dirty = true
+        manifest.transitions[index] = transition
+        let updated = EncorePackage(url: package.url, manifest: manifest)
+        do { try updated.save() } catch { return nil }
+        update(manifest: manifest)
+        return best.time
+    }
+
     public func stop() {
         tick?.invalidate()
         tick = nil

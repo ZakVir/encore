@@ -176,7 +176,8 @@ struct StageView: View {
                             onSeek: { engine.seek(toTrackPosition: $0) },
                             onPrevious: { engine.previousTrack() },
                             transitionOptions: engine.changeableTransition == nil ? [] : PlaybackEngine.liveTechniques,
-                            onChooseTransition: { engine.changeUpcomingTransition(to: $0) })
+                            onChooseTransition: { engine.changeUpcomingTransition(to: $0) },
+                            onMoveMixStart: engine.changeableTransition == nil ? nil : { engine.moveUpcomingTransition(toTrackTime: $0) })
     }
 
     private func queueView(manifest: Manifest, now: Track) -> some View {
