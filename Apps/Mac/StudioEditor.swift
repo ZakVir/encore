@@ -28,10 +28,25 @@ struct StudioEditor: View {
     /// The set whose songs and transitions Studio shows (a one-set file has just its one).
     @State private var selectedSetID: String?
     @State private var showSetInspector = false
+    /// The playlist song open in the song editor.
+    @State private var editingTrackID: String?
+
+    private struct EditTarget: Identifiable { let id: String }
+    private var editingBinding: Binding<EditTarget?> {
+        Binding(get: { editingTrackID.map(EditTarget.init) }, set: { editingTrackID = $0?.id })
+    }
 
     var body: some View {
         StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 },
-                   selectedSetID: $selectedSetID, onMoveSong: { moveSong($0, to: $1) })
+                   selectedSetID: $selectedSetID, onMoveSong: { moveSong($0, to: $1) },
+                   onEditSong: { editingTrackID = $0 }, onReorderSong: { reorderSong($0, by: $1) })
+            .sheet(item: editingBinding) { target in
+                if let manifest, let track = manifest.tracks[target.id], let entry = playlistEntry(target.id) {
+                    SongEditSheet(track: track, entry: entry, packageURL: party.url,
+                                  onSave: { saveSongEdit($0); editingTrackID = nil },
+                                  onCancel: { editingTrackID = nil })
+                }
+            }
             // The transition inspector floats over the timeline as a glass card, like the reference.
             .overlay(alignment: .top) {
                 transitionCard
@@ -562,6 +577,49 @@ struct StudioEditor: View {
         updated.sets[index].end.exitTransitionID = transition.id
         commit(updated)
         selectedTransitionID = transition.id
+    }
+
+    // MARK: Playlist songs
+
+    /// Where a song sits in the selected set's main blocks.
+    private func entryPosition(_ trackID: String, in set: MixSet) -> (block: Int, entry: Int)? {
+        for (b, block) in set.timeline.enumerated() where block.kind == .main {
+            if let e = block.entries.firstIndex(where: { $0.trackID == trackID }) { return (b, e) }
+        }
+        return nil
+    }
+
+    private func playlistEntry(_ trackID: String) -> BlockEntry? {
+        guard let manifest, let index = selectedSetIndex, let at = entryPosition(trackID, in: manifest.sets[index]) else { return nil }
+        return manifest.sets[index].timeline[at.block].entries[at.entry]
+    }
+
+    private func saveSongEdit(_ edited: BlockEntry) {
+        guard var updated = manifest, let index = selectedSetIndex, let at = entryPosition(edited.trackID, in: updated.sets[index]) else { return }
+        guard updated.sets[index].timeline[at.block].entries[at.entry] != edited else { return }
+        updated.sets[index].timeline[at.block].entries[at.entry] = edited
+        commit(updated)
+    }
+
+    /// Swaps a playlist song with its neighbour (across blocks too). Playlist sets play no transitions, so the
+    /// blocks' transition lists are cleared rather than left pointing at songs that are no longer side by side.
+    private func reorderSong(_ trackID: String, by delta: Int) {
+        guard var updated = manifest, let index = selectedSetIndex, updated.sets[index].isPlaylist else { return }
+        var set = updated.sets[index]
+        let slots = set.timeline.indices.filter { set.timeline[$0].kind == .main }
+            .flatMap { b in set.timeline[b].entries.indices.map { (b, $0) } }
+        guard let from = slots.firstIndex(where: { set.timeline[$0.0].entries[$0.1].trackID == trackID }) else { return }
+        let to = from + delta
+        guard slots.indices.contains(to) else { return }
+        let a = slots[from], b = slots[to]
+        let moving = set.timeline[a.0].entries[a.1]
+        set.timeline[a.0].entries[a.1] = set.timeline[b.0].entries[b.1]
+        set.timeline[b.0].entries[b.1] = moving
+        for blockIndex in set.timeline.indices where set.timeline[blockIndex].kind == .main {
+            set.timeline[blockIndex].transitionIDs = []
+        }
+        updated.sets[index] = set
+        commit(updated)
     }
 
     /// Moves a song from the selected set to another one (drag onto the picker, or "Move to" on the song).

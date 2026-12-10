@@ -42,6 +42,54 @@ public struct MixRenderer: Sendable {
         return Output(channels: out, sampleRate: sampleRate)
     }
 
+    /// One playlist song exactly as its entry plays it (trims, cuts, fade), for previews.
+    public static func renderEdited(_ entry: BlockEntry, track: Track, source: [[Float]], sampleRate: Double) -> [[Float]] {
+        let from = max(0, entry.playFrom ?? 0), to = min(entry.playTo ?? track.duration, track.duration)
+        guard to > from else { return source.map { _ in [] } }
+        let cuts = entry.keptCuts(from: from, to: to)
+        let length = (to - from) - cuts.reduce(0) { $0 + $1.length }
+        var item = MixSchedule.Item(trackID: track.id, blockID: "", start: 0, end: max(0, length), trackFrom: from)
+        item.cuts = cuts
+        var out = fit(splice(source, item: item, sampleRate: sampleRate), to: Int((item.duration * sampleRate).rounded()))
+        if let fade = entry.fadeOutSeconds, fade > 0 {
+            let fader = MicFader(fadeOutSeconds: min(fade, item.duration))
+            let begin = max(0, Int((item.duration - fade) * sampleRate))
+            for c in out.indices where begin < out[c].count { fader.applyFadeOut(&out[c], startFrame: begin, sampleRate: sampleRate) }
+        }
+        return out
+    }
+
+    /// The kept sections of an item with cuts, joined end to end. Each join gets a 10 ms equal-power crossfade so
+    /// the jump never clicks.
+    static func splice(_ source: [[Float]], item: MixSchedule.Item, sampleRate: Double) -> [[Float]] {
+        var ranges: [(Double, Double)] = []
+        var from = item.trackFrom
+        for cut in item.cuts {
+            if cut.from > from { ranges.append((from, cut.from)) }
+            from = max(from, cut.to)
+        }
+        let end = item.trackFrom + item.trackSpan
+        if end > from { ranges.append((from, end)) }
+        let xfade = Int(0.01 * sampleRate)
+        var out = [[Float]](repeating: [], count: source.count)
+        for (index, range) in ranges.enumerated() {
+            // Each later section starts `xfade` early so the crossfade keeps the total length.
+            let lead = index == 0 ? 0 : Double(xfade) / sampleRate
+            let piece = AudioIO.slice(source, from: max(0, range.0 - lead), to: range.1, sampleRate: sampleRate)
+            for c in out.indices {
+                let add = c < piece.count ? piece[c] : []
+                let overlap = index == 0 ? 0 : min(xfade, out[c].count, add.count)
+                let base = out[c].count - overlap
+                for i in 0..<overlap {
+                    let t = Float(i) / Float(max(1, overlap))
+                    out[c][base + i] = out[c][base + i] * cos(t * .pi / 2) + add[i] * sin(t * .pi / 2)
+                }
+                out[c].append(contentsOf: add.dropFirst(overlap))
+            }
+        }
+        return out
+    }
+
     /// Renders one schedule item: a track body with its incoming/outgoing transition halves and any hold fade,
     /// or a moment exactly as cut (pre-roll silence, then each piece verbatim). Overlapping pieces sum to the mix.
     public func renderPiece(_ index: Int, schedule: MixSchedule, package: EncorePackage, cache: AudioCache) throws -> Piece {
@@ -91,19 +139,21 @@ public struct MixRenderer: Sendable {
                 // Stretching failed: play from the entry point at natural tempo.
                 region = AudioIO.slice(source, from: stretch.sourceFrom, to: stretch.sourceFrom + item.duration, sampleRate: sampleRate)
             }
+        } else if !item.cuts.isEmpty {
+            region = Self.fit(Self.splice(source, item: item, sampleRate: sampleRate), to: totalFrames)
         } else {
             region = AudioIO.slice(source, from: trackFrom, to: trackFrom + item.duration, sampleRate: sampleRate)
         }
 
         // Incoming side of the transition into this track.
-        if let previous, previous.momentID == nil, previous.holdAt == nil, previous.endFadeSeconds == nil,
+        if !item.standalone, let previous, !previous.standalone, previous.momentID == nil, previous.holdAt == nil, previous.endFadeSeconds == nil,
            let incoming = transition(into: item.trackID, from: previous.trackID, manifest: manifest),
            let prev = manifest.tracks[incoming.from] {
             let frames = Int(Double(incoming.lengthBars) * barSeconds(prev) * sampleRate)
             applyIncoming(&region, transition: incoming, frames: frames)
         }
         // Outgoing side of the transition out of this track.
-        if item.holdAt == nil, item.endFadeSeconds == nil, let next, next.momentID == nil,
+        if !item.standalone, item.holdAt == nil, item.endFadeSeconds == nil, let next, !next.standalone, next.momentID == nil,
            let outgoing = transition(into: next.trackID, from: item.trackID, manifest: manifest),
            let outTime = track.time(ofBar: outgoing.outBar) {
             let begin = Int((outTime - trackFrom) * sampleRate)

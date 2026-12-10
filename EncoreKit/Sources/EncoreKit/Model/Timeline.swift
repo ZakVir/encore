@@ -39,22 +39,54 @@ public struct Block: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct BlockEntry: Codable, Sendable, Equatable {
+    /// A section of the track left out (track seconds); playback jumps from `from` to `to`.
+    public struct Cut: Codable, Sendable, Equatable {
+        public var from: Double
+        public var to: Double
+
+        public init(from: Double, to: Double) {
+            self.from = from
+            self.to = to
+        }
+
+        public var length: Double { max(0, to - from) }
+    }
+
     public var trackID: String
     /// Seconds into the track where it starts playing (nil = from the mix-in point / start).
     public var playFrom: Double?
     /// Seconds into the track where it stops (nil = to the mix-out point / end).
     public var playTo: Double?
+    /// Sections removed from the middle (playlist sets only).
+    public var cuts: [Cut]?
+    /// Fade over the last seconds of this song (playlist sets only; nil or 0 = ends as is).
+    public var fadeOutSeconds: Double?
 
     enum CodingKeys: String, CodingKey {
         case trackID = "track_id"
         case playFrom = "play_from"
         case playTo = "play_to"
+        case cuts
+        case fadeOutSeconds = "fade_out_seconds"
     }
 
-    public init(trackID: String, playFrom: Double? = nil, playTo: Double? = nil) {
+    public init(trackID: String, playFrom: Double? = nil, playTo: Double? = nil, cuts: [Cut]? = nil, fadeOutSeconds: Double? = nil) {
         self.trackID = trackID
         self.playFrom = playFrom
         self.playTo = playTo
+        self.cuts = cuts
+        self.fadeOutSeconds = fadeOutSeconds
+    }
+
+    /// Cuts inside `from...to`, sorted and merged, clipped to that range.
+    public func keptCuts(from: Double, to: Double) -> [Cut] {
+        let clipped = (cuts ?? []).map { Cut(from: max(from, $0.from), to: min(to, $0.to)) }
+            .filter { $0.length > 0.01 }.sorted { $0.from < $1.from }
+        var merged: [Cut] = []
+        for cut in clipped {
+            if let last = merged.last, cut.from <= last.to { merged[merged.count - 1].to = max(last.to, cut.to) } else { merged.append(cut) }
+        }
+        return merged
     }
 }
 

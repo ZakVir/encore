@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+@testable import EncoreKit
+
+@Suite struct PlaylistSetTests {
+    /// The dance set ("c" then "d", with a planned blend between them) as a playlist with trims, a cut and a fade.
+    func playlistManifest(gap: Double = 2) -> Manifest {
+        var manifest = makeSetsManifest()
+        let index = manifest.sets.firstIndex { $0.id == "dance" }!
+        manifest.sets[index].style = .playlist
+        manifest.sets[index].gapSeconds = gap
+        manifest.sets[index].end = MixSet.End(mode: .stop, fadeOutSeconds: 0)
+        manifest.sets[index].timeline[0].entries = [
+            BlockEntry(trackID: "c", playFrom: 5, playTo: 50, cuts: [BlockEntry.Cut(from: 20, to: 30)], fadeOutSeconds: 4),
+            BlockEntry(trackID: "d"),
+        ]
+        return manifest
+    }
+
+    @Test func playlistSongsPlayWholeWithTrimsCutsGapAndFade() {
+        let manifest = playlistManifest()
+        let items = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
+        #expect(items.map(\.trackID) == ["c", "d"])
+        let c = items[0], d = items[1]
+        #expect(c.standalone && d.standalone)
+        #expect(c.trackFrom == 5)
+        #expect(abs(c.duration - 35) < 0.001)               // 45 s trimmed range minus the 10 s cut
+        #expect(c.endFadeSeconds == 4)
+        #expect(abs(c.trackPosition(atMixTime: c.start + 14) - 19) < 0.001)
+        #expect(abs(c.trackPosition(atMixTime: c.start + 16) - 31) < 0.001)   // jumped over 20…30
+        #expect(abs(d.start - (c.end + 2)) < 0.001)         // the gap, no overlap
+        #expect(d.trackFrom == 0 && d.stretch == nil)
+        #expect(abs(d.duration - manifest.tracks["d"]!.duration) < 0.001)
+    }
+
+    @Test func spliceKeepsLengthAndJumpsOverTheCut() {
+        let rate = 1000.0
+        // Source sample value = its track time in seconds, so we can see which part played.
+        let source = [(0..<60_000).map { Float($0) / Float(rate) }]
+        var item = MixSchedule.Item(trackID: "c", blockID: "b", start: 0, end: 35, trackFrom: 5)
+        item.cuts = [BlockEntry.Cut(from: 20, to: 30)]
+        let out = MixRenderer.splice(source, item: item, sampleRate: rate)
+        #expect(out[0].count == 35_000)
+        #expect(abs(out[0][1_000] - 6) < 0.01)
+        #expect(abs(out[0][20_000] - 35) < 0.01)            // 15 s in → 20 s, then +10 s jump
+        #expect(abs(out[0].last! - 50) < 0.01)
+    }
+
+    @Test func mixSetsIgnoreSongCutsAndValidatorWarns() {
+        var manifest = makeSetsManifest()
+        let index = manifest.sets.firstIndex { $0.id == "dance" }!
+        manifest.sets[index].timeline[0].entries[0].cuts = [BlockEntry.Cut(from: 10, to: 20)]
+        let items = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
+        #expect(items.allSatisfy { $0.cuts.isEmpty && !$0.standalone })
+        #expect(Validator().validate(manifest).issues.contains { $0.code == "W312_PLAYLIST_ONLY" })
+        #expect(!Validator().validate(playlistManifest()).issues.contains { $0.code.hasPrefix("E") })
+    }
+
+    @Test func playlistFieldsRoundTrip() throws {
+        let manifest = playlistManifest()
+        let data = try EncoreCoding.encoder().encode(manifest)
+        let back = try EncoreCoding.decoder().decode(Manifest.self, from: data)
+        #expect(back == manifest)
+        #expect(back.set(id: "dance")?.isPlaylist == true)
+        #expect(back.set(id: "dinner")?.style == .mix)
+    }
+}

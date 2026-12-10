@@ -133,6 +133,14 @@ public struct MixSet: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
+    /// `mix`: songs blend through planned transitions. `playlist`: each song plays on its own (trims, cuts and
+    /// fades from its entry), one after another, in the order the host sets.
+    public enum Style: String, Codable, Sendable, CaseIterable {
+        case mix, playlist
+
+        public var displayName: String { self == .mix ? "Mix" : "Playlist" }
+    }
+
     public static let levelRange: ClosedRange<Double> = -18...0
 
     public var id: String
@@ -149,16 +157,20 @@ public struct MixSet: Codable, Sendable, Equatable, Identifiable {
     /// Gain offset for the whole set, −18…0 dB.
     public var levelDB: Double
     public var entry: Entry
+    public var style: Style
+    /// Playlist sets: silence between songs, seconds.
+    public var gapSeconds: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, kind, art, timeline, moments, start, end, entry
+        case id, name, kind, art, timeline, moments, start, end, entry, style
+        case gapSeconds = "gap_seconds"
         case holdPoints = "hold_points"
         case levelDB = "level_db"
     }
 
     public init(id: String, name: String, kind: Kind = .dance, art: String? = nil, timeline: [Block],
                 holdPoints: [String]? = nil, moments: [String]? = nil, start: Start = Start(), end: End = End(),
-                levelDB: Double = 0, entry: Entry = Entry()) {
+                levelDB: Double = 0, entry: Entry = Entry(), style: Style = .mix, gapSeconds: Double? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -170,7 +182,11 @@ public struct MixSet: Codable, Sendable, Equatable, Identifiable {
         self.end = end
         self.levelDB = levelDB
         self.entry = entry
+        self.style = style
+        self.gapSeconds = gapSeconds
     }
+
+    public var isPlaylist: Bool { style == .playlist }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -185,6 +201,8 @@ public struct MixSet: Codable, Sendable, Equatable, Identifiable {
         end = try c.decodeIfPresent(End.self, forKey: .end) ?? End()
         levelDB = try c.decodeIfPresent(Double.self, forKey: .levelDB) ?? 0
         entry = try c.decodeIfPresent(Entry.self, forKey: .entry) ?? Entry()
+        style = try c.decodeIfPresent(Style.self, forKey: .style) ?? .mix
+        gapSeconds = try c.decodeIfPresent(Double.self, forKey: .gapSeconds)
     }
 
     /// The id a v1 file's top-level timeline gets as its one set.

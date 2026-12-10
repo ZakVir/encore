@@ -633,6 +633,11 @@ public final class PlaybackEngine {
     public func reloadFromDisk(_ manifest: Manifest) {
         guard let package, manifest != package.manifest else { return }
         self.package = EncorePackage(url: package.url, manifest: manifest)
+        replan(manifest)
+    }
+
+    /// Rebuilds the plan after the playing song from `manifest` (already the open package's), keeping what plays now.
+    private func replan(_ manifest: Manifest) {
         guard hasStarted else {
             let first = timeline.first
             let setID = first.flatMap { manifest.set(id: $0.setID) != nil ? $0.setID : nil }
@@ -669,6 +674,8 @@ public final class PlaybackEngine {
         head.holdNextSetID = planned.holdNextSetID
         head.stopsAfter = planned.stopsAfter
         head.loopSetID = planned.loopSetID
+        head.standalone = planned.standalone
+        if planned.trackFrom == anchor.trackFrom { head.cuts = planned.cuts }
         let delta = (anchor.start - anchor.trackFrom) - (planned.start - planned.trackFrom)
         let tail = fresh.suffix(from: match + 1).map { $0.shifted(by: delta) }
         let oldIDs = Set(timeline.suffix(from: anchorIndex).map(\.id))
@@ -695,6 +702,11 @@ public final class PlaybackEngine {
 
     /// Puts the added song into the live timeline after its anchor, shifting what follows.
     private func applyLiveInsertion(_ result: SongInsertion.Result, placement: SongInsertion.Placement, manifest: Manifest) {
+        if manifest.set(id: placement.setID)?.isPlaylist == true {
+            // Playlist set: no transitions to fit, just the new order.
+            replan(manifest)
+            return
+        }
         guard hasStarted else {
             // Not playing yet: rebuild the plan from where it starts.
             let first = timeline.first

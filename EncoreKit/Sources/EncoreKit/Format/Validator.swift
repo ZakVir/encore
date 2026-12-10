@@ -208,6 +208,15 @@ public struct Validator: Sendable {
                     if let to = entry.playTo, to > track.duration + 0.05 {
                         error("E305_PLAY_RANGE", "\(entryPath).play_to", "\(to)s is after the track ends (\(track.duration)s)")
                     }
+                    for (cutIndex, cut) in (entry.cuts ?? []).enumerated() where cut.from >= cut.to || cut.from < 0 || cut.to > track.duration + 0.05 {
+                        error("E310_CUT_RANGE", "\(entryPath).cuts[\(cutIndex)]", "a cut needs 0 ≤ from < to ≤ the track's length")
+                    }
+                    if let fade = entry.fadeOutSeconds, fade < 0 {
+                        error("E311_FADE", "\(entryPath).fade_out_seconds", "a fade can't be negative")
+                    }
+                    if !set.isPlaylist, entry.cuts?.isEmpty == false || (entry.fadeOutSeconds ?? 0) > 0 {
+                        warn("W312_PLAYLIST_ONLY", entryPath, "cuts and song fades only play in a playlist set")
+                    }
                     if block.kind == .main, manifest.rules.noSameArtistBackToBack, let previousArtist, previousArtist == track.artist {
                         warn("W306_SAME_ARTIST", entryPath, "“\(track.artist)” plays back-to-back")
                     }
@@ -386,7 +395,7 @@ public struct Validator: Sendable {
             if set.entry.entryCueRank < 1 { error("E707_ENTRY_TECHNIQUE", "\(path).entry.entry_cue_rank", "must be 1 or more") }
 
             // Performances play exactly as cut
-            if set.kind == .performance {
+            if set.kind == .performance, !set.isPlaylist {
                 for (blockIndex, block) in set.timeline.enumerated() where !block.transitionIDs.isEmpty || block.entries.count > 1 {
                     error("E708_PERFORMANCE_TRANSITIONS", "\(path).timeline[\(blockIndex)]", "a performance set can’t have transitions inside it")
                 }

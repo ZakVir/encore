@@ -718,6 +718,23 @@ enum EmbeddedSchema {
         "play_to": {
           "type": "number",
           "description": "Seconds into the track where it stops (omit = to the mix-out point / end)."
+        },
+        "cuts": {
+          "type": "array",
+          "description": "Sections left out of the middle (playlist sets only): playback jumps from each cut's from to its to.",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": { "type": "number", "minimum": 0, "description": "Track seconds where the cut starts." },
+              "to": { "type": "number", "minimum": 0, "description": "Track seconds where playback picks up again." }
+            }
+          }
+        },
+        "fade_out_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Fade over the song's last seconds (playlist sets only; omit or 0 = ends as is)."
         }
       }
     },
@@ -1205,6 +1222,16 @@ enum EmbeddedSchema {
         "name": {
           "type": "string",
           "description": "Display name of the set."
+        },
+        "style": {
+          "type": "string",
+          "enum": ["mix", "playlist"],
+          "description": "mix (default): songs blend through planned transitions. playlist: each song plays on its own with its trims, cuts and fade, one after another."
+        },
+        "gap_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Playlist sets: silence between songs, seconds (default 0)."
         },
         "kind": {
           "$ref": "#/$defs/SetKind"

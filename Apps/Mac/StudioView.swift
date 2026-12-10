@@ -9,6 +9,10 @@ struct StudioView: View {
     var selectedSetID: Binding<String?> = .constant(nil)
     /// Called with (track id, target set id) when a song is dropped on a set or moved from its context menu.
     var onMoveSong: (String, String) -> Void = { _, _ in }
+    /// Opens the song editor (trims, cuts, fade) for a song in a playlist set.
+    var onEditSong: (String) -> Void = { _ in }
+    /// Moves a song up (-1) or down (+1) in the selected set.
+    var onReorderSong: (String, Int) -> Void = { _, _ in }
 
     @State private var selectedIndex: Int = 0
     @State private var dropTargetSetID: String?
@@ -372,7 +376,8 @@ struct StudioView: View {
                             }
                             .buttonStyle(.plain)
                             .modifier(SongDraggable(trackID: entry.item.trackID, enabled: canMove(entry.item)))
-                            .contextMenu { moveMenu(for: entry.item) }
+                            .contextMenu { songMenu(for: entry.item, index: index) }
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } })
                             .offset(x: x, y: laneY)
                         }
 
@@ -453,6 +458,10 @@ struct StudioView: View {
 
                                 Spacer(minLength: 8)
 
+                                if selectedSet?.isPlaylist == true, entry.item.momentID == nil {
+                                    Color.clear.frame(width: 22, height: 1)
+                                }
+
                                 VStack(alignment: .trailing, spacing: 1) {
                                     Text("\(Int(entry.track.bpm.rounded()))")
                                         .font(.caption)
@@ -473,7 +482,19 @@ struct StudioView: View {
                         }
                         .buttonStyle(.plain)
                         .modifier(SongDraggable(trackID: entry.item.trackID, enabled: canMove(entry.item)))
-                        .contextMenu { moveMenu(for: entry.item) }
+                        .contextMenu { songMenu(for: entry.item, index: index) }
+                        .overlay(alignment: .trailing) {
+                            if selectedSet?.isPlaylist == true, entry.item.momentID == nil {
+                                Button { onEditSong(entry.item.trackID) } label: {
+                                    Image(systemName: "scissors").frame(width: 22, height: 22).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .padding(.trailing, 52)
+                                .help("Edit song: trim, cut sections, fade")
+                                .accessibilityLabel("Edit \(entry.track.title)")
+                            }
+                        }
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } })
                     }
                 }
                 .padding(.horizontal, 8)
@@ -481,6 +502,19 @@ struct StudioView: View {
             }
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+
+    // MARK: - Song menu
+
+    @ViewBuilder private func songMenu(for item: MixSchedule.Item, index: Int) -> some View {
+        if item.momentID == nil, selectedSet?.isPlaylist == true {
+            Button("Edit Song (Trim, Cut, Fade)…") { onEditSong(item.trackID) }
+            Divider()
+            Button("Move Up") { onReorderSong(item.trackID, -1) }.disabled(index == 0)
+            Button("Move Down") { onReorderSong(item.trackID, 1) }.disabled(index >= scheduledTracks.count - 1)
+            Divider()
+        }
+        moveMenu(for: item)
     }
 
     // MARK: - Set Picker

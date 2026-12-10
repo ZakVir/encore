@@ -42,6 +42,7 @@
 		89F0D8462E39F308884202E5 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DE373E5F8D86FCEA2E656C70 /* EncoreKit */; };
 		8CABB26A63A79D89B6234019 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F93392B53D158273536569EC /* KeychainStore.swift */; };
 		8D358A48D69ABD651EC55531 /* ShoppingListScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */; };
+		9225C5C8FA74525A86F17634 /* SongEditSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F3A3B624E06DC4B4DA54BCD /* SongEditSheet.swift */; };
 		92569D04A61A6E4D736748E8 /* PartyBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695802C79B30B630D61F78 /* PartyBrief.swift */; };
 		928259F45C5D149E1ADD5F9E /* PartyClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F2040D533912C902EA1160 /* PartyClock.swift */; };
 		95D259886BE5C6DE8DE47635 /* EncoreThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EA328DEAD21D42F5CE89B907 /* EncoreThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -162,6 +163,7 @@
 		6255A177E01294A420AE399E /* MomentsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MomentsListView.swift; sourceTree = "<group>"; };
 		6A37BBA651F52B42ABE1D852 /* TransitionInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionInspector.swift; sourceTree = "<group>"; };
 		6AB44267EA899FE122A2C895 /* StudioEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioEditor.swift; sourceTree = "<group>"; };
+		6F3A3B624E06DC4B4DA54BCD /* SongEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongEditSheet.swift; sourceTree = "<group>"; };
 		72044C0665DE41F39009326A /* ThumbnailProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailProvider.swift; sourceTree = "<group>"; };
 		799F3336C683F65FFDE3654B /* EncoreSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncoreSettingsView.swift; sourceTree = "<group>"; };
 		79EFE8B792442553A7678772 /* ImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportSheet.swift; sourceTree = "<group>"; };
@@ -263,6 +265,7 @@
 				4034F0D0E3761AC41C3C302C /* SetsViews.swift */,
 				A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */,
 				804828716BFB746B0C8EE27F /* SkipPickerSheet.swift */,
+				6F3A3B624E06DC4B4DA54BCD /* SongEditSheet.swift */,
 				D362F42D46504E6DA264FE90 /* StageMixView.swift */,
 				0C2BAE4B51067E4AB7E0BC96 /* StageQueueView.swift */,
 				31C7F4D326740AF8D9B897A8 /* StageView.swift */,
@@ -604,6 +607,7 @@
 				DF471E2B440B7E56631325EC /* SetsViews.swift in Sources */,
 				8D358A48D69ABD651EC55531 /* ShoppingListScreen.swift in Sources */,
 				398AA33F48A3F473D9D7C5C3 /* SkipPickerSheet.swift in Sources */,
+				9225C5C8FA74525A86F17634 /* SongEditSheet.swift in Sources */,
 				A2B224D96407285C159AD830 /* StageMixView.swift in Sources */,
 				052FC5D6BAC28BF70754A677 /* StageQueueView.swift in Sources */,
 				F549299DB8CCE59F4744AF74 /* StageView.swift in Sources */,

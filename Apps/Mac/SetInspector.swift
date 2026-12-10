@@ -81,6 +81,26 @@ struct SetInspector: View {
                 }
                 .labelsHidden()
             }
+            row("Style") {
+                Picker("Style", selection: bind(\.style)) {
+                    ForEach(MixSet.Style.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Mix blends songs together. Playlist plays each song on its own, with your trims, cuts and fades.")
+            }
+            if set.isPlaylist {
+                row("Gap") {
+                    Stepper(value: gapBinding, in: 0...10, step: 0.5) {
+                        Text(set.gapSeconds ?? 0 == 0 ? "None" : String(format: "%.1f s", set.gapSeconds ?? 0))
+                            .font(.body.monospacedDigit())
+                    }
+                    .accessibilityLabel("Silence between songs")
+                }
+                Text("Edit a song's start, end, cuts and fade: double-click it in the set.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -335,6 +355,14 @@ struct SetInspector: View {
     }
 
     // MARK: Bindings and drafts
+
+    private var gapBinding: Binding<Double> {
+        Binding(get: { set.gapSeconds ?? 0 }, set: { value in
+            var updated = set
+            updated.gapSeconds = value > 0 ? value : nil
+            onChange(updated)
+        })
+    }
 
     private func bind<Value>(_ keyPath: WritableKeyPath<MixSet, Value>) -> Binding<Value> {
         Binding(

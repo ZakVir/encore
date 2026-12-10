@@ -28,6 +28,10 @@ public struct MixSchedule: Sendable {
         public var loopSetID: String?
         /// The set ends with `stop` here: playback stops at `end`.
         public var stopsAfter = false
+        /// A playlist-set song: no planned transitions in or out.
+        public var standalone = false
+        /// Sections of the track skipped over (track seconds, sorted, inside the played range).
+        public var cuts: [BlockEntry.Cut] = []
 
         /// The incoming track's tempo-matched overlap: `sourceLength` seconds of the track starting at `sourceFrom`
         /// play over `outputLength` mix seconds (rate = sourceLength / outputLength). After it the track plays at
@@ -64,7 +68,15 @@ public struct MixSchedule: Sendable {
         public var duration: Double { end - start }
         /// Track position at a mix time inside this item.
         /// Exact after a stretched overlap (`start + stretch.outputLength`); inside it the track plays at the stretch rate.
-        public func trackPosition(atMixTime time: Double) -> Double { trackFrom + (time - start) }
+        /// With cuts, the position jumps over each removed section.
+        public func trackPosition(atMixTime time: Double) -> Double {
+            var position = trackFrom + (time - start)
+            for cut in cuts where position >= cut.from { position += cut.length }
+            return position
+        }
+
+        /// Track seconds this item covers (its played length plus the sections cut out).
+        public var trackSpan: Double { duration + cuts.reduce(0) { $0 + $1.length } }
 
         /// Shifted by `delta` seconds on the mix clock.
         public func shifted(by delta: Double) -> Item {
@@ -195,7 +207,7 @@ public struct MixSchedule: Sendable {
             if set.end.mode == .hold {
                 item.holdAt = item.end
             }
-            item.endFadeSeconds = min(fade, item.duration)
+            item.endFadeSeconds = min(max(fade, item.endFadeSeconds ?? 0), item.duration)
             item.stopsAfter = stop && set.end.mode != .hold
             items[last] = item
             cursor = item.end
@@ -215,6 +227,10 @@ public struct MixSchedule: Sendable {
                 }
                 for entry in block.entries {
                     guard let track = manifest.tracks[entry.trackID] else { continue }
+                    if set.isPlaylist {
+                        layoutStandalone(entry, track: track, block: block, set: set, allowedHolds: allowedHolds)
+                        continue
+                    }
                     var trackFrom = entry.playFrom ?? 0
                     var trackTo = entry.playTo ?? track.duration
                     var start = cursor
@@ -240,6 +256,32 @@ public struct MixSchedule: Sendable {
                     previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
                 }
             }
+        }
+
+        /// A playlist song: its own trims, cuts and fade, no transitions, then the set's gap.
+        mutating func layoutStandalone(_ entry: BlockEntry, track: Track, block: Block, set: MixSet, allowedHolds: Set<String>?) {
+            let trackFrom = max(0, min(entry.playFrom ?? 0, track.duration))
+            var trackTo = min(entry.playTo ?? track.duration, track.duration)
+            guard trackTo > trackFrom else { return }
+            if let last = items.indices.last, items[last].setID == set.id, items[last].momentID == nil {
+                cursor = items[last].end + max(0, set.gapSeconds ?? 0)
+            }
+            var holdID: String?
+            if let hold = manifest.holdPoints.first(where: { $0.afterTrackID == entry.trackID && (allowedHolds?.contains($0.id) ?? true) }) {
+                holdID = hold.id
+                if let bar = hold.atBar, let at = track.time(ofBar: bar) { trackTo = min(trackTo, at + hold.fadeOutSeconds) }
+            }
+            let cuts = entry.keptCuts(from: trackFrom, to: trackTo)
+            let length = (trackTo - trackFrom) - cuts.reduce(0) { $0 + $1.length }
+            guard length > 0.05 else { return }
+            var item = Item(trackID: entry.trackID, blockID: block.id, start: cursor, end: cursor + length, trackFrom: trackFrom,
+                            holdAt: holdID == nil ? nil : cursor + length, holdPointID: holdID, setID: set.id)
+            item.standalone = true
+            item.cuts = cuts
+            if let fade = entry.fadeOutSeconds, fade > 0 { item.endFadeSeconds = min(fade, length) }
+            items.append(item)
+            cursor = item.end
+            previous = nil
         }
     }
 }
