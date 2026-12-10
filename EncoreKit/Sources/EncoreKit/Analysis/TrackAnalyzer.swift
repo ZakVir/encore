@@ -898,6 +898,9 @@ extension TrackAnalyzer {
             var period: Double
             var rms: Double
             var kept: Int
+            /// 90th percentile of |residual| over every tracked beat, outliers included: catches slow drift
+            /// (live bands) that the outlier-trimmed rms hides.
+            var p90: Double
         }
 
         static func leastSquares(_ x: [Double], _ y: [Double], _ keep: [Bool]) -> (a: Double, b: Double)? {
@@ -935,7 +938,9 @@ extension TrackAnalyzer {
                 sumSquares += residual * residual
                 kept += 1
             }
-            return Line(origin: a, period: b, rms: (sumSquares / Double(max(kept, 1))).squareRoot(), kept: kept)
+            let all = (0..<n).map { abs(times[$0] - (a + b * index[$0])) }.sorted()
+            let p90 = all[min(n - 1, Int(Double(n) * 0.9))]
+            return Line(origin: a, period: b, rms: (sumSquares / Double(max(kept, 1))).squareRoot(), kept: kept, p90: p90)
         }
 
         /// A perfectly steady grid over the whole song, starting at the first beat at or after 0 (−40 ms of slack, clamped).
@@ -973,7 +978,7 @@ extension TrackAnalyzer {
             guard times.count >= 8 else { return ([], tempo.bpm.rounded(toPlaces: 2)) }
 
             let line = robustLine(times: times, period: periodSeconds)
-            if line.rms <= 0.05 * line.period, Double(line.kept) >= 0.7 * Double(times.count) {
+            if line.rms <= 0.05 * line.period, Double(line.kept) >= 0.9 * Double(times.count), line.p90 <= 0.08 * line.period {
                 return (steadyBeats(origin: line.origin, period: line.period, duration: duration), (60 / line.period).rounded(toPlaces: 2))
             }
             let beats = times.map { ($0 * 1_000).rounded() / 1_000 }
