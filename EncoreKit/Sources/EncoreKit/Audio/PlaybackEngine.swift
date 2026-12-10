@@ -339,9 +339,17 @@ public final class PlaybackEngine {
         let intoSong = mixTime - item.start
         var targetIndex = index
         if intoSong < 3 {
-            targetIndex = timeline[..<index].lastIndex { $0.momentID == nil && !skippedItemIDs.contains($0.id) } ?? index
+            // The song that started last before this one (by time, not list position: a skip can reorder the list).
+            let earlier = timeline.indices.filter { i in
+                let candidate = timeline[i]
+                return i != index && candidate.momentID == nil && candidate.trackID != item.trackID
+                    && candidate.start < item.start - 0.01 && !skippedItemIDs.contains(candidate.id)
+            }
+            targetIndex = earlier.max { timeline[$0].start < timeline[$1].start } ?? index
         }
         let target = timeline[targetIndex].start
+        // If the list has the playing song before the one we go back to, it would not move with the rest: skip it.
+        if targetIndex > index { skippedItemIDs.insert(item.id) }
         if isPlaying, hasStarted {
             // Another song crossfades in; the same song from its start just swaps.
             seamlessRestart(from: targetIndex, at: target, crossfade: targetIndex == index ? 0.03 : 1.5)
@@ -353,7 +361,8 @@ public final class PlaybackEngine {
     }
 
     /// Styles offered for a live change of the next transition (Now Playing's transition menu).
-    public static let liveTechniques: [Technique] = [.blend, .quickBlend, .echoOut, .filterSweep, .fade, .cut, .backspin, .brake]
+    public static let liveTechniques: [Technique] = [.blend, .quickBlend, .echoOut, .filterSweep, .acapellaTease, .vocalDrop,
+                                                     .bridgeEdit, .fade, .cut, .backspin, .brake]
 
     /// The transition from the song playing now into the next one, if it can still be changed (not started yet,
     /// not locked, and the two songs blend in a mix set).
