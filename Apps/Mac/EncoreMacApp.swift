@@ -132,6 +132,11 @@ struct EncoreCommands: Commands {
             Menu("Export") {
                 Button("Backup Mix") { renderBackup() }
                 Button("Encore Archive (.encorez)") { exportArchive() }
+                Menu("Set as Audio (.m4a)") {
+                    ForEach(exportableSets, id: \.id) { set in
+                        Button(set.name) { exportSetAudio(set) }
+                    }
+                }
             }
             .disabled(model.stageParty == nil)
             Button("Validate Mix") { validateMix() }
@@ -246,6 +251,35 @@ struct EncoreCommands: Commands {
         alert.alertStyle = style
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    private var exportableSets: [MixSet] {
+        guard let party = model.stageParty, let package = try? EncorePackage.load(from: party.url) else { return [] }
+        return package.manifest.sets
+    }
+
+    private func exportSetAudio(_ set: MixSet) {
+        guard let party = model.stageParty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.mpeg4Audio]
+        panel.nameFieldStringValue = set.name + ".m4a"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let setID = set.id, name = set.name
+        Task.detached(priority: .userInitiated) {
+            do {
+                let package = try EncorePackage.load(from: party.url)
+                let output = try MixRenderer().renderSet(package: package, setID: setID)
+                try? FileManager.default.removeItem(at: url)
+                try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: url)
+                let minutes = Int(output.duration) / 60, seconds = Int(output.duration) % 60
+                await MainActor.run {
+                    showAlert(title: "Exported \"\(name)\"", message: "\(minutes):\(String(format: "%02d", seconds)) saved to \(url.lastPathComponent).", style: .informational)
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            } catch {
+                await MainActor.run { showAlert(title: "Couldn't export \"\(name)\"", message: error.localizedDescription, style: .warning) }
+            }
+        }
     }
 
     private func exportArchive() {

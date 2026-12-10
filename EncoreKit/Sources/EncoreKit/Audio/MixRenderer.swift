@@ -42,6 +42,25 @@ public struct MixRenderer: Sendable {
         return Output(channels: out, sampleRate: sampleRate)
     }
 
+    /// Renders one set on its own (one pass if it loops), with its transitions, cuts, mutes and fades, starting at 0.
+    public func renderSet(package: EncorePackage, setID: String, progress: (@Sendable (Double) -> Void)? = nil) throws -> Output {
+        let schedule = MixSchedule(manifest: package.manifest, setID: setID, chain: false)
+        let origin = schedule.items.map(\.start).min() ?? 0
+        let total = Int((schedule.totalDuration - origin + 2) * sampleRate)
+        var out = [[Float]](repeating: [Float](repeating: 0, count: max(0, total)), count: 2)
+        let cache = AudioCache(capacity: 8)
+        for index in schedule.items.indices {
+            let piece = try renderPiece(index, schedule: schedule, package: package, cache: cache)
+            mix(piece.channels, into: &out, at: Int((piece.mixStart - origin) * sampleRate), gain: { _ in 1 })
+            progress?(Double(index + 1) / Double(schedule.items.count))
+        }
+        // Trim trailing silence past the last item.
+        let end = min(out[0].count, Int((schedule.totalDuration - origin) * sampleRate) + Int(0.5 * sampleRate))
+        if end > 0 { out = out.map { Array($0.prefix(end)) } }
+        limit(&out)
+        return Output(channels: out, sampleRate: sampleRate)
+    }
+
     /// Silences each mute range (with 8 ms ramps so it never clicks). Ranges are track seconds.
     static func applyMutes(_ region: inout [[Float]], item: MixSchedule.Item, sampleRate: Double) {
         let ramp = max(1, Int(0.008 * sampleRate))
