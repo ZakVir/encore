@@ -329,6 +329,18 @@ struct TonightView: View {
                         }
                         .buttonStyle(.glass)
                         .accessibilityLabel("Open Now Playing")
+
+                        Button {
+                            if model.stageParty?.url != party.url {
+                                model.openStage(party)
+                            }
+                            model.chooseSongToAdd()
+                        } label: {
+                            Label("Add Song", systemImage: "plus")
+                        }
+                        .buttonStyle(.glass)
+                        .help("Add a song to the party (⇧⌘A)")
+                        .accessibilityLabel("Add Song")
                     }
                 }
             }

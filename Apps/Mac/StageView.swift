@@ -42,6 +42,10 @@ final class AppModel {
     var stageMode: StageMode = .mix
     /// A Mix-menu command for Studio to carry out on the selected transition (B2.9).
     var studioRequest: StudioRequest?
+    /// A song waiting in the Add Song sheet (dropped on the window, or chosen with File › Add Song…).
+    var addSongRequest: AddSongRequest?
+    /// A short confirmation shown at the top of the window for a few seconds.
+    var toast: String?
 
     var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
 
@@ -89,6 +93,15 @@ struct StageView: View {
         .overlay(alignment: .top) { banners }
         .toolbar {
             setsToolbar
+            ToolbarItem(placement: .primaryAction) {
+                Button("Add Song", systemImage: "plus.circle") { model.chooseSongToAdd() }
+                    .help("Add a song to the party (⇧⌘A)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Add from Bench", systemImage: "tray.full") { model.chooseFromBench() }
+                    .help("Place a song from the bench, one no set plays yet (⇧⌘B)")
+                    .disabled(model.engine.benchTracks.isEmpty)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
                     showRemote.toggle()

@@ -251,16 +251,31 @@ struct OnePole {
     }
 }
 
-/// Decoded track audio, shared between renders. Keeps the most recently used files (LRU).
+/// Decoded track audio, shared between renders: the most recently used files (LRU), up to `capacity` files and
+/// `maxBytes` of samples (a 4-minute stereo song is ~85 MB decoded; the MacBook Air party machine has 8 GB).
+/// Files at another sample rate (most web MP3s are 48 kHz) are resampled to the engine's rate when loaded.
 public final class AudioCache: @unchecked Sendable {
+    public static let defaultMaxBytes = 350_000_000
+
     private let lock = NSLock()
     private var entries: [URL: [[Float]]] = [:]
     private var order: [URL] = []
     private let capacity: Int
+    private let maxBytes: Int
 
-    public init(capacity: Int = 8) {
+    public init(capacity: Int = 8, maxBytes: Int = AudioCache.defaultMaxBytes) {
         self.capacity = capacity
+        self.maxBytes = maxBytes
     }
+
+    /// Bytes of decoded audio held now.
+    public var bytes: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.values.reduce(0) { $0 + Self.size($1) }
+    }
+
+    static func size(_ channels: [[Float]]) -> Int { channels.reduce(0) { $0 + $1.count * MemoryLayout<Float>.size } }
 
     public func audio(_ url: URL, sampleRate: Double) throws -> [[Float]] {
         lock.lock()
@@ -271,15 +286,17 @@ public final class AudioCache: @unchecked Sendable {
             return hit
         }
         lock.unlock()
-        let (channels, rate) = try AudioIO.read(url)
-        guard abs(rate - sampleRate) < 1 else {
-            throw EncoreError.invalidManifest("\(url.lastPathComponent) is \(Int(rate)) Hz; expected \(Int(sampleRate)) Hz")
-        }
-        let stereo = channels.count == 1 ? [channels[0], channels[0]] : channels
+        let stereo = try AudioIO.read(url, at: sampleRate)
         lock.lock()
         entries[url] = stereo
         order.append(url)
-        while order.count > capacity { entries[order.removeFirst()] = nil }
+        var total = entries.values.reduce(0) { $0 + Self.size($1) }
+        // Evict the least recently used, but always keep the newest file.
+        while order.count > 1, order.count > capacity || total > maxBytes {
+            let evicted = order.removeFirst()
+            total -= entries[evicted].map(Self.size) ?? 0
+            entries[evicted] = nil
+        }
         lock.unlock()
         return stereo
     }

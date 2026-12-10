@@ -44,6 +44,8 @@ public final class PlaybackEngine {
     @ObservationIgnored private var lastScheduleCheck: Double = -1
     @ObservationIgnored private var lastLevelTick: Double?
     @ObservationIgnored private var pendingSkipSetID: String?
+    /// Items re-rendered while sounding (a song added after them changed their ending): swap decks seamlessly.
+    @ObservationIgnored private var handoverItemIDs: Set<String> = []
     public var volume: Float = 1 {
         didSet { engine.mainMixerNode.outputVolume = volume }
     }
@@ -424,7 +426,7 @@ public final class PlaybackEngine {
         switch result {
         case .success(var piece):
             if let entry = skipEntries[item.id] { shapeEntry(&piece.channels, fadeIn: entry.fadeInSeconds) }
-            schedule(piece)
+            if handoverItemIDs.contains(item.id) { scheduleHandover(piece) } else { schedule(piece) }
         case .failure(let error):
             // Never silence: skip a broken piece and keep going.
             lastError = "Skipped “\(item.trackID)”: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
@@ -500,6 +502,336 @@ public final class PlaybackEngine {
                 channels[c][i] *= Float(sin(Double(i) / Double(frames) * .pi / 2))
             }
         }
+    }
+
+    // MARK: Adding songs live
+
+    /// Seconds a live transition into an added song needs before it starts (render + hand-over time).
+    static let liveLead: Double = 8
+
+    /// The song "Play Next" goes after: the one playing now, or the next one if the playing song is too close to its
+    /// end (or is a moment) to mix out of.
+    private var liveAnchor: MixSchedule.Item? {
+        guard let manifest else { return nil }
+        let live = timeline.filter { !skippedItemIDs.contains($0.id) && $0.end > mixTime }
+        let started = live.filter { $0.start <= mixTime + 0.001 }.max { $0.start < $1.start }
+        let candidates = (started.map { [$0] } ?? []) + live.filter { $0.start > mixTime + 0.001 }.sorted { $0.start < $1.start }
+        return candidates.first { item in
+            guard item.momentID == nil, let track = manifest.tracks[item.trackID] else { return false }
+            let notBefore = item.trackPosition(atMixTime: max(mixTime + Self.liveLead, item.start))
+            return AutoTransition.outBar(in: track, lengthBars: 1, notBefore: notBefore) != nil
+        }
+    }
+
+    /// Where "Play Next" puts a song: after the song playing now, in its set.
+    public var playNextPlacement: SongInsertion.Placement? {
+        liveAnchor.map { .after(trackID: $0.trackID, setID: $0.setID) }
+    }
+
+    /// The earliest bar of the playing song a "Play Next" transition may start on.
+    public var liveNotBeforeBar: Int? {
+        guard let anchor = liveAnchor, let track = manifest?.tracks[anchor.trackID] else { return nil }
+        return track.beatgrid.bar(at: notBefore(for: anchor)) + 1
+    }
+
+    private func notBefore(for anchor: MixSchedule.Item) -> Double {
+        guard hasStarted else { return 0 }
+        return anchor.trackPosition(atMixTime: max(mixTime + Self.liveLead, anchor.start))
+    }
+
+    private func notBefore(for placement: SongInsertion.Placement) -> Double {
+        if case .after(let trackID, let setID) = placement, let anchor = liveAnchor, anchor.trackID == trackID, anchor.setID == setID {
+            return notBefore(for: anchor)
+        }
+        return 0
+    }
+
+    /// The plan for adding `analyzed` at `placement` (nothing is saved or changed).
+    public func previewInsertion(_ analyzed: AnalyzedTrack, placement: SongInsertion.Placement,
+                                 incomingChoice: TransitionChoice? = nil, outgoingChoice: TransitionChoice? = nil) throws -> SongInsertion.Result {
+        guard let manifest else { throw EncoreError.invalidManifest("no party is open") }
+        return try SongInsertion.insert(analyzed, into: manifest, placement: placement, notBefore: notBefore(for: placement),
+                                        incomingChoice: incomingChoice, outgoingChoice: outgoingChoice)
+    }
+
+    /// Adds a song the host dropped in: copies `source` into the package, plans its transitions, saves the file and,
+    /// if the night is playing that part of the set, re-plans live (the playing song's ending is re-rendered and
+    /// swapped in seamlessly, so "Play Next" really plays next).
+    @discardableResult
+    public func addSong(from source: URL, analyzed: AnalyzedTrack, placement: SongInsertion.Placement,
+                        incomingChoice: TransitionChoice? = nil, outgoingChoice: TransitionChoice? = nil) throws -> SongInsertion.Result {
+        guard let package else { throw EncoreError.invalidManifest("no party is open") }
+        let planned = try previewInsertion(analyzed, placement: placement, incomingChoice: incomingChoice, outgoingChoice: outgoingChoice)
+        var copied = analyzed
+        copied.track = try package.addAudio(from: source, analyzed: analyzed, id: planned.trackID)
+        let result = try SongInsertion.insert(copied, into: package.manifest, placement: placement, notBefore: notBefore(for: placement),
+                                              incomingChoice: incomingChoice, outgoingChoice: outgoingChoice)
+        let updated = EncorePackage(url: package.url, manifest: result.manifest)
+        try updated.save()
+        // Switch to the new plan first: re-rendering and loop passes read it.
+        self.package = updated
+        applyLiveInsertion(result, placement: placement, manifest: updated.manifest)
+        return result
+    }
+
+    /// A spot "Best spot" picked: where, when it would start, and why.
+    public struct BestSpot: Sendable, Equatable {
+        public var placement: SongInsertion.Placement
+        /// Seconds from now until the song would start (about).
+        public var startsIn: Double
+        public var afterTitle: String
+        public var cost: Double
+    }
+
+    /// The best place for `track` in the next `window` seconds of the live plan: at least `skip` songs past the one
+    /// playing, never in a performance set, never after a moment or a hold, and never where the planned transition
+    /// is locked. Lowest key/tempo/energy/genre cost wins (earlier on a tie). Nil when nothing qualifies.
+    public func bestSpot(for track: Track, window: Double = 20 * 60, skip: Int = 2) -> BestSpot? {
+        guard let manifest else { return nil }
+        let upcoming = timeline.filter { !skippedItemIDs.contains($0.id) && $0.end > mixTime }.sorted { $0.start < $1.start }
+        guard upcoming.count > skip + 1 else { return nil }
+        var best: BestSpot?
+        for index in (skip + 1)..<upcoming.count {
+            let anchor = upcoming[index - 1]
+            guard anchor.start - mixTime < window else { break }
+            guard anchor.momentID == nil, anchor.holdAt == nil, let before = manifest.tracks[anchor.trackID],
+                  let set = manifest.set(id: anchor.setID), set.kind != .performance else { continue }
+            let next = upcoming[index]
+            let after = next.momentID == nil ? manifest.tracks[next.trackID] : nil
+            if let planned = manifest.transitions.first(where: { $0.from == anchor.trackID && $0.to == next.trackID }), planned.locked { continue }
+            let cost = SongInsertion.fitCost(track, between: before, and: after, maxStretchPercent: manifest.rules.maxStretchPercent)
+            if best == nil || cost < best!.cost - 0.01 {
+                best = BestSpot(placement: .after(trackID: anchor.trackID, setID: anchor.setID),
+                                startsIn: max(0, (after == nil ? anchor.end : next.start) - mixTime),
+                                afterTitle: before.title, cost: cost)
+            }
+        }
+        return best
+    }
+
+    /// Songs in the open file that no set plays: the bench prepared before the party.
+    public var benchTracks: [Track] { manifest.map(SongInsertion.bench(in:)) ?? [] }
+
+    /// Places a bench song (already analysed and in the file) live, like `addSong` but with nothing to copy.
+    @discardableResult
+    public func addBenchSong(_ trackID: String, placement: SongInsertion.Placement,
+                             incomingChoice: TransitionChoice? = nil, outgoingChoice: TransitionChoice? = nil) throws -> SongInsertion.Result {
+        guard let package, let track = package.manifest.tracks[trackID] else { throw SongInsertionError.unknownTrack(trackID) }
+        let result = try SongInsertion.insert(AnalyzedTrack(track: track), into: package.manifest, placement: placement,
+                                              notBefore: notBefore(for: placement), incomingChoice: incomingChoice,
+                                              outgoingChoice: outgoingChoice)
+        let updated = EncorePackage(url: package.url, manifest: result.manifest)
+        try updated.save()
+        self.package = updated
+        applyLiveInsertion(result, placement: placement, manifest: updated.manifest)
+        return result
+    }
+
+    /// The open file changed on disk (another tool rewrote it): keep the song playing now and its position, and
+    /// rebuild everything after it from the new plan. The playing song's ending is re-rendered and swapped in
+    /// seamlessly if its way into the next song changed.
+    public func reloadFromDisk(_ manifest: Manifest) {
+        guard let package, manifest != package.manifest else { return }
+        self.package = EncorePackage(url: package.url, manifest: manifest)
+        guard hasStarted else {
+            let first = timeline.first
+            let setID = first.flatMap { manifest.set(id: $0.setID) != nil ? $0.setID : nil }
+            timeline = MixSchedule(manifest: manifest, setID: setID, startAt: first?.start ?? 0).items
+            extendLoops()
+            applyLevelImmediately()
+            return
+        }
+        let wasPlaying = isPlaying
+        if !wasPlaying {
+            let resumeAt = mixTime
+            stop()
+            mixTime = resumeAt
+        }
+        let live = timeline.indices.filter { !skippedItemIDs.contains(timeline[$0].id) && timeline[$0].end > mixTime }
+        guard let anchorIndex = live.last(where: { timeline[$0].start <= mixTime + 0.001 }) ?? live.first else { return }
+        let anchor = timeline[anchorIndex]
+        // The new plan for the anchor's set, from the anchor's song on.
+        let fresh = MixSchedule(manifest: manifest, setID: manifest.set(id: anchor.setID) != nil ? anchor.setID : manifest.startSet?.id).items
+        guard let match = fresh.firstIndex(where: { $0.trackID == anchor.trackID && $0.momentID == anchor.momentID }) else {
+            // The playing song is gone from the plan: let it finish, then carry on with the new plan's next song.
+            var rest = fresh.filter { $0.setID == anchor.setID }
+            if let first = rest.first { rest = rest.map { $0.shifted(by: anchor.end - first.start) } }
+            timeline = Array(timeline.prefix(anchorIndex + 1)) + rest
+            rescheduleAfterEdit(anchor: anchor, oldIDs: [], wasPlaying: wasPlaying)
+            return
+        }
+        var head = anchor
+        let planned = fresh[match]
+        head.end = planned.end - (planned.start - planned.trackFrom) + (anchor.start - anchor.trackFrom)
+        head.holdAt = planned.holdAt.map { $0 - (planned.start - planned.trackFrom) + (anchor.start - anchor.trackFrom) }
+        head.holdPointID = planned.holdPointID
+        head.endFadeSeconds = planned.endFadeSeconds
+        head.holdNextSetID = planned.holdNextSetID
+        head.stopsAfter = planned.stopsAfter
+        head.loopSetID = planned.loopSetID
+        let delta = (anchor.start - anchor.trackFrom) - (planned.start - planned.trackFrom)
+        let tail = fresh.suffix(from: match + 1).map { $0.shifted(by: delta) }
+        let oldIDs = Set(timeline.suffix(from: anchorIndex).map(\.id))
+        timeline = Array(timeline.prefix(anchorIndex)) + [head] + tail
+        rescheduleAfterEdit(anchor: head, oldIDs: oldIDs, wasPlaying: wasPlaying)
+    }
+
+    /// After the plan after `anchor` changed: drop queued audio that moved, re-render the anchor (hand-over while it
+    /// sounds), keep loops going and refill.
+    private func rescheduleAfterEdit(anchor: MixSchedule.Item, oldIDs: Set<String>, wasPlaying: Bool) {
+        let newIDs = Set(timeline.map(\.id))
+        for deck in decks where deck.itemID != nil {
+            guard let id = deck.itemID, oldIDs.contains(id) || !newIDs.contains(id) else { continue }
+            if id == anchor.id, deck.pieceStart <= mixTime + 0.01 { continue }
+            if deck.pieceStart > mixTime + 0.01 { release(deck) }
+        }
+        scheduled = scheduled.filter { newIDs.contains($0) && !oldIDs.contains($0) }
+        if wasPlaying, anchor.start <= mixTime + 0.01, decks.contains(where: { $0.itemID == anchor.id }) {
+            handoverItemIDs.insert(anchor.id)
+        }
+        extendLoops()
+        if wasPlaying { fillSchedule() }
+    }
+
+    /// Puts the added song into the live timeline after its anchor, shifting what follows.
+    private func applyLiveInsertion(_ result: SongInsertion.Result, placement: SongInsertion.Placement, manifest: Manifest) {
+        guard hasStarted else {
+            // Not playing yet: rebuild the plan from where it starts.
+            let first = timeline.first
+            timeline = MixSchedule(manifest: manifest, setID: first?.setID, startAt: first?.start ?? 0).items
+            extendLoops()
+            return
+        }
+        let wasPlaying = isPlaying
+        if !wasPlaying {
+            // Paused or holding: drop what's queued; Play renders again from here.
+            let resumeAt = mixTime
+            stop()
+            mixTime = resumeAt
+        }
+        guard let anchorIndex = anchorIndex(for: placement), let newTrack = manifest.tracks[result.trackID] else { return }
+        let anchor = timeline[anchorIndex]
+        let blockID = manifest.set(id: anchor.setID)?.timeline.first { $0.entries.contains { $0.trackID == result.trackID } }?.id ?? anchor.blockID
+        var head = anchor
+        // A set-end hold/stop/loop on the anchor moves to the added song (it is the set's last song now).
+        let setEnd = (holdAt: anchor.holdPointID == nil ? anchor.holdAt : nil, fade: anchor.holdPointID == nil ? anchor.endFadeSeconds : nil,
+                      next: anchor.holdNextSetID, stops: anchor.stopsAfter, loop: anchor.loopSetID)
+        if setEnd.fade != nil || setEnd.next != nil || setEnd.stops || setEnd.loop != nil {
+            head.endFadeSeconds = nil
+            head.holdNextSetID = nil
+            head.stopsAfter = false
+            head.loopSetID = nil
+            if anchor.holdPointID == nil { head.holdAt = nil }
+            if let track = manifest.tracks[anchor.trackID] { head.end = head.start + (track.duration - head.trackFrom) }
+        }
+        let canOverlap = head.momentID == nil && head.holdAt == nil
+        var added = MixSchedule.Item(trackID: newTrack.id, blockID: blockID, start: head.end, end: head.end + newTrack.duration,
+                                     trackFrom: 0, setID: anchor.setID)
+        if canOverlap, let entered = MixSchedule.entry(manifest: manifest, after: (head.trackID, head.start, head.trackFrom),
+                                                       trackID: newTrack.id, trackTo: newTrack.duration) {
+            added.start = entered.start
+            added.trackFrom = entered.trackFrom
+            added.stretch = entered.stretch
+            added.end = entered.start + (newTrack.duration - entered.trackFrom)
+            head.end = entered.start + entered.overlap
+        }
+        // The set-end markers, now on the added song.
+        if let fade = setEnd.fade { added.endFadeSeconds = min(fade, added.duration) }
+        if setEnd.holdAt != nil { added.holdAt = added.end }
+        added.holdNextSetID = setEnd.next
+        added.stopsAfter = setEnd.stops
+        added.loopSetID = setEnd.loop
+
+        // What followed the anchor re-enters from the added song, and everything after it moves by the same amount.
+        var tail = Array(timeline.suffix(from: anchorIndex + 1))
+        if let first = tail.first {
+            var moved = first
+            if added.holdAt == nil, added.endFadeSeconds == nil, first.momentID == nil, let track = manifest.tracks[first.trackID],
+               let entered = MixSchedule.entry(manifest: manifest, after: (added.trackID, added.start, added.trackFrom),
+                                               trackID: first.trackID, trackTo: track.duration) {
+                let oldZero = first.start - first.trackFrom
+                let endPosition = first.end - oldZero
+                moved.start = entered.start
+                moved.trackFrom = entered.trackFrom
+                moved.stretch = entered.stretch
+                let newZero = moved.start - moved.trackFrom
+                moved.end = newZero + endPosition
+                moved.holdAt = first.holdAt.map { $0 - oldZero + newZero }
+                added.end = entered.start + entered.overlap
+                let delta = newZero - oldZero
+                tail = [moved] + tail.dropFirst().map { $0.shifted(by: delta) }
+            } else {
+                let delta = added.end - first.start
+                tail = tail.map { $0.shifted(by: delta) }
+            }
+        }
+        let oldIDs = Set(timeline.suffix(from: anchorIndex).map(\.id))
+        timeline = Array(timeline.prefix(anchorIndex)) + [head, added] + tail
+        let newIDs = Set(timeline.map(\.id))
+
+        // Re-render the anchor (its ending changed) and drop queued audio for anything that moved.
+        for deck in decks where deck.itemID != nil {
+            guard let id = deck.itemID, oldIDs.contains(id) || !newIDs.contains(id) else { continue }
+            if id == head.id, deck.pieceStart <= mixTime + 0.01 { continue } // sounding: handed over below
+            if deck.pieceStart > mixTime + 0.01 { release(deck) }
+        }
+        scheduled = scheduled.filter { newIDs.contains($0) && !oldIDs.contains($0) }
+        if wasPlaying, head.start <= mixTime + 0.01, decks.contains(where: { $0.itemID == head.id }) {
+            handoverItemIDs.insert(head.id)
+        }
+        extendLoops()
+        if wasPlaying { fillSchedule() }
+    }
+
+    /// The live item a placement goes after (nil if that part of the night isn't in the live plan).
+    private func anchorIndex(for placement: SongInsertion.Placement) -> Int? {
+        let live = timeline.indices.filter { !skippedItemIDs.contains(timeline[$0].id) && timeline[$0].end > mixTime }
+        switch placement {
+        case .after(let trackID, let setID):
+            let matching = live.filter { timeline[$0].trackID == trackID && timeline[$0].setID == setID }
+            return matching.last { timeline[$0].start <= mixTime + 0.001 } ?? matching.first
+        case .endOfSet(let setID):
+            return live.first { index in
+                guard timeline[index].setID == setID else { return false }
+                let next = index + 1 < timeline.count ? timeline[index + 1] : nil
+                return next == nil || next?.setID != setID || timeline[index].loopSetID != nil
+            }
+        }
+    }
+
+    /// Swaps a sounding item for its re-render: the new audio starts a moment from now on a free deck, sample-aligned
+    /// with the old, and the old deck fades out over 30 ms (identical audio, so no audible seam).
+    private func scheduleHandover(_ piece: MixRenderer.Piece) {
+        let item = piece.item
+        handoverItemIDs.remove(item.id)
+        guard isPlaying, let old = decks.first(where: { $0.itemID == item.id && $0.ramp == nil }),
+              let deck = freeDeck(), let full = makeBuffer(piece.channels) else {
+            if !decks.contains(where: { $0.itemID == item.id }) { schedule(piece) }
+            return
+        }
+        let at = currentMixTime() + 0.2
+        let dropFrames = AVAudioFrameCount(max(0, ((at - item.start) * sampleRate).rounded()))
+        guard dropFrames + 1 < full.frameLength else { return }
+        let remaining = full.frameLength - dropFrames
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: remaining) else { return }
+        buffer.frameLength = remaining
+        let fade = min(Int(remaining), Int(0.03 * sampleRate))
+        for c in 0..<2 {
+            buffer.floatChannelData![c].update(from: full.floatChannelData![c] + Int(dropFrames), count: Int(remaining))
+            for i in 0..<fade { buffer.floatChannelData![c][i] *= Float(i) / Float(fade) } // linear: sums to 1 with the old
+        }
+        let startTime = item.start + Double(dropFrames) / sampleRate
+        deck.player.scheduleBuffer(buffer, at: AVAudioTime(sampleTime: AVAudioFramePosition(((startTime - deck.offset) * sampleRate).rounded()),
+                                                           atRate: sampleRate))
+        deck.itemID = item.id
+        deck.pieceStart = item.start
+        deck.pieceEnd = startTime + Double(remaining) / sampleRate
+        deck.mixer.outputVolume = 1
+        deck.delay.wetDryMix = 0
+        deck.ramp = nil
+        old.itemID = item.id + "#replaced"
+        old.ramp = Ramp(startTime: startTime, duration: 0.03, from: old.mixer.outputVolume, to: 0, equalPower: false)
+        scheduled.insert(item.id)
     }
 
     // MARK: Mic (B4)

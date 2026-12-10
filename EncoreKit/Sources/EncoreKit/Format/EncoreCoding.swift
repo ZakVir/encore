@@ -14,12 +14,9 @@ public enum EncoreCoding {
         return decoder
     }
 
-    /// The JSON Schema for `manifest.json` (bundled resource).
+    /// The JSON Schema for `manifest.json` (embedded in the program, so it works without the resource bundle).
     public static func schemaData() throws -> Data {
-        guard let url = Bundle.module.url(forResource: "encore.schema", withExtension: "json") else {
-            throw EncoreError.missingResource("encore.schema.json")
-        }
-        return try Data(contentsOf: url)
+        Data((EmbeddedSchema.json + "\n").utf8)
     }
 }
 

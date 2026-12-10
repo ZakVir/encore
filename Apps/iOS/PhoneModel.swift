@@ -54,6 +54,10 @@ final class PhoneModel {
     private var remoteSetPlan: [SetSummary] = []
     private var remoteSetState = SetState()
 
+    /// A short confirmation shown at the top of the screen ("Added “Song” — plays next"); clears itself.
+    private(set) var notice: String?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     @ObservationIgnored private var system: PhoneSystemIntegration?
 
@@ -207,6 +211,25 @@ final class PhoneModel {
     func requestNowPlaying() {
         nowPlayingRequested = false
         nowPlayingRequested = true
+    }
+
+    // MARK: Notices and added songs
+
+    func showNotice(_ text: String) {
+        notice = text
+        UIAccessibility.post(notification: .announcement, argument: text)
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
+    /// After "Add Song" put a song into the party: confirm, and re-read the library so the queue shows it.
+    func songAdded(_ message: String) {
+        showNotice(message)
+        Task { await library.rescan() }
     }
 
     // MARK: Controls (same in both modes)

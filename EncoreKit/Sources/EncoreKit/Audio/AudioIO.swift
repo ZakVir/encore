@@ -61,6 +61,43 @@ public enum AudioIO {
         return (channels, format.sampleRate)
     }
 
+    /// Reads `url` as stereo (mono is doubled) at `sampleRate`, resampling with the system's best converter when
+    /// the file differs (most MP3s from the web are 48 kHz; the engine runs at 44.1 kHz).
+    public static func read(_ url: URL, at sampleRate: Double) throws -> [[Float]] {
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let source = file.processingFormat
+        guard let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(file.length)) else { return [[], []] }
+        try file.read(into: input)
+        func stereo(_ buffer: AVAudioPCMBuffer) -> [[Float]] {
+            let frames = Int(buffer.frameLength)
+            let channels = (0..<Int(buffer.format.channelCount)).map { channel in
+                Array(UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: frames))
+            }
+            return channels.count == 1 ? [channels[0], channels[0]] : Array(channels.prefix(2))
+        }
+        guard abs(source.sampleRate - sampleRate) >= 1 else { return stereo(input) }
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
+                                         channels: source.channelCount, interleaved: false),
+              let converter = AVAudioConverter(from: source, to: target) else {
+            throw EncoreError.invalidManifest("\(url.lastPathComponent) can't be converted to \(Int(sampleRate)) Hz")
+        }
+        converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+        converter.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
+        let capacity = AVAudioFrameCount(Double(input.frameLength) * sampleRate / source.sampleRate) + 4_096
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return [[], []] }
+        nonisolated(unsafe) var supplied = false
+        nonisolated(unsafe) let feed = input
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, inputStatus in
+            if supplied { inputStatus.pointee = .endOfStream; return nil }
+            supplied = true
+            inputStatus.pointee = .haveData
+            return feed
+        }
+        if status == .error { throw error ?? EncoreError.invalidManifest("\(url.lastPathComponent) couldn't be resampled") }
+        return stereo(output)
+    }
+
     public static func slice(_ channels: [[Float]], from: Double, to: Double, sampleRate: Double) -> [[Float]] {
         channels.map { samples in
             let start = max(0, min(samples.count, Int(from * sampleRate)))

@@ -4,6 +4,7 @@ import SwiftUI
 /// The main window: one of three modes (B2), with the mode switcher centred in the toolbar.
 struct MacRootView: View {
     @Environment(AppModel.self) private var model
+    @State private var isDropTargeted = false
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +35,16 @@ struct MacRootView: View {
             }
         }
         .tint(.encorePink)
+        // Drop a song on the window to add it to the party; a .encore or .encorez still imports.
+        .dropDestination(for: URL.self) { urls, _ in
+            MainActor.assumeIsolated { model.handleWindowDrop(urls) }
+        } isTargeted: { isDropTargeted = $0 }
+        .overlay { dropHighlight }
+        .overlay(alignment: .top) { toastBanner }
+        .animation(.spring, value: model.toast)
+        .sheet(item: $model.addSongRequest) { request in
+            AddSongSheet(request: request, engine: model.engine) { message in model.toast = message }
+        }
         // A new or updated .encore arrived (auto-import): show what was checked and anything that needs an eye.
         .sheet(item: Binding(get: { model.library.arrived }, set: { model.library.arrived = $0 })) { party in
             ImportSheet(party: party, progress: .ready(trackCount: party.summary?.trackCount ?? 0)) {
@@ -45,6 +56,46 @@ struct MacRootView: View {
         .onChange(of: model.library.parties) { _, parties in
             // Load tonight's party into the engine as soon as the library knows about it.
             if model.stagePartyURL == nil, let first = parties.first { model.openStage(first) }
+            // The open party was rewritten on disk by another tool (e.g. swapped into place after validation):
+            // keep the song playing and its position, and take the new plan for everything after it.
+            if let url = model.stagePartyURL, let party = parties.first(where: { $0.url == url }),
+               let manifest = party.manifest, party.loadError == nil, manifest != model.engine.manifest {
+                model.engine.reloadFromDisk(manifest)
+            }
+        }
+    }
+
+    /// A soft pink frame and a hint while files are dragged over the window.
+    @ViewBuilder private var dropHighlight: some View {
+        if isDropTargeted {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.encorePink.opacity(0.85), lineWidth: 3)
+                .padding(6)
+                .overlay {
+                    Label("Drop a song to add it to the party", systemImage: "plus.circle.fill")
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glassEffect(.regular, in: .capsule)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private var toastBanner: some View {
+        if let toast = model.toast {
+            Label(toast, systemImage: "checkmark.circle.fill")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.top, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: toast) {
+                    try? await Task.sleep(for: .seconds(4))
+                    if !Task.isCancelled { withAnimation { model.toast = nil } }
+                }
         }
     }
 }

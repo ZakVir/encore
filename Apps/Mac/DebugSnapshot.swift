@@ -14,7 +14,7 @@ enum DebugSnapshot {
 
     /// Seconds to wait before capturing: the set-end hold needs a few seconds of real playback to be reached.
     static func settleSeconds(for screen: String) -> Double {
-        screen == "MacHold" ? 7 : 2
+        screen == "MacHold" ? 7 : screen == "AddSong" ? 3 : 2
     }
 
     /// Song-set screens need a party with more than one set.
@@ -71,7 +71,7 @@ enum DebugSnapshot {
             )
 
         // The three modes are captured from the real window and the live engine (no stand-ins).
-        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio", "MacSets", "MacHold":
+        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio", "MacSets", "MacHold", "AddSong":
             return AnyView(
                 MacRootView()
                     .environment(model)
@@ -105,6 +105,7 @@ enum DebugSnapshot {
                         if screen == "MacMic" { model.engine.setMic(on: true) }
                         if screen == "MacSkip" { model.showSkipPicker = true }
                         if screen == "MacSets" { model.showSetsPopover = true }
+                        if screen == "AddSong" { showAddSong(model) }
                     }
             )
 
@@ -148,6 +149,19 @@ enum DebugSnapshot {
                 )
             )
         }
+    }
+
+    /// Opens Add Song with a canned analysis: a song from the open party stands in as "Midnight Baraat".
+    @MainActor
+    private static func showAddSong(_ model: AppModel) {
+        guard let manifest = model.engine.manifest,
+              var stand = (manifest.playOrder.compactMap { manifest.tracks[$0] }.first ?? manifest.tracks.values.first) else { return }
+        stand.id = SongInsertion.uniqueID(for: "Midnight Baraat", in: manifest)
+        stand.title = "Midnight Baraat"
+        stand.artist = "Jasleen Kaur"
+        stand.userAdded = true
+        let url = URL(fileURLWithPath: "/Users/demo/Music/Midnight Baraat.mp3")
+        model.addSongRequest = AddSongRequest(url: url, preAnalyzed: AnalyzedTrack(track: stand))
     }
 
     /// Plays the first set that ends with a hold from just before its end, so the set-end hold waits ("Start <set>").

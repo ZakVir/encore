@@ -109,6 +109,11 @@ struct EncoreCommands: Commands {
                 .keyboardShortcut("o")
             Button("Import Mix…") { openMix() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Add Song…") { model.chooseSongToAdd() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+            Button("Add from Bench…") { model.chooseFromBench() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(model.engine.benchTracks.isEmpty)
             Divider()
             Button("Show Library Folder") { NSWorkspace.shared.open(model.library.root) }
             Button("Copy Mixing Prompt") {

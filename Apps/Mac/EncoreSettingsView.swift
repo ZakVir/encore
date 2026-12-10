@@ -6,7 +6,7 @@ import SwiftUI
 /// Native macOS Settings window for Encore (`Settings { EncoreSettingsView() }`).
 struct EncoreSettingsView: View {
     enum SettingsTab: Hashable {
-        case general, audio, mixing, cleanRules, computers
+        case general, audio, mixing, cleanRules, claude, computers
     }
 
     @State private var selectedTab: SettingsTab = .audio
@@ -39,6 +39,11 @@ struct EncoreSettingsView: View {
     // Computers
     @AppStorage("keychain.mac-pairing-code") private var pairingCode = ""
 
+    // Claude (Add Song): the key lives in the keychain store, never in a plain preference.
+    @AppStorage(ClaudeSettings.preferenceKey) private var claudeChoosesTransitions = true
+    @State private var apiKeyDraft = ""
+    @State private var hasAPIKey = false
+
     @State private var outputDevices: [AudioOutputDevice] = []
 
     private let libraryRoot: URL
@@ -66,6 +71,10 @@ struct EncoreSettingsView: View {
 
             Tab("Clean Rules", systemImage: "checkmark.shield", value: SettingsTab.cleanRules) {
                 cleanRulesTab
+            }
+
+            Tab("Claude", systemImage: "sparkles", value: SettingsTab.claude) {
+                claudeTab
             }
 
             Tab("Computers", systemImage: "display", value: SettingsTab.computers) {
@@ -251,6 +260,63 @@ struct EncoreSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: - Claude
+
+    private var claudeTab: some View {
+        Form {
+            Section {
+                SecureField("Anthropic API key", text: $apiKeyDraft,
+                            prompt: Text(hasAPIKey ? "Saved. Paste a new key to replace it." : "sk-ant-…"))
+                    .onSubmit(saveAPIKey)
+                    .accessibilityLabel("Anthropic API key")
+
+                HStack(spacing: 10) {
+                    Button("Save Key", action: saveAPIKey)
+                        .buttonStyle(.glassProminent)
+                        .tint(Color.encorePink)
+                        .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Remove", role: .destructive, action: removeAPIKey)
+                        .buttonStyle(.glass)
+                        .disabled(!hasAPIKey)
+                    Spacer()
+                    Link("Get an API key", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+                }
+
+                LabeledContent("Status") {
+                    Text(hasAPIKey ? "A key is saved on this Mac" : "No key saved")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Anthropic")
+            }
+
+            Section {
+                Toggle("Let Claude choose transitions for added songs", isOn: $claudeChoosesTransitions)
+                    .toggleStyle(.checkbox)
+                    .disabled(!hasAPIKey)
+            } footer: {
+                Text("Only the songs' analysis (tempo, key, phrases) and titles are sent to Claude — never the audio. Uses your Anthropic account.")
+                    .font(.footnote)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { hasAPIKey = ClaudeSettings.apiKey != nil }
+    }
+
+    private func saveAPIKey() {
+        let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        KeychainStore.set(key, for: KeychainStore.anthropicAPIKeyAccount)
+        apiKeyDraft = ""
+        hasAPIKey = ClaudeSettings.apiKey != nil
+    }
+
+    private func removeAPIKey() {
+        KeychainStore.set(nil, for: KeychainStore.anthropicAPIKeyAccount)
+        apiKeyDraft = ""
+        hasAPIKey = false
     }
 
     // MARK: - Computers

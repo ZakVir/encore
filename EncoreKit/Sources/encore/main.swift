@@ -9,6 +9,7 @@ encore — tools for Encore mix files (.encore / .encorez)
 USAGE
   encore validate <file> [--json]          Check a mix; numbered errors. Exit 1 if invalid.
   encore info <file> [--json]              Summary: event, sets, blocks, moments, run time.
+  encore analyze <audio> [--json]          Analyse a song (tempo, beats, key, energy, phrases) as Add Song does.
   encore schema                            Print the manifest JSON Schema.
   encore new --brief <brief.json> <out.encore>   Create an empty skeleton from a brief.
   encore pack <file.encore> [out.encorez]  Zip a mix for AirDrop / sharing.
@@ -239,6 +240,25 @@ func setRender(package: EncorePackage, directory: URL, count: Int) throws -> Int
             if !report.issues.isEmpty { print("\n\(report.errors.count) errors, \(report.warnings.count) warnings") }
         }
         return report.isValid ? 0 : 1
+
+    case "analyze":
+        guard let path = arguments.first else { throw CLIError("usage: encore analyze <audio file> [--json]") }
+        let url = fileURL(path)
+        let started = Date()
+        let analyzed = try TrackAnalyzer().analyze(url: url, id: "song")
+        let track = analyzed.track
+        if flag("--json") {
+            print(String(decoding: try EncoreCoding.encoder().encode(track), as: UTF8.self))
+        } else {
+            print("\(track.title) — \(track.artist)")
+            print(String(format: "Tempo %.2f BPM (confidence %.2f) · %@ (%@) · energy %d · %.1f LUFS",
+                         track.bpm, track.bpmConfidence, track.key, track.camelot, track.energy, track.loudnessLUFS ?? 0))
+            print("\(ManifestSummary.clock(track.duration)) · \(track.barCount) bars · first downbeat \(String(format: "%.3f", track.beatgrid.downbeats.first ?? 0)) s")
+            print("Phrases: " + track.phrases.map { "\($0.startBar) \($0.label.rawValue)" }.joined(separator: ", "))
+            print("Entry cues: " + track.entryCues.map { "#\($0.rank) bar \($0.bar) \($0.label)\($0.vocalFree ? " (no vocals)" : "")" }.joined(separator: ", "))
+            print(String(format: "Analysed in %.1f s", Date().timeIntervalSince(started)))
+        }
+        return 0
 
     case "info":
         let json = flag("--json")

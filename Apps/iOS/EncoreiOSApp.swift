@@ -65,6 +65,8 @@ struct RootTabView: View {
     @State private var didApplyLaunchScreen = false
     @State private var volume = 0.68
     @State private var showMore = false
+    @State private var addSongRequested = false
+    @State private var addFromBenchRequested = false
 
     private var party: PartyItem? { model.party }
     private var manifest: Manifest? { model.manifest }
@@ -141,6 +143,7 @@ struct RootTabView: View {
             }
         }
         .animation(.spring(duration: 0.5), value: isExpandedMiniPhase)
+        .noticeOverlay()
         .sensoryFeedback(.impact(weight: .light), trigger: micOn)
         .onChange(of: volume) { _, value in model.setVolume(value) }
         .onChange(of: model.nowPlayingRequested) { _, requested in
@@ -253,6 +256,10 @@ struct RootTabView: View {
         }
         .confirmationDialog(now.title, isPresented: $showMore, titleVisibility: .visible) {
             Button("Skip To…") { nowPlayingMode = .queue }
+            Button("Add Song…") { addSongRequested = true }
+            if !model.benchSongs.isEmpty {
+                Button("Add from Bench…") { addFromBenchRequested = true }
+            }
             Button(nowPlayingMode == .lyrics ? "Hide Lyrics" : "Lyrics") { nowPlayingMode = nowPlayingMode == .lyrics ? .player : .lyrics }
             Button(micOn ? model.mic.buttonTitle : "Mic On") { model.toggleMic() }
             Button("Connect to Mac") { showNowPlaying = false; selectedTab = 3 }
@@ -279,6 +286,9 @@ struct RootTabView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .addSongFlow(isPresented: $addSongRequested)
+        .addFromBenchFlow(isPresented: $addFromBenchRequested)
+        .noticeOverlay(topPadding: 24)
     }
 
     /// "Cancel Set Change" in the Sets menu, only while a change is pending or a timed set is counting down.
@@ -372,6 +382,8 @@ struct HomeView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(PhoneModel.self) private var model
     @State private var showImporter = false
+    @State private var addSongRequested = false
+    @State private var addFromBenchRequested = false
 
     var body: some View {
         Group {
@@ -432,11 +444,21 @@ struct HomeView: View {
         .navigationTitle("Home")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Parties are planned on the Mac; on iPhone, "+" adds a mix from Files or AirDrop.
-                Button("Add Mix", systemImage: "plus") { showImporter = true }
-                    .tint(.primary)
+                // Parties are planned on the Mac; on iPhone, "+" adds a party from Files or AirDrop, or a song to the party.
+                Menu {
+                    Button("Import Party (.encore)…", systemImage: "square.and.arrow.down") { showImporter = true }
+                    Button("Add Song…", systemImage: "music.note") { addSongRequested = true }
+                    if !model.benchSongs.isEmpty {
+                        Button("Add from Bench…", systemImage: "tray.full") { addFromBenchRequested = true }
+                    }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                .tint(.primary)
             }
         }
+        .addSongFlow(isPresented: $addSongRequested)
+        .addFromBenchFlow(isPresented: $addFromBenchRequested)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.init(exportedAs: "app.encore.mix"), .init(exportedAs: "app.encore.mix-zipped")]) { result in
             guard case .success(let url) = result else { return }
             let access = url.startAccessingSecurityScopedResource()
@@ -759,6 +781,8 @@ struct MacView: View {
                 }
                 if let error = model.syncError { Text(error).font(.footnote).foregroundStyle(.red) }
             }
+            ClaudeSettingsSection()
+
             if model.mode == .local || model.connection != .connected {
                 Section("Find Your Mac") {
                     if model.discoveredMacs.isEmpty {
