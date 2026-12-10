@@ -48,6 +48,8 @@ final class PhoneModel {
     private var remotePlaying = false
     private var remoteMic = MicState()
     private var remotePartyName: String?
+    /// The Mac's party as it streams it (manifest only, no audio), written to a cache folder so views can read it.
+    private var remoteParty: PartyItem?
     private var remoteTransition: (id: String, bar: Int, total: Int, started: Bool)?
     private(set) var remoteSkipPlan: SkipPlan?
     // Sets, from the Mac's `setPlan` / `setState` messages (format v2).
@@ -93,7 +95,11 @@ final class PhoneModel {
 
     /// The party on screen: the Mac's party in remote mode (matched by name), else the loaded or first local party.
     var party: PartyItem? {
-        if mode == .remote, let name = remotePartyName, let match = library.parties.first(where: { $0.name == name }) { return match }
+        if mode == .remote {
+            if let remoteParty { return remoteParty }
+            if let name = remotePartyName, let match = library.parties.first(where: { $0.name == name }) { return match }
+            return nil
+        }
         if let path = engine.package?.url.standardizedFileURL.path, let loaded = library.parties.first(where: { $0.url.standardizedFileURL.path == path }) { return loaded }
         return library.parties.first
     }
@@ -127,8 +133,53 @@ final class PhoneModel {
     var mic: MicState { mode == .remote ? remoteMic : engine.mic }
     var micSeconds: Double { mic.since.map { Date.now.timeIntervalSince($0) } ?? 0 }
 
-    /// "Echo Out" and seconds until the next planned mix.
+    /// The playing song's entry when it plays in a playlist set (its trims and cuts shape the time shown).
+    private var nowPlaylistEntry: BlockEntry? {
+        guard let manifest, let now = nowTrack, let setID = manifest.setID(forTrack: now.id),
+              let set = manifest.set(id: setID), set.isPlaylist else { return nil }
+        return set.timeline.lazy.flatMap(\.entries).first { $0.trackID == now.id }
+    }
+
+    var nowIsPlaylist: Bool { nowPlaylistEntry != nil }
+
+    /// Length as it plays: a playlist song's trimmed length minus its cuts; the whole song otherwise.
+    var nowDuration: Double {
+        guard let now = nowTrack else { return 0 }
+        guard let entry = nowPlaylistEntry else { return now.duration }
+        let from = entry.playFrom ?? 0, to = min(entry.playTo ?? now.duration, now.duration)
+        return max(0, to - from - entry.keptCuts(from: from, to: to).reduce(0) { $0 + $1.length })
+    }
+
+    /// Time into the song as it plays (skipping trimmed and cut parts).
+    var nowElapsed: Double {
+        guard let now = nowTrack, let entry = nowPlaylistEntry else { return position }
+        let from = entry.playFrom ?? 0, to = min(entry.playTo ?? now.duration, now.duration)
+        let p = min(max(position, from), to)
+        let removed = entry.keptCuts(from: from, to: to).reduce(0) { $0 + max(0, min(p, $1.to) - $1.from) }
+        return min(max(0, p - from - removed), nowDuration)
+    }
+
+    /// Scrubbing: `elapsed` is the time shown (playlist songs skip trims and cuts); sent as a file position.
+    func seek(toElapsed elapsed: Double) {
+        guard let now = nowTrack else { return }
+        var position = elapsed
+        if let entry = nowPlaylistEntry {
+            let from = entry.playFrom ?? 0, to = min(entry.playTo ?? now.duration, now.duration)
+            position = from + elapsed
+            for cut in entry.keptCuts(from: from, to: to) where position >= cut.from { position += cut.length }
+        }
+        if mode == .remote {
+            remote.send(.seek(position))
+            remotePosition = position
+            remotePositionAt = .now
+        } else {
+            engine.seek(toTrackPosition: position)
+        }
+    }
+
+    /// "Echo Out" and seconds until the next planned mix (none in a playlist set: songs don't blend there).
     var upcomingTransition: (style: String, secondsUntil: Double)? {
+        guard nowPlaylistEntry == nil else { return nil }
         guard let manifest, let now = nowTrack, let next = nextTrack,
               let transition = manifest.transitions.first(where: { $0.from == now.id && $0.to == next.id }) else { return nil }
         if mode == .local, let status = engine.transitionStatus { return (transition.technique.displayName, status.secondsUntil) }
@@ -437,6 +488,7 @@ final class PhoneModel {
         remote.disconnect()
         mode = .local
         connectedMacName = nil
+        remoteParty = nil
         remoteSetPlan = []
         remoteSetState = SetState()
     }
@@ -456,6 +508,13 @@ final class PhoneModel {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .manifestChanged(let name):
             remotePartyName = name
+        case let .partyManifest(name, json):
+            remotePartyName = name
+            guard let manifest = try? EncoreCoding.decoder().decode(Manifest.self, from: json) else { break }
+            let folder = URL.cachesDirectory.appending(path: "RemoteParty.encore")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? json.write(to: folder.appending(path: "manifest.json"), options: .atomic)
+            remoteParty = PartyItem(url: folder, manifest: manifest, report: ValidationReport(issues: []), loadError: nil)
         case .setPlan(let plan):
             remoteSetPlan = plan
         case .setState(let state):

@@ -119,6 +119,8 @@ public enum ServerMessage: Codable, Sendable, Equatable {
     case skipStarted(targetTrackID: String)
     case skipFinished(targetTrackID: String)
     case manifestChanged(partyName: String)
+    /// The open party's manifest (JSON, no audio), so a remote can show songs, queue and sets without a copy.
+    case partyManifest(partyName: String, json: Data)
     case pong(t0: Double, t1: Double, t2: Double)
     case pairingResult(accepted: Bool, reason: String?)
     case syncManifest(partyName: String, files: [SyncFile])
@@ -138,6 +140,8 @@ public enum ClientCommand: Codable, Sendable, Equatable {
     case skip(to: String, timing: SkipTiming)
     case cancelSkip
     case setVolume(Double)
+    /// Jump within the playing song to a position in its audio file (seconds).
+    case seek(Double)
     case ping(t0: Double)
     case requestSync(partyName: String?, haveFiles: [String: Int64])
     case requestChunk(path: String, offset: Int64, length: Int)

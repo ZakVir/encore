@@ -67,6 +67,8 @@ struct StageMixView: View {
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
     let onSkipToTrack: (Track) -> Void
+    /// Scrubbing the progress bar: a position in the song's audio file (seconds).
+    var onSeek: (Double) -> Void = { _ in }
 
     private func artURL(_ track: Track?) -> URL? {
         guard let art = track?.art else { return nil }
@@ -468,8 +470,14 @@ struct StageMixView: View {
                             .help("Mix starts")
                     }
                     .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onEnded { value in
+                        let f = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                        onSeek(f * nowPlaying.duration)
+                    })
                 }
                 .frame(height: 14)
+                .help("Click or drag to jump in the song")
                 .accessibilityLabel("Playback progress")
 
                 Text(nowPlaying.duration.clockString)

@@ -197,19 +197,19 @@ struct RootTabView: View {
                     artist: now.artist,
                     artColor: .pink,
                     artURL: nowArtURL,
-                    elapsed: min(playbackPosition, now.duration),
-                    duration: now.duration,
+                    elapsed: model.nowElapsed,
+                    duration: model.nowDuration,
                     isPlaying: isPlaying,
                     micOn: micOn,
                     micElapsed: model.micSeconds,
                     nextSongTitle: next?.title,
-                    nextTransitionStyle: model.upcomingTransition?.style ?? nextTransition?.technique.displayName,
+                    nextTransitionStyle: model.upcomingTransition?.style ?? (model.nowIsPlaylist ? nil : nextTransition?.technique.displayName),
                     secondsUntilMix: model.upcomingTransition?.secondsUntil,
                     volume: $volume,
                     onPlayPause: model.togglePlayPause,
                     onMicToggle: model.toggleMic,
                     onSkip: { nowPlayingMode = .queue },
-                    onSeek: { _ in },
+                    onSeek: { model.seek(toElapsed: $0) },
                     onLyrics: { nowPlayingMode = .lyrics },
                     onAirPlay: { RoutePicker.show() },
                     onQueue: { nowPlayingMode = .queue },
@@ -308,7 +308,8 @@ struct RootTabView: View {
         var previousID = current.id
         return entries.enumerated().map { index, entry in
             let track = entry.track
-            let transition = manifest.transitions.first { $0.from == previousID && $0.to == track.id }
+            let inPlaylist = (entry.setID ?? manifest.setID(forTrack: track.id)).flatMap(manifest.set(id:))?.isPlaylist == true
+            let transition = inPlaylist ? nil : manifest.transitions.first { $0.from == previousID && $0.to == track.id }
             previousID = track.id
             let label: String? = transition.map { t in
                 t.lengthBars > 0 ? "\(t.technique.displayName) · \(t.lengthBars) bars" : t.technique.displayName
@@ -387,7 +388,7 @@ struct HomeView: View {
 
     var body: some View {
         Group {
-            if let party = library.parties.first, let manifest = party.manifest {
+            if let party = model.party ?? (model.mode == .local ? library.parties.first : nil), let manifest = party.manifest {
                 let schedule = MixSchedule(manifest: manifest)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
@@ -758,6 +759,7 @@ struct MacView: View {
                      : "This iPhone plays the mix itself, for small parties or when no Mac is around.")
             }
 
+            if model.mode == .local {
             Section("Mixes on This iPhone") {
                 ForEach(library.parties) { party in
                     HStack(spacing: 14) {
@@ -781,19 +783,38 @@ struct MacView: View {
                 }
                 if let error = model.syncError { Text(error).font(.footnote).foregroundStyle(.red) }
             }
-            ClaudeSettingsSection()
+            }
 
-            if model.mode == .local || model.connection != .connected {
-                Section("Find Your Mac") {
-                    if model.discoveredMacs.isEmpty {
-                        Label("Looking for Encore on this Wi-Fi…", systemImage: "antenna.radiowaves.left.and.right")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(model.discoveredMacs) { mac in
-                        Button { model.connect(to: mac) } label: {
+            Section {
+                if model.discoveredMacs.isEmpty {
+                    Label("Looking for Encore on this Wi-Fi…", systemImage: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.discoveredMacs) { mac in
+                    Button { model.connect(to: mac) } label: {
+                        HStack {
                             Label(mac.name, systemImage: "display")
+                            Spacer()
+                            if model.connectedMacName == mac.name {
+                                Text(statusLabel).font(.subheadline).foregroundStyle(.secondary)
+                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                            }
                         }
                     }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text("Macs on This Wi-Fi")
+            } footer: {
+                Text("Tap a Mac to control it. The mix stays on the Mac; this iPhone only shows what's playing and sends your taps.")
+            }
+
+            if model.mode == .local {
+                ClaudeSettingsSection()
+            }
+
+            if model.mode == .local || model.connection != .connected {
+                Section("Can't See Your Mac?") {
                     TextField("Pairing Code (shown on the Mac)", text: $model.pairingCode)
                         .focused($focusedField, equals: .pairing)
                         .keyboardType(.numberPad)

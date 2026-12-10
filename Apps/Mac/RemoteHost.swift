@@ -22,6 +22,7 @@ final class RemoteHost {
     @ObservationIgnored private var lastMic: MicState?
     @ObservationIgnored private var lastSetState: SetState?
     @ObservationIgnored private var lastSetPlan: [SetSummary]?
+    @ObservationIgnored private var lastManifest: Manifest?
     @ObservationIgnored private var lastTransitionBar: (id: String, bar: Int)?
 
     init() {
@@ -86,6 +87,7 @@ final class RemoteHost {
         case .hello(let deviceName, _):
             if !connectedDevices.contains(deviceName) { connectedDevices.append(deviceName) }
             if let name = engine.manifest?.event.name { server?.broadcast(.manifestChanged(partyName: name)) }
+            broadcastManifest(force: true)
             server?.broadcast(.mic(engine.mic))
             broadcastSets(force: true) // a phone that just connected needs the plan and where the night is
         case .play: engine.play()
@@ -102,14 +104,37 @@ final class RemoteHost {
             // A queued change, else a timed set's countdown. Never a plain skip.
             if engine.pendingSetID != nil { engine.cancelSetChange() } else { engine.cancelScheduledSetChange() }
         case .setVolume(let volume): engine.volume = Float(min(max(volume, 0), 1))
+        case .seek(let seconds): engine.seek(toTrackPosition: seconds)
         case .ping, .requestSync, .requestChunk: break // answered by the server itself (pong, file sync)
         }
         broadcastState()
     }
 
     /// The set plan (when the manifest changes) and where the night is (when it changes), same cadence as the rest.
+    /// The party's manifest for remotes (when it changes): no audio, just what the phone needs to show.
+    private func broadcastManifest(force: Bool = false) {
+        guard let engine, let server, let manifest = engine.manifest else { return }
+        guard force || manifest != lastManifest else { return }
+        lastManifest = manifest
+        guard var data = try? EncoreCoding.encoder().encode(manifest) else { return }
+        if data.count > RemoteProtocolConstants.maxFrameSize * 3 / 4 {
+            // Very large night: drop the per-beat detail the phone never draws.
+            var light = manifest
+            light.tracks = light.tracks.mapValues { track in
+                var t = track
+                t.beatgrid = Beatgrid(beats: [], downbeats: track.beatgrid.downbeats)
+                t.vocalActivity = []
+                return t
+            }
+            data = (try? EncoreCoding.encoder().encode(light)) ?? data
+        }
+        server.broadcast(.partyManifest(partyName: manifest.event.name, json: data))
+        server.broadcast(.manifestChanged(partyName: manifest.event.name))
+    }
+
     private func broadcastSets(force: Bool = false) {
         guard let engine, let server else { return }
+        broadcastManifest()
         let plan = engine.manifest.map { SetSummary.plan(for: $0) } ?? []
         if force || plan != lastSetPlan {
             lastSetPlan = plan

@@ -20,6 +20,8 @@ struct NowPlayingView: View {
     let onMicToggle: () -> Void
     let onSkip: () -> Void
     let onSeek: (Double) -> Void
+    /// While the finger is on the scrubber: where it is (0…1).
+    @State private var scrubFraction: Double?
     let onLyrics: () -> Void
     let onAirPlay: () -> Void
     let onQueue: () -> Void
@@ -181,8 +183,9 @@ struct NowPlayingView: View {
     }
 
     private var scrubberSection: some View {
-        let progress = duration > 0 ? min(max(elapsed / duration, 0), 1) : 0
-        let remaining = max(0, duration - elapsed)
+        let shown = scrubFraction.map { $0 * duration } ?? elapsed
+        let progress = duration > 0 ? min(max(shown / duration, 0), 1) : 0
+        let remaining = max(0, duration - shown)
 
         return VStack(spacing: 7) {
             GeometryReader { proxy in
@@ -193,15 +196,32 @@ struct NowPlayingView: View {
                         .fill(.white.opacity(0.92))
                         .frame(width: proxy.size.width * progress)
                 }
-                .allowsHitTesting(false)
+                .frame(height: scrubFraction == nil ? 6 : 10)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            scrubFraction = min(max(value.location.x / max(proxy.size.width, 1), 0), 1)
+                        }
+                        .onEnded { value in
+                            let fraction = min(max(value.location.x / max(proxy.size.width, 1), 0), 1)
+                            onSeek(fraction * duration)
+                            scrubFraction = nil
+                        }
+                )
             }
-            .frame(height: 6)
+            .frame(height: 28)
+            .animation(.easeOut(duration: 0.15), value: scrubFraction == nil)
             .accessibilityElement()
             .accessibilityLabel("Playback Position")
             .accessibilityValue("\(Self.formatTime(elapsed)) of \(Self.formatTime(duration))")
+            .accessibilityAdjustableAction { direction in
+                onSeek(min(max(0, elapsed + (direction == .increment ? 10 : -10)), duration))
+            }
 
             HStack {
-                Text(Self.formatTime(elapsed))
+                Text(Self.formatTime(shown))
                 Spacer()
                 Text("-\(Self.formatTime(remaining))")
             }

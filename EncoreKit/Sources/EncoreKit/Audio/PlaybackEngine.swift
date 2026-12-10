@@ -197,14 +197,10 @@ public final class PlaybackEngine {
     /// Hot-swaps an edited manifest (Studio) without stopping playback. Pieces not yet scheduled
     /// render from the new plan; anything already sounding finishes as rendered.
     public func update(manifest: Manifest) {
-        guard let current = package else { return }
+        guard let current = package, manifest != current.manifest else { return }
         package = EncorePackage(url: current.url, manifest: manifest)
-        // Rebuild the chain that is playing (the set it started from, at the time it started).
-        let first = timeline.first
-        let fresh = MixSchedule(manifest: manifest, setID: first?.setID, startAt: first?.start ?? 0).items
-        guard skippedItemIDs.isEmpty, fresh.count == timeline.count else { return }
-        let started = Set(timeline.filter { $0.start <= mixTime + Self.lookahead }.map(\.id))
-        timeline = fresh.map { item in started.contains(item.id) ? (timeline.first { $0.id == item.id } ?? item) : item }
+        // Same as a reload from disk: keep what plays now, rebuild the rest (including looping passes).
+        replan(manifest)
     }
     public var totalDuration: Double { timeline.map(\.end).max() ?? 0 }
 
@@ -260,6 +256,21 @@ public final class PlaybackEngine {
         guard !hasStarted else { return }
         mixTime = min(max(0, time), totalDuration)
         handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
+    }
+
+    /// Jumps within the song playing now to a position in its audio file (seconds). A position inside a cut lands
+    /// where the cut ends. Keeps playing if it was; the songs after it keep their plan. Not while the mic is on.
+    public func seek(toTrackPosition position: Double) {
+        guard let item = currentItem, item.momentID == nil, !mic.isOn else { return }
+        var p = max(item.trackFrom, position)
+        if let cut = item.cuts.first(where: { p > $0.from && p < $0.to }) { p = cut.to }
+        guard let time = item.mixTime(ofTrackPosition: p) else { return }
+        let target = min(max(item.start, time), item.end - 0.5)
+        let wasPlaying = isPlaying
+        stop()
+        mixTime = target
+        handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
+        if wasPlaying { play() }
     }
 
     public func stop() {

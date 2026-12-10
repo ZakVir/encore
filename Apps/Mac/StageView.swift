@@ -172,7 +172,8 @@ struct StageView: View {
                             stageMode: modeBinding,
                             onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                             onSkipTo: { model.showSkipPicker = true },
-                            onSkipToTrack: { track in skip(to: track.id) })
+                            onSkipToTrack: { track in skip(to: track.id) },
+                            onSeek: { engine.seek(toTrackPosition: $0) })
     }
 
     private func queueView(manifest: Manifest, now: Track) -> some View {
