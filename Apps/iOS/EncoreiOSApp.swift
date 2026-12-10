@@ -549,10 +549,17 @@ struct BlockCard: View {
     }
 }
 
+/// Bumped when art files arrive from the Mac, so art views read their files again.
+@MainActor @Observable final class ArtRevision {
+    static let shared = ArtRevision()
+    var value = 0
+}
+
 struct ArtImage: View {
     let url: URL?
 
     var body: some View {
+        let _ = ArtRevision.shared.value
         if let url, let image = UIImage(contentsOfFile: url.path) {
             Image(uiImage: image).resizable().scaledToFill()
         } else {

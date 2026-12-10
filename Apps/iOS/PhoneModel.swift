@@ -504,13 +504,9 @@ final class PhoneModel {
                 try? data.write(to: destination, options: .atomic)
                 fetched += 1
                 // Refresh screens every few files so art appears as it arrives.
-                if fetched % 4 == 0, let party = self.remoteParty {
-                    self.remoteParty = PartyItem(url: party.url, manifest: party.manifest, report: party.report, loadError: nil)
-                }
+                if fetched % 4 == 0 { ArtRevision.shared.value += 1 }
             }
-            if let self, let party = self.remoteParty {
-                self.remoteParty = PartyItem(url: party.url, manifest: party.manifest, report: party.report, loadError: nil)
-            }
+            ArtRevision.shared.value += 1
         }
     }
 

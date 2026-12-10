@@ -116,6 +116,8 @@ final class RemoteHost {
         guard let engine, let server, let manifest = engine.manifest else { return }
         guard force || manifest != lastManifest else { return }
         lastManifest = manifest
+        // The phone fetches art and lyrics from the open party's folder.
+        server.setSyncSource(packageURL: engine.package?.url)
         guard var data = try? EncoreCoding.encoder().encode(manifest) else { return }
         if data.count > RemoteProtocolConstants.maxFrameSize * 3 / 4 {
             // Very large night: drop the per-beat detail the phone never draws.
