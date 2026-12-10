@@ -599,11 +599,14 @@ struct StageMixView: View {
             .padding(.horizontal, 12)
             .padding(.top, 14)
 
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
+                    let currentIndex = queue.firstIndex { $0.id == nowPlaying.id } ?? 0
                     ForEach(Array(queue.enumerated()), id: \.element.id) { index, track in
                         let isCurrent = track.id == nowPlaying.id
                         let isNext = track.id == upNext?.id
+                        let isPlayed = index < currentIndex
 
                         Button {
                             onSkipToTrack(track)
@@ -661,15 +664,26 @@ struct StageMixView: View {
                             .padding(.vertical, 9)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isCurrent ? Color.black.opacity(0.35) : .clear)
+                                    .fill(isCurrent ? Color.encorePink.opacity(0.35) : .clear)
                             )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(isCurrent ? Color.encorePink : .clear, lineWidth: 1.5)
+                            )
+                            .opacity(isPlayed ? 0.45 : 1)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .id(track.id)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 10)
+            }
+            .onAppear { proxy.scrollTo(nowPlaying.id, anchor: .center) }
+            .onChange(of: nowPlaying.id) { _, id in
+                withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(id, anchor: .center) }
+            }
             }
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 16))

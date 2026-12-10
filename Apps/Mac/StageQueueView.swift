@@ -196,6 +196,7 @@ struct StageQueueView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
+            ScrollViewReader { proxy in
             List {
                 if queue.contains(where: { $0.setName != nil }) {
                     ForEach(groups) { group in
@@ -211,7 +212,21 @@ struct StageQueueView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .onAppear { if let id = playingRowID { proxy.scrollTo(id, anchor: .center) } }
+            .onChange(of: playingRowID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(id, anchor: .center) }
+            }
+            }
         }
+    }
+
+    private var playingRowID: String? { queue.first(where: \.isPlaying)?.id }
+
+    /// Rows before the playing one have already played this pass (dimmed).
+    private func isPlayed(_ row: QueueRow) -> Bool {
+        guard let current = queue.firstIndex(where: \.isPlaying), let index = queue.firstIndex(where: { $0.id == row.id }) else { return false }
+        return index < current
     }
 
     /// The queue split into runs of the same set (one header each). Only used when rows carry set names.
@@ -262,6 +277,13 @@ struct StageQueueView: View {
 
     @ViewBuilder
     private func queueRow(_ row: QueueRow) -> some View {
+        queueRowBody(row)
+            .id(row.id)
+            .opacity(isPlayed(row) ? 0.45 : 1)
+            .listRowBackground(row.isPlaying ? RoundedRectangle(cornerRadius: 10).fill(Color.encorePink.opacity(0.3)).padding(.horizontal, 6) : nil)
+    }
+
+    private func queueRowBody(_ row: QueueRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Group {

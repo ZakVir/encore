@@ -269,6 +269,18 @@ struct StageView: View {
             .filter { $0.element.id == current.id || $0.element.start >= current.start }
             .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
             .map(\.element)
+        // Songs of this set already played this pass, dimmed above the current one (Previous / Skip Here go back).
+        let played = engine.timeline.filter {
+            $0.setID == current.setID && $0.start < current.start && $0.id != current.id && !engine.skippedItemIDs.contains($0.id)
+        }.sorted { $0.start < $1.start }
+        for item in played {
+            let displayID = item.momentID ?? item.trackID
+            guard displayID != (current.momentID ?? current.trackID), seenTracks.insert(displayID).inserted,
+                  let track = manifest.displayTrack(for: displayID) else { continue }
+            seenItems.insert(item.id)
+            entries.append((item, track))
+        }
+        seenTracks.remove(current.momentID ?? current.trackID)
         for item in [current] + ordered {
             if item.id != current.id, engine.skippedItemIDs.contains(item.id) { continue }
             let displayID = item.momentID ?? item.trackID
