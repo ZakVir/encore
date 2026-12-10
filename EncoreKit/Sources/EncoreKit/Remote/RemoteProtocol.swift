@@ -142,6 +142,10 @@ public enum ClientCommand: Codable, Sendable, Equatable {
     case setVolume(Double)
     /// Jump within the playing song to a position in its audio file (seconds).
     case seek(Double)
+    /// Back to the start of the song, or to the previous song in its first seconds.
+    case previous
+    /// Change the style of the transition into the next song (before it starts).
+    case changeTransition(Technique)
     case ping(t0: Double)
     case requestSync(partyName: String?, haveFiles: [String: Int64])
     case requestChunk(path: String, offset: Int64, length: Int)

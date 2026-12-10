@@ -69,6 +69,10 @@ struct StageMixView: View {
     let onSkipToTrack: (Track) -> Void
     /// Scrubbing the progress bar: a position in the song's audio file (seconds).
     var onSeek: (Double) -> Void = { _ in }
+    var onPrevious: () -> Void = {}
+    /// Styles the next transition can switch to live (empty once it started).
+    var transitionOptions: [Technique] = []
+    var onChooseTransition: (Technique) -> Void = { _ in }
 
     private func artURL(_ track: Track?) -> URL? {
         guard let art = track?.art else { return nil }
@@ -161,6 +165,30 @@ struct StageMixView: View {
 
                 if let transition {
                     transitionCard(transition)
+                        .contextMenu {
+                            if !transitionOptions.isEmpty {
+                                Section("Change the transition") {
+                                    ForEach(transitionOptions, id: \.self) { t in
+                                        Button(t.displayName) { onChooseTransition(t) }
+                                    }
+                                }
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if !transitionOptions.isEmpty {
+                                Menu("Change") {
+                                    ForEach(transitionOptions, id: \.self) { t in
+                                        Button(t.displayName) { onChooseTransition(t) }
+                                    }
+                                }
+                                .menuStyle(.button)
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                                .fixedSize()
+                                .offset(y: 34)
+                                .help("Swap the style of the coming transition, live")
+                            }
+                        }
                         .padding(.top, 28)
                         .opacity(isMicOn ? 0.6 : 1)
                 }
@@ -422,6 +450,16 @@ struct StageMixView: View {
                     .buttonBorderShape(.circle)
                     .tint(isMicOn ? .red : .primary)
                     .help("Mic: fade music out for an announcement (M)")
+
+                    Button(action: onPrevious) {
+                        Image(systemName: "backward.fill")
+                            .frame(width: 22, height: 22)
+                            .accessibilityLabel("Previous")
+                    }
+                    .buttonStyle(.pressable)
+                    .buttonBorderShape(.circle)
+                    .help("Previous: back to the start, or the song before (Command-Left Arrow)")
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
 
                     Button(action: onTogglePlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")

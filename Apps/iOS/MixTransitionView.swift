@@ -25,6 +25,9 @@ struct MixTransitionView: View {
     let onPlayPause: () -> Void
     let onMicToggle: () -> Void
     let onSkip: () -> Void
+    var onPrevious: () -> Void = {}
+    var transitionOptions: [Technique] = []
+    var onChooseTransition: (Technique) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var coverNamespace
@@ -225,7 +228,23 @@ struct MixTransitionView: View {
         .animation(.spring(duration: 0.6, bounce: 0.18), value: phase)
     }
 
-    private var transitionCard: some View {
+    @ViewBuilder private var transitionCard: some View {
+        if phase == .stepBack, !transitionOptions.isEmpty {
+            Menu {
+                Section("Change the transition") {
+                    ForEach(transitionOptions, id: \.self) { technique in
+                        Button(technique.displayName) { onChooseTransition(technique) }
+                    }
+                }
+            } label: { transitionCardBody }
+            .buttonStyle(.plain)
+            .accessibilityHint("Change how this song mixes into the next")
+        } else {
+            transitionCardBody
+        }
+    }
+
+    private var transitionCardBody: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { _ in
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -337,7 +356,7 @@ struct MixTransitionView: View {
 
     private var transportRow: some View {
         GlassEffectContainer(spacing: 24) {
-            HStack(spacing: 42) {
+            HStack(spacing: 30) {
                 Button(action: onMicToggle) {
                     Image(systemName: "mic.fill")
                         .modifier(MicBounce(trigger: isMicOn))
@@ -348,6 +367,13 @@ struct MixTransitionView: View {
                 .buttonBorderShape(.circle)
                 .tint(isMicOn ? .red : nil)
                 .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
+
+                Button(action: onPrevious) {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 26, weight: .semibold))
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Previous")
 
                 Button(action: onPlayPause) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")

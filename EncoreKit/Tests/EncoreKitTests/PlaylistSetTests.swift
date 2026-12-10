@@ -46,14 +46,16 @@ import Testing
         #expect(abs(out[0].last! - 50) < 0.01)
     }
 
-    @Test func mixSetsIgnoreSongCutsAndValidatorWarns() {
+    @Test func mixSetCutsBringTheNextSongInEarlier() {
         var manifest = makeSetsManifest()
         let index = manifest.sets.firstIndex { $0.id == "dance" }!
+        let before = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
         manifest.sets[index].timeline[0].entries[0].cuts = [BlockEntry.Cut(from: 10, to: 20)]
-        let items = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
-        #expect(items.allSatisfy { $0.cuts.isEmpty && !$0.standalone })
-        #expect(Validator().validate(manifest).issues.contains { $0.code == "W312_PLAYLIST_ONLY" })
-        #expect(!Validator().validate(playlistManifest()).issues.contains { $0.code.hasPrefix("E") })
+        let after = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
+        #expect(after[0].cuts.count == 1)
+        #expect(abs((before[1].start - after[1].start) - 10) < 0.001)   // the blend into "d" starts 10 s earlier
+        #expect(abs(after[0].end - after[1].start - (before[0].end - before[1].start)) < 0.001)   // same overlap
+        #expect(!Validator().validate(manifest).issues.contains { $0.code.hasPrefix("E") })
     }
 
     @Test func playlistFieldsRoundTrip() throws {

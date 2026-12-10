@@ -173,7 +173,10 @@ struct StageView: View {
                             onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                             onSkipTo: { model.showSkipPicker = true },
                             onSkipToTrack: { track in skip(to: track.id) },
-                            onSeek: { engine.seek(toTrackPosition: $0) })
+                            onSeek: { engine.seek(toTrackPosition: $0) },
+                            onPrevious: { engine.previousTrack() },
+                            transitionOptions: engine.changeableTransition == nil ? [] : PlaybackEngine.liveTechniques,
+                            onChooseTransition: { engine.changeUpcomingTransition(to: $0) })
     }
 
     private func queueView(manifest: Manifest, now: Track) -> some View {

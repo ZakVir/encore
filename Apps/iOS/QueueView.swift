@@ -12,6 +12,10 @@ struct QueueItem: Identifiable, Sendable {
     /// The set this song plays in; nil for events with a single set (no headers).
     var setID: String? = nil
     var setName: String? = nil
+    /// Already played (shown dimmed above the current song).
+    var isPlayed = false
+    /// The song playing now (highlighted; the list scrolls to it).
+    var isCurrent = false
 }
 
 struct QueueView: View {
@@ -38,7 +42,7 @@ struct QueueView: View {
                     .padding(.bottom, 18)
 
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Playing Next")
+                    Text("Queue")
                         .font(.title3.bold())
                         .foregroundStyle(.primary)
                     Spacer()
@@ -49,6 +53,7 @@ struct QueueView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 6)
 
+                ScrollViewReader { proxy in
                 List {
                     if groups.contains(where: { $0.setName != nil }) {
                         // Events with sets: a header per set, then its songs, in play order.
@@ -70,6 +75,9 @@ struct QueueView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .onAppear { scrollToCurrent(proxy, animated: false) }
+                .onChange(of: currentID) { _, _ in scrollToCurrent(proxy, animated: true) }
+                }
 
                 utilityRow
                     .padding(.horizontal, 48)
@@ -78,6 +86,14 @@ struct QueueView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var currentID: String? { items.first(where: \.isCurrent)?.id }
+
+    private func scrollToCurrent(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let id = currentID else { return }
+        if animated { withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo(id, anchor: .center) } }
+        else { DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) } }
     }
 
     /// Consecutive songs of one set make a group.
@@ -110,7 +126,10 @@ struct QueueView: View {
 
     private func queueListRow(_ item: QueueItem) -> some View {
         queueRow(for: item)
-            .listRowBackground(Color.clear)
+            .id(item.id)
+            .opacity(item.isPlayed ? 0.5 : 1)
+            .listRowBackground(item.isCurrent ? AnyView(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.14)).padding(.horizontal, 12))
+                                              : AnyView(Color.clear))
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 24))
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -176,6 +195,13 @@ struct QueueView: View {
                     }
 
                     Spacer(minLength: 0)
+
+                    if item.isCurrent {
+                        Image(systemName: "waveform")
+                            .symbolEffect(.variableColor.iterative)
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel("Playing now")
+                    }
 
                     Image(systemName: "line.3.horizontal")
                         .font(.body)

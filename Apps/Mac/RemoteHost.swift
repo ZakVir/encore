@@ -105,6 +105,8 @@ final class RemoteHost {
             if engine.pendingSetID != nil { engine.cancelSetChange() } else { engine.cancelScheduledSetChange() }
         case .setVolume(let volume): engine.volume = Float(min(max(volume, 0), 1))
         case .seek(let seconds): engine.seek(toTrackPosition: seconds)
+        case .previous: engine.previousTrack()
+        case .changeTransition(let technique): engine.changeUpcomingTransition(to: technique)
         case .ping, .requestSync, .requestChunk: break // answered by the server itself (pong, file sync)
         }
         broadcastState()

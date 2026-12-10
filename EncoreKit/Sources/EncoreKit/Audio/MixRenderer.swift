@@ -155,8 +155,13 @@ public struct MixRenderer: Sendable {
             let head = AudioIO.slice(source, from: stretch.sourceFrom, to: stretch.sourceFrom + stretch.sourceLength, sampleRate: sampleRate)
             if let moved = try? TimeStretch.stretch(head, rate: stretch.rate, sampleRate: sampleRate) {
                 let stretched = Self.fit(moved, to: Int((stretch.outputLength * sampleRate).rounded()))
-                let tail = AudioIO.slice(source, from: stretch.sourceFrom + stretch.sourceLength, to: trackFrom + item.duration,
-                                         sampleRate: sampleRate)
+                var tailItem = item
+                tailItem.trackFrom = stretch.sourceFrom + stretch.sourceLength
+                tailItem.start = item.start + stretch.outputLength
+                tailItem.stretch = nil
+                let tail = item.cuts.isEmpty
+                    ? AudioIO.slice(source, from: stretch.sourceFrom + stretch.sourceLength, to: trackFrom + item.duration, sampleRate: sampleRate)
+                    : Self.splice(source, item: tailItem, sampleRate: sampleRate)
                 region = Self.fit(zip(stretched, tail).map { (front: [Float], rest: [Float]) -> [Float] in front + rest }, to: totalFrames)
             } else {
                 // Stretching failed: play from the entry point at natural tempo.
@@ -181,7 +186,7 @@ public struct MixRenderer: Sendable {
         if !item.standalone, item.holdAt == nil, item.endFadeSeconds == nil, let next, !next.standalone, next.momentID == nil,
            let outgoing = transition(into: next.trackID, from: item.trackID, manifest: manifest),
            let outTime = track.time(ofBar: outgoing.outBar) {
-            let begin = Int((outTime - trackFrom) * sampleRate)
+            let begin = Int(((item.mixTime(ofTrackPosition: outTime) ?? (item.start + outTime - trackFrom)) - item.start) * sampleRate)
             let frames = Int(Double(outgoing.lengthBars) * barSeconds(track) * sampleRate)
             applyOutgoing(&region, transition: outgoing, from: begin, frames: frames, bpm: track.bpm)
         }

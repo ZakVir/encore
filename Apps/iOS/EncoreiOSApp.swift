@@ -180,17 +180,23 @@ struct RootTabView: View {
 
         Group {
             switch nowPlayingMode {
-            case .player where model.mixProgress != nil && next != nil:
+            case .player where next != nil && (model.mixProgress != nil || (isPlaying && (model.upcomingTransition?.secondsUntil ?? .infinity) <= 24)):
+                // Mockup 3, screens 5–6: in the last 24 s the next cover slides in with the style card ("… is coming in"),
+                // then the two covers overlap while they mix.
+                let mixing = model.mixProgress
                 MixTransitionView(outgoingTitle: now.title, outgoingArtist: now.artist,
                                   incomingTitle: next!.title, incomingArtist: next!.artist,
                                   styleName: model.upcomingTransition?.style ?? "",
-                                  barPosition: model.mixProgress!.barPosition, totalBars: model.mixProgress!.totalBars,
-                                  beatFraction: model.beatFraction, timeRemainingSeconds: model.mixSecondsRemaining,
-                                  elapsedSeconds: model.incomingPosition, durationSeconds: next!.duration,
+                                  barPosition: mixing?.barPosition ?? -0.5, totalBars: mixing?.totalBars ?? 8,
+                                  beatFraction: model.beatFraction,
+                                  timeRemainingSeconds: mixing != nil ? model.mixSecondsRemaining : Int((model.upcomingTransition?.secondsUntil ?? 0).rounded()),
+                                  elapsedSeconds: mixing != nil ? model.incomingPosition : model.nowElapsed,
+                                  durationSeconds: mixing != nil ? next!.duration : model.nowDuration,
                                   isPlaying: isPlaying, isMicOn: micOn,
                                   outgoingArtURL: model.artURL(for: now), incomingArtURL: model.artURL(for: next),
                                   onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic,
-                                  onSkip: { nowPlayingMode = .queue })
+                                  onSkip: { nowPlayingMode = .queue }, onPrevious: model.previousTrack,
+                                  transitionOptions: model.transitionOptions, onChooseTransition: model.changeTransition)
             case .player:
                 NowPlayingView(
                     title: now.title,
@@ -209,6 +215,9 @@ struct RootTabView: View {
                     onPlayPause: model.togglePlayPause,
                     onMicToggle: model.toggleMic,
                     onSkip: { nowPlayingMode = .queue },
+                    onPrevious: model.previousTrack,
+                    transitionOptions: model.transitionOptions,
+                    onChooseTransition: model.changeTransition,
                     onSeek: { model.seek(toElapsed: $0) },
                     onLyrics: { nowPlayingMode = .lyrics },
                     onAirPlay: { RoutePicker.show() },
@@ -245,7 +254,7 @@ struct RootTabView: View {
                     currentArtColor: .pink,
                     currentArtURL: nowArtURL,
                     blockName: blockName,
-                    items: buildQueueItems(entries: model.upcomingQueueEntries, current: now, manifest: manifest, partyURL: party.url),
+                    items: fullQueueItems(now: now, manifest: manifest, partyURL: party.url),
                     onSkipHere: { target in skipTarget = target },
                     onMove: nil,
                     onLyrics: { nowPlayingMode = .lyrics },
@@ -302,6 +311,25 @@ struct RootTabView: View {
         guard model.hasSets else { return [] }
         return model.sets.map { SetMenuOption(id: $0.id, name: $0.name, isCurrent: $0.id == model.currentSetID && model.holdingForSetID == nil,
                                               isHolding: $0.id == model.holdingForSetID) }
+    }
+
+    /// The whole queue: the set's songs already played (dimmed), the one playing (highlighted), then what's coming.
+    private func fullQueueItems(now: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {
+        let setID = model.currentSet?.id ?? manifest.setID(forTrack: now.id)
+        let order = setID.flatMap(manifest.set(id:))?.playOrder ?? manifest.playOrder
+        let withSets = manifest.hasSets
+        let setName = withSets ? setID.flatMap(manifest.set(id:))?.name : nil
+        let played = order.firstIndex(of: now.id).map { Array(order[..<$0]) } ?? []
+        var items: [QueueItem] = played.enumerated().compactMap { index, id in
+            guard let track = manifest.tracks[id] else { return nil }
+            return QueueItem(position: -1000 + index, track: track, transitionLabel: nil, artColor: .orange,
+                             artURL: track.art.map { partyURL.appending(path: $0) }, setID: withSets ? setID : nil,
+                             setName: setName, isPlayed: true)
+        }
+        items.append(QueueItem(position: -1, track: now, transitionLabel: nil, artColor: .pink,
+                               artURL: now.art.map { partyURL.appending(path: $0) }, setID: withSets ? setID : nil,
+                               setName: setName, isCurrent: true))
+        return items + buildQueueItems(entries: model.upcomingQueueEntries, current: now, manifest: manifest, partyURL: partyURL)
     }
 
     private func buildQueueItems(entries: [QueueEntry], current: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {

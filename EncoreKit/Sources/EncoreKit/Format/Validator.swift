@@ -217,9 +217,6 @@ public struct Validator: Sendable {
                     if let fade = entry.fadeOutSeconds, fade < 0 {
                         error("E311_FADE", "\(entryPath).fade_out_seconds", "a fade can't be negative")
                     }
-                    if !set.isPlaylist, entry.cuts?.isEmpty == false || (entry.fadeOutSeconds ?? 0) > 0 {
-                        warn("W312_PLAYLIST_ONLY", entryPath, "cuts and song fades only play in a playlist set")
-                    }
                     if block.kind == .main, manifest.rules.noSameArtistBackToBack, let previousArtist, previousArtist == track.artist {
                         warn("W306_SAME_ARTIST", entryPath, "“\(track.artist)” plays back-to-back")
                     }

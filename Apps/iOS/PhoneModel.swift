@@ -159,6 +159,22 @@ final class PhoneModel {
         return min(max(0, p - from - removed), nowDuration)
     }
 
+    /// Styles the next transition can switch to right now (none in a playlist set or once the mix has started).
+    var transitionOptions: [Technique] {
+        guard !nowIsPlaylist, mixProgress == nil, upcomingTransition != nil else { return [] }
+        if mode == .local, engine.changeableTransition == nil { return [] }
+        return PlaybackEngine.liveTechniques
+    }
+
+    func changeTransition(_ technique: Technique) {
+        if mode == .remote { remote.send(.changeTransition(technique)) } else { engine.changeUpcomingTransition(to: technique) }
+        showNotice("Next transition: \(technique.displayName)")
+    }
+
+    func previousTrack() {
+        if mode == .remote { remote.send(.previous) } else { engine.previousTrack() }
+    }
+
     /// Scrubbing: `elapsed` is the time shown (playlist songs skip trims and cuts); sent as a file position.
     func seek(toElapsed elapsed: Double) {
         guard let now = nowTrack else { return }

@@ -21,6 +21,8 @@ struct StudioView: View {
     static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "caf", "alac", "mp4"]
 
     @State private var selectedIndex: Int = 0
+    /// The playhead in the selected song when the engine isn't playing it (seconds into the file).
+    @State private var studioCursor: Double = 0
     @State private var dropTargetSetID: String?
     @Environment(AppModel.self) private var model
     @State private var outgoingWaveform: WaveformFile?
@@ -256,31 +258,94 @@ struct StudioView: View {
 
     // MARK: - Dual Waveform with Bar Numbers
 
-    private var dualWaveformSection: some View {
-        let startBar = max(1, (activeTransition?.outBar ?? 81) - 12)
-        let barNumbers = stride(from: startBar, through: startBar + 28, by: 4).map { $0 }
+    /// Where the playhead sits in the selected song (seconds into its file): the engine's position while it plays this
+    /// song, else the spot the person last clicked.
+    private var playheadTime: Double {
+        if selectedIsEngineCurrent { return model.engine.trackPosition }
+        return studioCursor
+    }
 
-        return VStack(spacing: 6) {
-            HStack {
-                ForEach(barNumbers, id: \.self) { bar in
-                    Text("\(bar)")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    if bar != barNumbers.last {
-                        Spacer()
+    private var dualWaveformSection: some View {
+        let duration = max(activeTrack?.duration ?? 1, 1)
+        let bars = max(1, activeTrack?.beatgrid.downbeats.count ?? 1)
+        let barStep = max(1, Int((Double(bars) / 8).rounded(.up) / 4) * 4)
+        let barNumbers = stride(from: 1, through: bars, by: barStep).map { $0 }
+        let zone: ClosedRange<Double>? = {
+            guard let t = activeTransition, let track = activeTrack, let start = track.time(ofBar: t.outBar) else { return nil }
+            let end = track.time(ofBar: t.outBar + t.lengthBars) ?? track.duration
+            return (start / duration)...(min(end, duration) / duration)
+        }()
+        let isPlayingHere = selectedIsEngineCurrent && model.engine.isPlaying
+
+        return HStack(alignment: .center, spacing: 14) {
+            Button { togglePlayFromStudio() } label: {
+                Image(systemName: isPlayingHere ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(.black.opacity(0.65)))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.space, modifiers: [])
+            .help(isPlayingHere ? "Pause (Space)" : "Play \(activeTrack?.title ?? "this song") from the playhead (Space)")
+            .accessibilityLabel(isPlayingHere ? "Pause" : "Play from playhead")
+
+            VStack(spacing: 6) {
+                HStack {
+                    ForEach(barNumbers, id: \.self) { bar in
+                        Text("\(bar)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        if bar != barNumbers.last { Spacer() }
                     }
                 }
-            }
-            .padding(.horizontal, 2)
+                .padding(.horizontal, 2)
 
-            DualWaveformCanvas(
-                outgoingPeaks: outgoingWaveform?.peaks ?? Self.fallbackPeaks(seed: 1),
-                incomingPeaks: incomingWaveform?.peaks ?? Self.fallbackPeaks(seed: 2)
-            )
-            .frame(height: 96)
-            .accessibilityLabel("Dual deck waveforms around the playhead")
+                GeometryReader { geo in
+                    DualWaveformCanvas(
+                        outgoingPeaks: outgoingWaveform?.peaks ?? Self.fallbackPeaks(seed: 1),
+                        incomingPeaks: incomingWaveform?.peaks ?? Self.fallbackPeaks(seed: 2),
+                        playhead: min(max(playheadTime / duration, 0), 1),
+                        zone: zone
+                    )
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            studioCursor = min(max(value.location.x / max(geo.size.width, 1), 0), 1) * duration
+                        }
+                        .onEnded { value in
+                            let time = min(max(value.location.x / max(geo.size.width, 1), 0), 1) * duration
+                            studioCursor = time
+                            if selectedIsEngineCurrent { model.engine.seek(toTrackPosition: time) }
+                        })
+                }
+                .frame(height: 96)
+                .help("Click or drag to move the playhead")
+                .accessibilityLabel("Waveforms of the selected song and the next one")
+
+                HStack {
+                    Text(playheadTime.clockString)
+                    Spacer()
+                    Text("−" + max(0, duration - playheadTime).clockString)
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    /// Plays or pauses. On another song (or another party), plays the selected song from the playhead.
+    private func togglePlayFromStudio() {
+        let engine = model.engine
+        if selectedIsEngineCurrent {
+            engine.togglePlayPause()
+            return
+        }
+        guard let track = activeTrack, scheduledTracks.indices.contains(selectedIndex) else { return }
+        if engine.package?.url != party.url { model.openStage(party) }
+        engine.jump(to: track.id, setID: scheduledTracks[selectedIndex].item.setID, at: studioCursor)
     }
 
     // MARK: - Full-Night Timeline
@@ -712,41 +777,28 @@ private struct SongDraggable: ViewModifier {
 private struct DualWaveformCanvas: View {
     let outgoingPeaks: [Float]
     let incomingPeaks: [Float]
+    /// 0…1 across the selected song.
+    var playhead: Double = 0.5
+    /// The planned mix out of the selected song (0…1), if any.
+    var zone: ClosedRange<Double>?
 
     var body: some View {
         Canvas { context, size in
             let w = size.width
             let h = size.height
 
-            // Shaded transition zone
-            let zoneRect = CGRect(x: w * 0.60, y: 0, width: w * 0.24, height: h)
-            context.fill(
-                Path(roundedRect: zoneRect, cornerRadius: 12),
-                with: .color(.white.opacity(0.12))
-            )
+            if let zone {
+                let zoneRect = CGRect(x: w * zone.lowerBound, y: 0, width: max(4, w * (zone.upperBound - zone.lowerBound)), height: h)
+                context.fill(Path(roundedRect: zoneRect, cornerRadius: 12), with: .color(.white.opacity(0.12)))
+            }
 
-            // Upper waveform (Deck A / outgoing)
-            drawWave(
-                peaks: outgoingPeaks,
-                in: CGRect(x: 0, y: 4, width: w, height: h * 0.44),
-                color: .white.opacity(0.92),
-                context: &context
-            )
+            drawWave(peaks: outgoingPeaks, in: CGRect(x: 0, y: 4, width: w, height: h * 0.44),
+                     color: .white.opacity(0.92), context: &context)
+            drawWave(peaks: incomingPeaks, in: CGRect(x: 0, y: h * 0.52, width: w, height: h * 0.44),
+                     color: Color(red: 0.17, green: 0.15, blue: 0.13).opacity(0.55), context: &context)
 
-            // Lower waveform (Deck B / incoming)
-            drawWave(
-                peaks: incomingPeaks,
-                in: CGRect(x: 0, y: h * 0.52, width: w, height: h * 0.44),
-                color: Color(red: 0.17, green: 0.15, blue: 0.13).opacity(0.55),
-                context: &context
-            )
-
-            // Amber playhead
-            let playhead = CGRect(x: w * 0.5 - 1.25, y: 0, width: 2.5, height: h)
-            context.fill(
-                Path(roundedRect: playhead, cornerRadius: 1),
-                with: .color(.orange)
-            )
+            let playheadRect = CGRect(x: w * playhead - 1.25, y: 0, width: 2.5, height: h)
+            context.fill(Path(roundedRect: playheadRect, cornerRadius: 1), with: .color(.orange))
         }
     }
 

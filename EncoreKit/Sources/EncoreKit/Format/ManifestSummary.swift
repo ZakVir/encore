@@ -169,14 +169,16 @@ public struct MixSchedule: Sendable {
     /// the track position it plays from, the tempo-matched stretch, and the overlap (the previous item ends `overlap`
     /// after `start`).
     static func entry(manifest: Manifest, after previous: (id: String, mixStart: Double, trackFrom: Double), trackID: String,
-                      trackTo: Double) -> (start: Double, trackFrom: Double, stretch: Item.Stretch?, overlap: Double)? {
+                      trackTo: Double, previousCuts: [BlockEntry.Cut] = []) -> (start: Double, trackFrom: Double, stretch: Item.Stretch?, overlap: Double)? {
         guard let track = manifest.tracks[trackID],
               let transition = manifest.transitions.first(where: { $0.from == previous.id && $0.to == trackID }),
               let prevTrack = manifest.tracks[previous.id],
               let outTime = prevTrack.time(ofBar: transition.outBar),
               let inTime = track.time(ofBar: transition.inBar) else { return nil }
         // The incoming track enters at the transition start, from its in_bar.
-        let start = previous.mixStart + (outTime - previous.trackFrom)
+        // Sections cut out of the previous song before its mix-out point bring the mix in earlier.
+        let removed = previousCuts.reduce(0) { $0 + max(0, min(outTime, $1.to) - max($1.from, previous.trackFrom)) }
+        let start = previous.mixStart + (outTime - previous.trackFrom) - removed
         var trackFrom = inTime
         var stretch: Item.Stretch?
         let overlap = Double(transition.lengthBars) * 60 / prevTrack.bpm * Double(prevTrack.beatgrid.beatsPerBar)
@@ -200,6 +202,7 @@ public struct MixSchedule: Sendable {
         var items: [Item] = []
         /// The previous track: its mix start and the track position it started from.
         var previous: (id: String, mixStart: Double, trackFrom: Double)?
+        var previousCuts: [BlockEntry.Cut] = []
 
         init(manifest: Manifest, cursor: Double) {
             self.manifest = manifest
@@ -246,7 +249,8 @@ public struct MixSchedule: Sendable {
                     var trackTo = entry.playTo ?? track.duration
                     var start = cursor
                     var stretch: Item.Stretch?
-                    if let previous, let entered = MixSchedule.entry(manifest: manifest, after: previous, trackID: entry.trackID, trackTo: trackTo) {
+                    if let previous, let entered = MixSchedule.entry(manifest: manifest, after: previous, trackID: entry.trackID, trackTo: trackTo,
+                                                                     previousCuts: previousCuts) {
                         start = entered.start
                         trackFrom = entered.trackFrom
                         stretch = entered.stretch
@@ -260,12 +264,23 @@ public struct MixSchedule: Sendable {
                         holdAt = start + (trackTo - trackFrom)
                         holdID = hold.id
                     }
-                    let end = start + (trackTo - trackFrom)
+                    // Cuts after the tempo-matched entry (a cut inside the overlap would break the blend).
+                    let cutFloor = stretch.map { $0.sourceFrom + $0.sourceLength } ?? trackFrom
+                    let cuts = entry.keptCuts(from: max(trackFrom, cutFloor), to: trackTo)
+                    let cutTotal = cuts.reduce(0) { $0 + $1.length }
+                    if holdAt != nil { holdAt = holdAt! - cutTotal }
+                    let end = start + (trackTo - trackFrom) - cutTotal
                     items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
                                       trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID, stretch: stretch, setID: set.id))
                     items[items.count - 1].mutes = entry.mutes ?? []
+                    items[items.count - 1].cuts = cuts
+                    if let fade = entry.fadeOutSeconds, fade > 0, holdAt == nil {
+                        items[items.count - 1].endFadeSeconds = min(fade, end - start)
+                    }
+                    previousCuts = cuts
                     cursor = end
-                    previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
+                    let fades = (entry.fadeOutSeconds ?? 0) > 0
+                    previous = holdAt == nil && !fades ? (entry.trackID, start, trackFrom) : nil
                 }
             }
         }
@@ -295,6 +310,7 @@ public struct MixSchedule: Sendable {
             items.append(item)
             cursor = item.end
             previous = nil
+            previousCuts = []
         }
     }
 }

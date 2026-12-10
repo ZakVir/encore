@@ -19,6 +19,11 @@ struct NowPlayingView: View {
     let onPlayPause: () -> Void
     let onMicToggle: () -> Void
     let onSkip: () -> Void
+    /// Back to the start of the song, or the song before it.
+    var onPrevious: () -> Void = {}
+    /// Styles to switch the upcoming transition to live (empty = can't change now).
+    var transitionOptions: [Technique] = []
+    var onChooseTransition: (Technique) -> Void = { _ in }
     let onSeek: (Double) -> Void
     /// While the finger is on the scrubber: where it is (0…1).
     @State private var scrubFraction: Double?
@@ -245,11 +250,37 @@ struct NowPlayingView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
         } else if let nextSongTitle {
-            Text(nextStatusText(song: nextSongTitle))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
+            if transitionOptions.isEmpty {
+                Text(nextStatusText(song: nextSongTitle))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Menu {
+                    Section("Change the transition") {
+                        ForEach(transitionOptions, id: \.self) { technique in
+                            Button { onChooseTransition(technique) } label: {
+                                if technique.displayName == nextTransitionStyle {
+                                    Label(technique.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(technique.displayName)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(nextStatusText(song: nextSongTitle))
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                }
+                .accessibilityHint("Change how this song mixes into the next")
+            }
         }
     }
 
@@ -278,7 +309,7 @@ struct NowPlayingView: View {
                 .controlSize(.large)
                 .accessibilityLabel(micButtonTitle)
             } else {
-                HStack(spacing: 48) {
+                HStack(spacing: 26) {
                     Button(action: onMicToggle) {
                         Image(systemName: "mic")
                             .font(.title2.weight(.medium))
@@ -287,6 +318,14 @@ struct NowPlayingView: View {
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Mic, fade music out for an announcement")
+
+                    Button(action: onPrevious) {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 28, weight: .semibold))
+                            .frame(width: 52, height: 60)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Previous, back to the start or the song before")
 
                     Button(action: onPlayPause) {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")

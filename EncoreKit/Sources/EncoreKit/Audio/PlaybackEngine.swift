@@ -46,6 +46,8 @@ public final class PlaybackEngine {
     @ObservationIgnored private var pendingSkipSetID: String?
     /// Items re-rendered while sounding (a song added after them changed their ending): swap decks seamlessly.
     @ObservationIgnored private var handoverItemIDs: Set<String> = []
+    /// Crossfade length for a handover (seconds); 30 ms when not set (seeks, live edits).
+    @ObservationIgnored private var handoverFades: [String: Double] = [:]
     public var volume: Float = 1 {
         didSet { engine.mainMixerNode.outputVolume = volume }
     }
@@ -266,11 +268,122 @@ public final class PlaybackEngine {
         if let cut = item.cuts.first(where: { p > $0.from && p < $0.to }) { p = cut.to }
         guard let time = item.mixTime(ofTrackPosition: p) else { return }
         let target = min(max(item.start, time), item.end - 0.5)
+        if isPlaying, hasStarted, let index = timeline.firstIndex(where: { $0.id == item.id }) {
+            seamlessRestart(from: index, at: target)
+            return
+        }
         let wasPlaying = isPlaying
         stop()
         mixTime = target
         handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
         if wasPlaying { play() }
+    }
+
+    /// Plays `trackID` from a position in its audio file (seconds), from the set it is in: Studio's play button and
+    /// waveform click. Uses the planned item if the chain has it, else lays the set out fresh. Ignored while the mic is on.
+    public func jump(to trackID: String, setID: String?, at position: Double, play shouldPlay: Bool = true) {
+        guard let manifest, !mic.isOn else { return }
+        if isPlaying, let current = currentItem, current.trackID == trackID, setID == nil || current.setID == setID {
+            seek(toTrackPosition: position)
+            return
+        }
+        var item = timeline.first { $0.trackID == trackID && (setID == nil || $0.setID == setID) && !skippedItemIDs.contains($0.id) }
+        let wasPlaying = isPlaying
+        stop()
+        if item == nil {
+            timeline = MixSchedule(manifest: manifest, setID: setID, startAt: 0).items
+            skippedItemIDs = []
+            extendLoops()
+            item = timeline.first { $0.trackID == trackID }
+        }
+        guard let item else { return }
+        var p = max(item.trackFrom, position)
+        if let cut = item.cuts.first(where: { p > $0.from && p < $0.to }) { p = cut.to }
+        mixTime = min(max(item.start, item.mixTime(ofTrackPosition: p) ?? item.start), item.end - 0.5)
+        handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
+        applyLevelImmediately()
+        if shouldPlay || wasPlaying { play() }
+    }
+
+    /// Moves `timeline[index]` and everything after it on the mix clock so mix time `target` (inside that item) plays
+    /// now. The deck playing now keeps sounding until the new piece is rendered, then a 30 ms crossfade swaps it in:
+    /// no stop, no gap. Used by seeking and Previous.
+    private func seamlessRestart(from index: Int, at target: Double, crossfade: Double = 0.03) {
+        let now = currentMixTime()
+        let delta = now - target
+        guard abs(delta) > 0.05 else { return }
+        let current = currentItem
+        let moved = timeline[index...].map { $0.shifted(by: delta) }
+        var oldIDs = Set(timeline[index...].map(\.id))
+        if let current { oldIDs.insert(current.id) }
+        let playing = current.flatMap { item in decks.first { $0.itemID == item.id && $0.ramp == nil } }
+        for deck in decks where deck !== playing {
+            if let id = deck.itemID, oldIDs.contains(id) { release(deck) }
+        }
+        let head = moved[0]
+        playing?.itemID = head.id
+        scheduled.subtract(oldIDs)
+        rendering.subtract(oldIDs)
+        timeline = Array(timeline[..<index]) + moved
+        handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < now }.map(\.id))
+        if playing != nil {
+            handoverItemIDs.insert(head.id)
+            handoverFades[head.id] = crossfade
+        }
+        fillSchedule()
+    }
+
+    /// Previous: back to the start of this song, or (in its first 3 s) to the song before it.
+    public func previousTrack() {
+        guard let item = currentItem, let index = timeline.firstIndex(where: { $0.id == item.id }), !mic.isOn else { return }
+        let intoSong = mixTime - item.start
+        var targetIndex = index
+        if intoSong < 3 {
+            targetIndex = timeline[..<index].lastIndex { $0.momentID == nil && !skippedItemIDs.contains($0.id) } ?? index
+        }
+        let target = timeline[targetIndex].start
+        if isPlaying, hasStarted {
+            // Another song crossfades in; the same song from its start just swaps.
+            seamlessRestart(from: targetIndex, at: target, crossfade: targetIndex == index ? 0.03 : 1.5)
+        } else {
+            mixTime = target
+            if hasStarted { stop(); mixTime = target }
+            handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < mixTime }.map(\.id))
+        }
+    }
+
+    /// Styles offered for a live change of the next transition (Now Playing's transition menu).
+    public static let liveTechniques: [Technique] = [.blend, .quickBlend, .echoOut, .filterSweep, .fade, .cut, .backspin, .brake]
+
+    /// The transition from the song playing now into the next one, if it can still be changed (not started yet,
+    /// not locked, and the two songs blend in a mix set).
+    public var changeableTransition: Transition? {
+        guard let manifest, let now = currentItem, let next = nextItem, !now.standalone, now.momentID == nil,
+              let transition = manifest.transitions.first(where: { $0.from == now.trackID && $0.to == next.trackID }),
+              !transition.locked else { return nil }
+        if let status = transitionStatus, status.transition.id == transition.id, status.progress > 0 { return nil }
+        return transition
+    }
+
+    /// Swaps the style of the upcoming transition live: saves the file, re-renders the playing song's ending and
+    /// hands it over with no gap. Returns false if it can't change any more (the mix started) or the save failed.
+    @discardableResult
+    public func changeUpcomingTransition(to technique: Technique) -> Bool {
+        guard let package, var transition = changeableTransition else { return false }
+        guard transition.technique != technique else { return true }
+        var manifest = package.manifest
+        guard let index = manifest.transitions.firstIndex(where: { $0.id == transition.id }) else { return false }
+        transition.technique = technique
+        transition.automation = Curves.standard(for: technique)
+        if technique == .cut { transition.lengthBars = 1 }
+        else if transition.lengthBars < 2 { transition.lengthBars = 4 }
+        transition.dirty = true
+        transition.reason = "Changed live to \(technique.displayName)"
+        manifest.transitions[index] = transition
+        let updated = EncorePackage(url: package.url, manifest: manifest)
+        do { try updated.save() } catch { return false }
+        update(manifest: manifest)
+        return true
     }
 
     public func stop() {
@@ -838,7 +951,8 @@ public final class PlaybackEngine {
         let remaining = full.frameLength - dropFrames
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: remaining) else { return }
         buffer.frameLength = remaining
-        let fade = min(Int(remaining), Int(0.03 * sampleRate))
+        let fadeSeconds = handoverFades.removeValue(forKey: item.id) ?? 0.03
+        let fade = min(Int(remaining), Int(fadeSeconds * sampleRate))
         for c in 0..<2 {
             buffer.floatChannelData![c].update(from: full.floatChannelData![c] + Int(dropFrames), count: Int(remaining))
             for i in 0..<fade { buffer.floatChannelData![c][i] *= Float(i) / Float(fade) } // linear: sums to 1 with the old
@@ -853,7 +967,7 @@ public final class PlaybackEngine {
         deck.delay.wetDryMix = 0
         deck.ramp = nil
         old.itemID = item.id + "#replaced"
-        old.ramp = Ramp(startTime: startTime, duration: 0.03, from: old.mixer.outputVolume, to: 0, equalPower: false)
+        old.ramp = Ramp(startTime: startTime, duration: fadeSeconds, from: old.mixer.outputVolume, to: 0, equalPower: false)
         scheduled.insert(item.id)
     }
 
