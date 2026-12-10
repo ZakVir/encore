@@ -31,6 +31,12 @@ struct StudioEditor: View {
     /// The playlist song open in the song editor.
     @State private var editingTrackID: String?
 
+    @State private var droppedFiles: [URL]?
+    private struct FileDrop: Identifiable { let id = UUID(); let urls: [URL] }
+    private var droppedBinding: Binding<FileDrop?> {
+        Binding(get: { droppedFiles.map { FileDrop(urls: $0) } }, set: { if $0 == nil { droppedFiles = nil } })
+    }
+
     private struct EditTarget: Identifiable { let id: String }
     private var editingBinding: Binding<EditTarget?> {
         Binding(get: { editingTrackID.map(EditTarget.init) }, set: { editingTrackID = $0?.id })
@@ -39,7 +45,14 @@ struct StudioEditor: View {
     var body: some View {
         StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 },
                    selectedSetID: $selectedSetID, onMoveSong: { moveSong($0, to: $1) },
-                   onEditSong: { editingTrackID = $0 }, onReorderSong: { reorderSong($0, by: $1) })
+                   onEditSong: { editingTrackID = $0 }, onReorderSong: { reorderSong($0, by: $1) },
+                   onPlaceSong: { placeSong($0, before: $1) }, onDropFiles: { droppedFiles = $0 })
+            .sheet(item: droppedBinding) { drop in
+                if let manifest {
+                    AddFilesToSetSheet(files: drop.urls, manifest: manifest, preferredSetID: selectedSetIndex.map { manifest.sets[$0].id },
+                                       onAdd: { addFiles($0); droppedFiles = nil }, onCancel: { droppedFiles = nil })
+                }
+            }
             .sheet(item: editingBinding) { target in
                 if let manifest, let track = manifest.tracks[target.id], let entry = playlistEntry(target.id) {
                     SongEditSheet(track: track, entry: entry, packageURL: party.url,
@@ -620,6 +633,74 @@ struct StudioEditor: View {
         }
         updated.sets[index] = set
         commit(updated)
+    }
+
+    /// Moves a playlist song to just before `target` (a drag in Up Next).
+    private func placeSong(_ trackID: String, before target: String) {
+        guard var updated = manifest, let index = selectedSetIndex, updated.sets[index].isPlaylist else { return }
+        var set = updated.sets[index]
+        guard let from = entryPosition(trackID, in: set) else { return }
+        let moving = set.timeline[from.block].entries.remove(at: from.entry)
+        guard let to = entryPosition(target, in: set) else { return }
+        set.timeline[to.block].entries.insert(moving, at: to.entry)
+        set.timeline.removeAll { $0.kind == .main && $0.entries.isEmpty }
+        for blockIndex in set.timeline.indices where set.timeline[blockIndex].kind == .main {
+            set.timeline[blockIndex].transitionIDs = []
+        }
+        updated.sets[index] = set
+        commit(updated)
+    }
+
+    /// Copies dropped audio into the .encore and appends the songs to a set (or a new one), then saves.
+    private func addFiles(_ choice: AddFilesToSetSheet.Choice) {
+        guard var updated = manifest, !choice.analyzed.isEmpty else { return }
+        let package = EncorePackage(url: party.url, manifest: updated)
+        var entries: [BlockEntry] = []
+        var failed: [String] = []
+        for (url, analyzed) in choice.analyzed {
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let track = try package.addAudio(from: url, analyzed: analyzed, id: analyzed.track.id)
+                updated.tracks[track.id] = track
+                entries.append(BlockEntry(trackID: track.id))
+            } catch {
+                failed.append(url.lastPathComponent)
+            }
+        }
+        guard !entries.isEmpty else {
+            notice = StudioNotice(title: "Couldn’t Add Songs", message: failed.joined(separator: "\n"))
+            return
+        }
+        let targetID: String
+        if let id = choice.setID, let index = updated.sets.firstIndex(where: { $0.id == id }) {
+            var set = updated.sets[index]
+            if let last = set.timeline.lastIndex(where: { $0.kind == .main }) {
+                set.timeline[last].entries += entries
+            } else {
+                set.timeline.append(Block(id: "b-\(set.id)-\(UUID().uuidString.prefix(6))", name: set.name, plannedStart: 0, entries: entries))
+            }
+            updated.sets[index] = set
+            targetID = id
+        } else {
+            var base = choice.newName.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " }
+                .split(separator: " ").joined(separator: "-")
+            if base.isEmpty { base = "set" }
+            var id = base, n = 2
+            while updated.sets.contains(where: { $0.id == id }) { id = "\(base)-\(n)"; n += 1 }
+            let set = MixSet(id: id, name: choice.newName, kind: .custom,
+                             timeline: [Block(id: "b-\(id)", name: choice.newName, plannedStart: 0, entries: entries)],
+                             end: MixSet.End(mode: .stop), style: choice.newStyle)
+            updated.sets.append(set)
+            if var order = updated.defaultSetOrder, !order.isEmpty { order.append(id); updated.defaultSetOrder = order }
+            if updated.version < 2 { updated.version = 2 }
+            targetID = id
+        }
+        commit(updated)
+        selectedSetID = targetID
+        if !failed.isEmpty {
+            notice = StudioNotice(title: "Some Songs Weren’t Added", message: failed.joined(separator: "\n"))
+        }
     }
 
     /// Moves a song from the selected set to another one (drag onto the picker, or "Move to" on the song).

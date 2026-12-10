@@ -42,6 +42,27 @@ public struct MixRenderer: Sendable {
         return Output(channels: out, sampleRate: sampleRate)
     }
 
+    /// Silences each mute range (with 8 ms ramps so it never clicks). Ranges are track seconds.
+    static func applyMutes(_ region: inout [[Float]], item: MixSchedule.Item, sampleRate: Double) {
+        let ramp = max(1, Int(0.008 * sampleRate))
+        for mute in item.mutes where mute.to > mute.from {
+            guard let a = item.mixTime(ofTrackPosition: max(mute.from, item.trackFrom)),
+                  let b = item.mixTime(ofTrackPosition: min(mute.to, item.trackFrom + item.trackSpan)) else { continue }
+            let from = Int((a - item.start) * sampleRate), to = Int((b - item.start) * sampleRate)
+            for c in region.indices {
+                let n = region[c].count
+                guard from < n, to > 0, to > from else { continue }
+                for i in max(0, from - ramp)..<min(n, to + ramp) {
+                    let gain: Float
+                    if i < from { gain = Float(from - i) / Float(ramp) }
+                    else if i >= to { gain = Float(i - to + 1) / Float(ramp) }
+                    else { gain = 0 }
+                    region[c][i] *= min(1, gain)
+                }
+            }
+        }
+    }
+
     /// One playlist song exactly as its entry plays it (trims, cuts, fade), for previews.
     public static func renderEdited(_ entry: BlockEntry, track: Track, source: [[Float]], sampleRate: Double) -> [[Float]] {
         let from = max(0, entry.playFrom ?? 0), to = min(entry.playTo ?? track.duration, track.duration)
@@ -50,7 +71,9 @@ public struct MixRenderer: Sendable {
         let length = (to - from) - cuts.reduce(0) { $0 + $1.length }
         var item = MixSchedule.Item(trackID: track.id, blockID: "", start: 0, end: max(0, length), trackFrom: from)
         item.cuts = cuts
+        item.mutes = entry.mutes ?? []
         var out = fit(splice(source, item: item, sampleRate: sampleRate), to: Int((item.duration * sampleRate).rounded()))
+        applyMutes(&out, item: item, sampleRate: sampleRate)
         if let fade = entry.fadeOutSeconds, fade > 0 {
             let fader = MicFader(fadeOutSeconds: min(fade, item.duration))
             let begin = max(0, Int((item.duration - fade) * sampleRate))
@@ -144,6 +167,8 @@ public struct MixRenderer: Sendable {
         } else {
             region = AudioIO.slice(source, from: trackFrom, to: trackFrom + item.duration, sampleRate: sampleRate)
         }
+
+        Self.applyMutes(&region, item: item, sampleRate: sampleRate)
 
         // Incoming side of the transition into this track.
         if !item.standalone, let previous, !previous.standalone, previous.momentID == nil, previous.holdAt == nil, previous.endFadeSeconds == nil,

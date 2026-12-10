@@ -157,6 +157,8 @@ The night is a list of **blocks**, which are named sections such as "Warm-up" or
 - The transition from a block's last song into the next block's first song goes **last** in the earlier block's `transition_ids`. Without it, the change between blocks has no planned transition.
 - `planned_start` is in seconds from the start of the night. It is a rough guide, and the apps recalculate real times.
 - To play only part of a song, set `play_from` and/or `play_to` (seconds) on the entry. `play_from` must come before `play_to` (E305).
+- **Clean versions (explicit words):** add `"mutes": [{"from": 62.40, "to": 62.95}, ...]` to the entry: each range (track seconds) is silenced in place with tiny ramps, and the song keeps its length, so beats and transitions stay put. Works in every set. Keep each range tight around the word (about 0.3–0.8 s); find words from timed lyrics or a word-level transcript of the vocals. A range must lie inside the track (E313).
+- **Playlist sets** (`"style": "playlist"` on the set, optional `"gap_seconds"`): songs play one after another with no transitions. Each entry can also carry `"cuts": [{"from": 40, "to": 70}]` (sections removed, playback jumps across) and `"fade_out_seconds": 5` (fade at the song's end). Cuts and fades are ignored in mix sets (W312).
 - Avoid the same artist twice in a row (W306).
 
 ### 3.4 Fixed parts

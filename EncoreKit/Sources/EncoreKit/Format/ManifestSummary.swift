@@ -32,6 +32,8 @@ public struct MixSchedule: Sendable {
         public var standalone = false
         /// Sections of the track skipped over (track seconds, sorted, inside the played range).
         public var cuts: [BlockEntry.Cut] = []
+        /// Moments silenced in place (track seconds).
+        public var mutes: [BlockEntry.Cut] = []
 
         /// The incoming track's tempo-matched overlap: `sourceLength` seconds of the track starting at `sourceFrom`
         /// play over `outputLength` mix seconds (rate = sourceLength / outputLength). After it the track plays at
@@ -73,6 +75,15 @@ public struct MixSchedule: Sendable {
             var position = trackFrom + (time - start)
             for cut in cuts where position >= cut.from { position += cut.length }
             return position
+        }
+
+        /// Mix time of a track position inside this item (nil if it falls in a cut).
+        public func mixTime(ofTrackPosition position: Double) -> Double? {
+            var removed = 0.0
+            for cut in cuts {
+                if position >= cut.to { removed += cut.length } else if position > cut.from { return nil }
+            }
+            return start + (position - trackFrom - removed)
         }
 
         /// Track seconds this item covers (its played length plus the sections cut out).
@@ -252,6 +263,7 @@ public struct MixSchedule: Sendable {
                     let end = start + (trackTo - trackFrom)
                     items.append(Item(trackID: entry.trackID, blockID: block.id, momentID: nil, start: start, end: end,
                                       trackFrom: trackFrom, holdAt: holdAt, holdPointID: holdID, stretch: stretch, setID: set.id))
+                    items[items.count - 1].mutes = entry.mutes ?? []
                     cursor = end
                     previous = holdAt == nil ? (entry.trackID, start, trackFrom) : nil
                 }
@@ -278,6 +290,7 @@ public struct MixSchedule: Sendable {
                             holdAt: holdID == nil ? nil : cursor + length, holdPointID: holdID, setID: set.id)
             item.standalone = true
             item.cuts = cuts
+            item.mutes = entry.mutes ?? []
             if let fade = entry.fadeOutSeconds, fade > 0 { item.endFadeSeconds = min(fade, length) }
             items.append(item)
             cursor = item.end

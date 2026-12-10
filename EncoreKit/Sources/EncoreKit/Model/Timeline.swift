@@ -61,6 +61,9 @@ public struct BlockEntry: Codable, Sendable, Equatable {
     public var cuts: [Cut]?
     /// Fade over the last seconds of this song (playlist sets only; nil or 0 = ends as is).
     public var fadeOutSeconds: Double?
+    /// Moments silenced in place (track seconds), e.g. explicit words. Unlike cuts the song keeps its length.
+    /// Works in mix and playlist sets.
+    public var mutes: [Cut]?
 
     enum CodingKeys: String, CodingKey {
         case trackID = "track_id"
@@ -68,14 +71,17 @@ public struct BlockEntry: Codable, Sendable, Equatable {
         case playTo = "play_to"
         case cuts
         case fadeOutSeconds = "fade_out_seconds"
+        case mutes
     }
 
-    public init(trackID: String, playFrom: Double? = nil, playTo: Double? = nil, cuts: [Cut]? = nil, fadeOutSeconds: Double? = nil) {
+    public init(trackID: String, playFrom: Double? = nil, playTo: Double? = nil, cuts: [Cut]? = nil, fadeOutSeconds: Double? = nil,
+                mutes: [Cut]? = nil) {
         self.trackID = trackID
         self.playFrom = playFrom
         self.playTo = playTo
         self.cuts = cuts
         self.fadeOutSeconds = fadeOutSeconds
+        self.mutes = mutes
     }
 
     /// Cuts inside `from...to`, sorted and merged, clipped to that range.

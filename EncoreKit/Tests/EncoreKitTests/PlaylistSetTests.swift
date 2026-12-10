@@ -64,4 +64,24 @@ import Testing
         #expect(back.set(id: "dance")?.isPlaylist == true)
         #expect(back.set(id: "dinner")?.style == .mix)
     }
+
+    @Test func mutesSilenceInPlaceAndKeepLength() {
+        let rate = 1000.0
+        var item = MixSchedule.Item(trackID: "c", blockID: "b", start: 100, end: 135, trackFrom: 5)
+        item.cuts = [BlockEntry.Cut(from: 20, to: 30)]
+        item.mutes = [BlockEntry.Cut(from: 40, to: 41)]     // after the cut: edit time 25…26
+        var region = [[Float](repeating: 1, count: 35_000)]
+        MixRenderer.applyMutes(&region, item: item, sampleRate: rate)
+        #expect(region[0].count == 35_000)
+        #expect(region[0][25_500] == 0)
+        #expect(region[0][24_000] == 1 && region[0][27_000] == 1)
+        #expect(item.mixTime(ofTrackPosition: 25) == nil)   // inside the cut
+        // Mix sets carry mutes too.
+        var manifest = makeSetsManifest()
+        let index = manifest.sets.firstIndex { $0.id == "dance" }!
+        manifest.sets[index].timeline[0].entries[0].mutes = [BlockEntry.Cut(from: 30, to: 30.5)]
+        let items = MixSchedule(manifest: manifest, setID: "dance", chain: false).items
+        #expect(items[0].mutes.count == 1)
+        #expect(!Validator().validate(manifest).issues.contains { $0.code.hasPrefix("E") || $0.code == "W312_PLAYLIST_ONLY" })
+    }
 }

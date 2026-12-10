@@ -735,6 +735,18 @@ enum EmbeddedSchema {
           "type": "number",
           "minimum": 0,
           "description": "Fade over the song's last seconds (playlist sets only; omit or 0 = ends as is)."
+        },
+        "mutes": {
+          "type": "array",
+          "description": "Moments silenced in place, e.g. explicit words (track seconds). Unlike cuts the song keeps its length. Works in mix and playlist sets.",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": { "type": "number", "minimum": 0, "description": "Track seconds where the silence starts." },
+              "to": { "type": "number", "minimum": 0, "description": "Track seconds where the sound comes back." }
+            }
+          }
         }
       }
     },

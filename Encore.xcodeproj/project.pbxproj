@@ -12,6 +12,7 @@
 		09C9E2C4FFD218DC69DE27AE /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */; };
 		0E21555F76EAA56ADD148A45 /* EncoreButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D6D2A048EE79A576DB2219 /* EncoreButtonStyles.swift */; };
 		12249CBAC02F283E98AF7BF5 /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */; };
+		1497DF1FEFD93DD49DCA5A75 /* AddFilesToSetSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F8544E05FDA359D73609681 /* AddFilesToSetSheet.swift */; };
 		199B8638304D22A9E6859745 /* RemoteHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3F43CD861EA37466E402FD /* RemoteHost.swift */; };
 		1B81AA438786A98013B7035A /* PartyClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F2040D533912C902EA1160 /* PartyClock.swift */; };
 		1D41C61DF9529261E87AD9F4 /* EncoreButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D6D2A048EE79A576DB2219 /* EncoreButtonStyles.swift */; };
@@ -174,6 +175,7 @@
 		82911C5003A072A8B655518A /* StudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioView.swift; sourceTree = "<group>"; };
 		865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSystemIntegration.swift; sourceTree = "<group>"; };
 		8D09FB491F6D1B0599E79428 /* MenuBarMiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMiniPlayer.swift; sourceTree = "<group>"; };
+		8F8544E05FDA359D73609681 /* AddFilesToSetSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFilesToSetSheet.swift; sourceTree = "<group>"; };
 		93B382605237B011B62D707F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		99C1142933AAC774F0DE5AA7 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetViews.swift; sourceTree = "<group>"; };
@@ -249,6 +251,7 @@
 		19B25B991D9210D2C593FF5A /* Mac */ = {
 			isa = PBXGroup;
 			children = (
+				8F8544E05FDA359D73609681 /* AddFilesToSetSheet.swift */,
 				5ED99DAB2C650327884904E7 /* AddSongSheet.swift */,
 				B7654424C87F41DA1DC7813F /* DebugSnapshot.swift */,
 				39565A78F4AFC130C17CD421 /* EncoreDocument.icns */,
@@ -583,6 +586,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1497DF1FEFD93DD49DCA5A75 /* AddFilesToSetSheet.swift in Sources */,
 				DAFBB8214BB00F47C40C57C2 /* AddSongSheet.swift in Sources */,
 				A383797E1A9A6CB4BB9372DA /* ArtPalette.swift in Sources */,
 				49EE6442588119070209193F /* DebugSnapshot.swift in Sources */,

@@ -110,6 +110,28 @@ struct SongEditSheet: View {
                     }
                 }
                 GridRow {
+                    Text("Mutes").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button("Mute Selection") { muteSelection() }
+                            .disabled(selection == nil)
+                            .help("Silence the selected moment (e.g. a swear word). The song keeps its length.")
+                        ForEach(Array((entry.mutes ?? []).enumerated()), id: \.offset) { index, mute in
+                            HStack {
+                                Image(systemName: "speaker.slash").foregroundStyle(.blue)
+                                Text(String(format: "%@ – %@  (%.1f s)", Self.precise(mute.from), Self.precise(mute.to), mute.length))
+                                    .monospacedDigit()
+                                Button { preview(fromTrackTime: mute.from - 3) } label: { Image(systemName: "play.circle") }
+                                    .buttonStyle(.borderless)
+                                Button(role: .destructive) {
+                                    entry.mutes?.remove(at: index)
+                                    if entry.mutes?.isEmpty == true { entry.mutes = nil }
+                                } label: { Image(systemName: "xmark.circle") }
+                                    .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+                GridRow {
                     Text("Ending").foregroundStyle(.secondary)
                     HStack {
                         Picker("Ending", selection: fadeBinding) {
@@ -180,6 +202,12 @@ struct SongEditSheet: View {
                         .overlay(Rectangle().stroke(.red.opacity(0.6), lineWidth: 1))
                         .frame(width: max(2, toX(cut.to) - toX(cut.from)))
                         .offset(x: toX(cut.from))
+                }
+                // Mutes
+                ForEach(Array((entry.mutes ?? []).enumerated()), id: \.offset) { _, mute in
+                    Rectangle().fill(.blue.opacity(0.3))
+                        .frame(width: max(2, toX(mute.to) - toX(mute.from)))
+                        .offset(x: toX(mute.from))
                 }
                 // Fade ramp
                 if let fade = entry.fadeOutSeconds, fade > 0 {
@@ -269,6 +297,18 @@ struct SongEditSheet: View {
         playhead = selection.lowerBound
     }
 
+    private func muteSelection() {
+        guard let selection, selection.upperBound - selection.lowerBound >= 0.05 else { return }
+        var all = entry.mutes ?? []
+        all.append(BlockEntry.Cut(from: selection.lowerBound, to: selection.upperBound))
+        entry.mutes = all.sorted { $0.from < $1.from }
+        self.selection = nil
+    }
+
+    static func precise(_ seconds: Double) -> String {
+        String(format: "%d:%05.2f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60))
+    }
+
     private func removeCut(_ index: Int) {
         let shown = cuts
         guard shown.indices.contains(index) else { return }
@@ -282,6 +322,7 @@ struct SongEditSheet: View {
         var value = entry
         let kept = value.keptCuts(from: start, to: end)
         value.cuts = kept.isEmpty ? nil : kept
+        if value.mutes?.isEmpty == true { value.mutes = nil }
         return value
     }
 

@@ -13,6 +13,12 @@ struct StudioView: View {
     var onEditSong: (String) -> Void = { _ in }
     /// Moves a song up (-1) or down (+1) in the selected set.
     var onReorderSong: (String, Int) -> Void = { _, _ in }
+    /// Puts a song of the selected set just before another one (a drag in Up Next).
+    var onPlaceSong: (String, String) -> Void = { _, _ in }
+    /// Audio files dropped on Studio.
+    var onDropFiles: ([URL]) -> Void = { _ in }
+
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "caf", "alac", "mp4"]
 
     @State private var selectedIndex: Int = 0
     @State private var dropTargetSetID: String?
@@ -111,6 +117,12 @@ struct StudioView: View {
             }
         }
         .onAppear { if let id = activeTransition?.id { onSelectTransition(id) } }
+        .dropDestination(for: URL.self) { urls, _ in
+            let audio = urls.filter { Self.audioExtensions.contains($0.pathExtension.lowercased()) }
+            guard !audio.isEmpty else { return false }
+            onDropFiles(audio)
+            return true
+        }
         .onChange(of: activeTransition?.id) { _, id in
             if let id { onSelectTransition(id) }
         }
@@ -494,6 +506,13 @@ struct StudioView: View {
                                 .accessibilityLabel("Edit \(entry.track.title)")
                             }
                         }
+                        .dropDestination(for: String.self) { items, _ in
+                            guard selectedSet?.isPlaylist == true, let item = items.first, item.hasPrefix(SongDraggable.prefix) else { return false }
+                            let moving = String(item.dropFirst(SongDraggable.prefix.count))
+                            guard moving != entry.item.trackID else { return false }
+                            onPlaceSong(moving, entry.item.trackID)
+                            return true
+                        }
                             .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } })
                     }
                 }
@@ -507,8 +526,12 @@ struct StudioView: View {
     // MARK: - Song menu
 
     @ViewBuilder private func songMenu(for item: MixSchedule.Item, index: Int) -> some View {
+        if item.momentID == nil, selectedSet?.isPlaylist == false {
+            Button("Mute Words…") { onEditSong(item.trackID) }
+            Divider()
+        }
         if item.momentID == nil, selectedSet?.isPlaylist == true {
-            Button("Edit Song (Trim, Cut, Fade)…") { onEditSong(item.trackID) }
+            Button("Edit Song (Trim, Cut, Fade, Mute)…") { onEditSong(item.trackID) }
             Divider()
             Button("Move Up") { onReorderSong(item.trackID, -1) }.disabled(index == 0)
             Button("Move Down") { onReorderSong(item.trackID, 1) }.disabled(index >= scheduledTracks.count - 1)

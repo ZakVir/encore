@@ -211,6 +211,9 @@ public struct Validator: Sendable {
                     for (cutIndex, cut) in (entry.cuts ?? []).enumerated() where cut.from >= cut.to || cut.from < 0 || cut.to > track.duration + 0.05 {
                         error("E310_CUT_RANGE", "\(entryPath).cuts[\(cutIndex)]", "a cut needs 0 ≤ from < to ≤ the track's length")
                     }
+                    for (muteIndex, mute) in (entry.mutes ?? []).enumerated() where mute.from >= mute.to || mute.from < 0 || mute.to > track.duration + 0.05 {
+                        error("E313_MUTE_RANGE", "\(entryPath).mutes[\(muteIndex)]", "a mute needs 0 ≤ from < to ≤ the track's length")
+                    }
                     if let fade = entry.fadeOutSeconds, fade < 0 {
                         error("E311_FADE", "\(entryPath).fade_out_seconds", "a fade can't be negative")
                     }
@@ -333,7 +336,8 @@ public struct Validator: Sendable {
             }
 
             // Loop
-            if set.end.mode == .loop {
+            // A playlist set plays no transitions: it loops and hands over without one.
+            if set.end.mode == .loop, !set.isPlaylist {
                 if let id = set.end.loopTransitionID {
                     if let transition = manifest.transition(id: id) {
                         let firstTracks = set.timeline.first?.entries.map(\.trackID) ?? []
@@ -356,7 +360,7 @@ public struct Validator: Sendable {
             if let next = set.end.nextSetID, !setIDs.contains(next) {
                 error("E709_UNKNOWN_SET", "\(path).end.next_set_id", "unknown set “\(next)”")
             }
-            if let id = set.end.exitTransitionID {
+            if let id = set.end.exitTransitionID, !set.isPlaylist {
                 if let transition = manifest.transition(id: id) {
                     if let next = manifest.nextSet(after: set.id),
                        let last = set.timeline.last?.entries.last?.trackID, let first = next.timeline.first?.entries.first?.trackID,
