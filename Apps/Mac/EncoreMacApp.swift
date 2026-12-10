@@ -53,6 +53,12 @@ struct EncoreMacApp: App {
             HelpDocumentView(resource: "PARTY_NIGHT_GUIDE")
         }
 
+        Window("Encore Updates", id: "updater") {
+            UpdaterView()
+                .onAppear { AppUpdater.shared.check() }
+        }
+        .windowResizability(.contentSize)
+
         Window("Format Spec", id: "format-spec") {
             HelpDocumentView(resource: "MIX_FORMAT_SPEC")
         }
@@ -102,6 +108,9 @@ struct EncoreCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { openWindow(id: "updater") }
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Party Brief…") { openWindow(id: "new-brief") }
                 .keyboardShortcut("n")

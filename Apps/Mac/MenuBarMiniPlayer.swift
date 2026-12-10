@@ -2,6 +2,7 @@ import EncoreKit
 import SwiftUI
 
 struct MenuBarMiniPlayer: View {
+    @Environment(\.openWindow) private var openWindow
     let nowPlaying: Track?
     let nextTrack: Track?
     let countdown: String
@@ -112,6 +113,17 @@ struct MenuBarMiniPlayer: View {
                     nextSetButton
                 }
             }
+            Divider()
+            Button {
+                openWindow(id: "updater")
+                NSApp.activate()
+            } label: {
+                Label("Check for Updates…", systemImage: "arrow.triangle.2.circlepath")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 320)

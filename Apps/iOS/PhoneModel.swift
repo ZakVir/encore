@@ -179,7 +179,11 @@ final class PhoneModel {
 
     /// "Echo Out" and seconds until the next planned mix (none in a playlist set: songs don't blend there).
     var upcomingTransition: (style: String, secondsUntil: Double)? {
-        guard nowPlaylistEntry == nil else { return nil }
+        if nowPlaylistEntry != nil {
+            // Playlist: no blend, but the switch still gets its countdown and next-song animation.
+            guard nextTrack != nil else { return nil }
+            return ("Next Song", max(0, nowDuration - nowElapsed))
+        }
         guard let manifest, let now = nowTrack, let next = nextTrack,
               let transition = manifest.transitions.first(where: { $0.from == now.id && $0.to == next.id }) else { return nil }
         if mode == .local, let status = engine.transitionStatus { return (transition.technique.displayName, status.secondsUntil) }
@@ -483,6 +487,33 @@ final class PhoneModel {
         else if !lastMacHost.isEmpty { connect(host: lastMacHost) }
     }
 
+    @ObservationIgnored private var extrasTask: Task<Void, Never>?
+
+    /// Album art and lyrics from the Mac (small files only, never audio), so remote screens look like the Mac's.
+    private func fetchRemoteExtras(_ manifest: Manifest, into folder: URL) {
+        extrasTask?.cancel()
+        let paths = Set(manifest.tracks.values.flatMap { [$0.art, $0.lyrics].compactMap { $0 } } + manifest.sets.compactMap(\.art))
+        extrasTask = Task { [weak self] in
+            var fetched = 0
+            for path in paths.sorted() {
+                guard !Task.isCancelled, let self, !path.contains("..") else { return }
+                let destination = folder.appending(path: path)
+                if FileManager.default.fileExists(atPath: destination.path) { continue }
+                guard let data = try? await self.remote.fetchFile(path), !data.isEmpty else { continue }
+                try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: destination, options: .atomic)
+                fetched += 1
+                // Refresh screens every few files so art appears as it arrives.
+                if fetched % 4 == 0, let party = self.remoteParty {
+                    self.remoteParty = PartyItem(url: party.url, manifest: party.manifest, report: party.report, loadError: nil)
+                }
+            }
+            if let self, let party = self.remoteParty {
+                self.remoteParty = PartyItem(url: party.url, manifest: party.manifest, report: party.report, loadError: nil)
+            }
+        }
+    }
+
     func disconnect() {
         wantsRemote = false
         remote.disconnect()
@@ -515,6 +546,7 @@ final class PhoneModel {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? json.write(to: folder.appending(path: "manifest.json"), options: .atomic)
             remoteParty = PartyItem(url: folder, manifest: manifest, report: ValidationReport(issues: []), loadError: nil)
+            fetchRemoteExtras(manifest, into: folder)
         case .setPlan(let plan):
             remoteSetPlan = plan
         case .setState(let state):

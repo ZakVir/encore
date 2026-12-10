@@ -254,6 +254,21 @@ public final class RemoteClient: @unchecked Sendable {
         return finalURL
     }
 
+    /// One small file of the Mac's open party (art, lyrics), read in chunks over the same connection.
+    public func fetchFile(_ path: String, maxBytes: Int64 = 8_000_000) async throws -> Data {
+        var data = Data()
+        while Int64(data.count) < maxBytes {
+            let msg = try await requestSyncMessage(.requestChunk(path: path, offset: Int64(data.count),
+                                                                 length: RemoteProtocolConstants.syncChunkSize))
+            guard case let .fileChunk(chunkPath, _, chunk, isLast) = msg, chunkPath == path else {
+                throw RemoteSyncError.unexpectedResponse
+            }
+            data.append(chunk)
+            if isLast || chunk.isEmpty { break }
+        }
+        return data
+    }
+
     private func requestSyncMessage(_ command: ClientCommand) async throws -> ServerMessage {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in

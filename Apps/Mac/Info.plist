@@ -86,5 +86,7 @@
 			</dict>
 		</dict>
 	</array>
+	<key>EncoreSourceRoot</key>
+	<string>$(SRCROOT)</string>
 </dict>
 </plist>
