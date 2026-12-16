@@ -190,7 +190,7 @@ public final class PlaybackEngine {
         for deck in decks { deck.player.stop(); deck.itemID = nil; deck.ramp = nil; deck.mixer.outputVolume = 1; deck.delay.wetDryMix = 0 }
         clock.stop()
         scheduled = []
-        rendering = []
+        invalidateRenders(rendering)
         hasStarted = false
         mixTime = resumeAt
         outputRecoveries += 1
@@ -308,14 +308,23 @@ public final class PlaybackEngine {
         guard var item = currentItem, item.momentID == nil, !mic.isOn else { return }
         // Before where the song is planned to come in: play it from there for this playback only (the item starts
         // earlier; nothing in the mix changes). The later items shift with it.
-        if position < item.trackFrom - 0.05, isPlaying, hasStarted, let index = timeline.firstIndex(where: { $0.id == item.id }) {
+        if position < item.trackFrom - 0.05, let index = timeline.firstIndex(where: { $0.id == item.id }) {
             let from = max(0, position)
-            let extra = item.trackFrom - from
+            item.start -= item.trackFrom - from
             item.trackFrom = from
-            item.start -= extra
             item.stretch = nil
-            timeline[index] = item
-            seamlessRestart(from: index, at: item.start)
+            if isPlaying, hasStarted {
+                // The item's id comes from its start: hand the changed item over, so the sounding deck is still found by the old id.
+                seamlessRestart(from: index, at: item.start, head: item)
+            } else {
+                // Paused: the same shift, then wait there.
+                let resumeAt = mixTime
+                stop()
+                let delta = resumeAt - item.start
+                timeline = Array(timeline[..<index]) + [item.shifted(by: delta)] + timeline[(index + 1)...].map { shiftedKeepingSkip($0, by: delta) }
+                mixTime = resumeAt
+                handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < resumeAt }.map(\.id))
+            }
             return
         }
         var p = max(item.trackFrom, position)
@@ -362,22 +371,26 @@ public final class PlaybackEngine {
     /// Moves `timeline[index]` and everything after it on the mix clock so mix time `target` (inside that item) plays
     /// now. The deck playing now keeps sounding until the new piece is rendered, then a 30 ms crossfade swaps it in:
     /// no stop, no gap. Used by seeking and Previous.
-    private func seamlessRestart(from index: Int, at target: Double, crossfade: Double = 0.03) {
+    private func seamlessRestart(from index: Int, at target: Double, crossfade: Double = 0.03, head changed: MixSchedule.Item? = nil) {
         let now = currentMixTime()
         let delta = now - target
-        guard abs(delta) > 0.05 else { return }
+        guard changed != nil || abs(delta) > 0.05 else { return }
         let current = currentItem
-        let moved = timeline[index...].map { $0.shifted(by: delta) }
         var oldIDs = Set(timeline[index...].map(\.id))
         if let current { oldIDs.insert(current.id) }
         let playing = current.flatMap { item in decks.first { $0.itemID == item.id && $0.ramp == nil } }
-        for deck in decks where deck !== playing {
-            if let id = deck.itemID, oldIDs.contains(id) { release(deck) }
-        }
+        var moved = timeline[index...].map { shiftedKeepingSkip($0, by: delta) }
+        if let changed { moved[0] = changed.shifted(by: delta) }
         let head = moved[0]
+        for deck in decks where deck !== playing {
+            guard let id = deck.itemID else { continue }
+            // Besides what's being replaced, nothing else may keep sounding the same song (a 30 ms swap just ends early).
+            if oldIDs.contains(id) || id.contains("/\(head.trackID)/") { release(deck) }
+        }
         playing?.itemID = head.id
         scheduled.subtract(oldIDs)
-        rendering.subtract(oldIDs)
+        invalidateRenders(oldIDs.union([head.id]))
+        handoverItemIDs.subtract(oldIDs)
         timeline = Array(timeline[..<index]) + moved
         handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < now }.map(\.id))
         if playing != nil {
@@ -385,6 +398,19 @@ public final class PlaybackEngine {
             handoverFades[head.id] = crossfade
         }
         fillSchedule()
+    }
+
+    /// Shifted on the mix clock; a skipped item stays skipped (its id changes with its start).
+    private func shiftedKeepingSkip(_ item: MixSchedule.Item, by delta: Double) -> MixSchedule.Item {
+        let moved = item.shifted(by: delta)
+        if skippedItemIDs.contains(item.id) { skippedItemIDs.insert(moved.id) }
+        return moved
+    }
+
+    /// Renders still running for these items are out of date: their results get dropped and the items render again.
+    private func invalidateRenders(_ ids: Set<String>) {
+        rendering.subtract(ids)
+        for id in ids { renderTokens[id] = nil; renderTasks.removeValue(forKey: id)?.cancel() }
     }
 
     /// Previous: back to the start of this song, or (in its first 3 s) to the song before it.
@@ -569,7 +595,7 @@ public final class PlaybackEngine {
         backupPlayer?.stop()
         isPlaying = false
         scheduled = []
-        rendering = []
+        invalidateRenders(rendering)
         pendingSkip = nil
         pendingSkipAt = nil
         pendingSetID = nil
@@ -613,6 +639,12 @@ public final class PlaybackEngine {
     }
 
     /// Largest gap (seconds) between any running deck's own timeline and the mix clock (tests: decks stay in sync).
+    /// How many decks are sounding `trackID` now, not counting ones fading out (tests: a song never plays over itself).
+    func soundingDecks(for trackID: String) -> Int {
+        let now = currentMixTime()
+        return decks.filter { $0.itemID?.contains("/\(trackID)/") == true && $0.ramp == nil && $0.pieceStart <= now && $0.pieceEnd > now }.count
+    }
+
     func deckSyncError() -> Double? {
         // Read every node at the same render instant, or the result is off by up to a buffer.
         guard let nodeTime = clock.lastRenderTime, nodeTime.isSampleTimeValid,
@@ -732,12 +764,16 @@ public final class PlaybackEngine {
         for (index, item) in timeline.enumerated() where item.start < now + Self.lookahead && item.end > now {
             guard !scheduled.contains(item.id), !rendering.contains(item.id), !skippedItemIDs.contains(item.id) else { continue }
             rendering.insert(item.id)
+            renderCounter += 1
+            let token = renderCounter
+            renderTokens[item.id] = token
             let previous = index > 0 && isPlannedNeighbour(timeline[index - 1], item) ? timeline[index - 1] : nil
             let next = index + 1 < timeline.count ? timeline[index + 1] : nil
             let renderer = renderer, cache = cache
-            Task.detached(priority: .userInitiated) {
+            renderTasks[item.id] = Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return } // replaced by a newer seek or edit before it began
                 let result = Result { try renderer.renderPiece(item: item, previous: previous, next: next, index: index, package: package, cache: cache) }
-                await MainActor.run { self.didRender(item: item, result: result) }
+                await MainActor.run { self.didRender(item: item, token: token, result: result) }
             }
         }
     }
@@ -753,7 +789,15 @@ public final class PlaybackEngine {
         var fadeInSeconds: Double
     }
 
-    private func didRender(item: MixSchedule.Item, result: Result<MixRenderer.Piece, Error>) {
+    /// The latest render asked for per item; older ones that finish late are ignored (they would double the song).
+    @ObservationIgnored private var renderTokens: [String: Int] = [:]
+    @ObservationIgnored private var renderCounter = 0
+    @ObservationIgnored private var renderTasks: [String: Task<Void, Never>] = [:]
+
+    private func didRender(item: MixSchedule.Item, token: Int, result: Result<MixRenderer.Piece, Error>) {
+        guard renderTokens[item.id] == token else { return }
+        renderTokens[item.id] = nil
+        renderTasks[item.id] = nil
         rendering.remove(item.id)
         guard timeline.contains(where: { $0.id == item.id }) else { return } // re-flowed meanwhile
         switch result {
@@ -1031,6 +1075,7 @@ public final class PlaybackEngine {
             if deck.pieceStart > mixTime + 0.01 { release(deck) }
         }
         scheduled = scheduled.filter { newIDs.contains($0) && !oldIDs.contains($0) }
+        invalidateRenders(oldIDs)
         if wasPlaying, anchor.start <= mixTime + 0.01, decks.contains(where: { $0.itemID == anchor.id }) {
             handoverItemIDs.insert(anchor.id)
         }
@@ -1153,13 +1198,15 @@ public final class PlaybackEngine {
     /// with the old, and the old deck fades out over 30 ms (identical audio, so no audible seam).
     private func scheduleHandover(_ piece: MixRenderer.Piece) {
         let item = piece.item
-        handoverItemIDs.remove(item.id)
-        guard isPlaying, let old = decks.first(where: { $0.itemID == item.id && $0.ramp == nil }),
-              let deck = freeDeck(), let full = makeBuffer(piece.channels) else {
+        guard isPlaying, let old = decks.first(where: { $0.itemID == item.id && $0.ramp == nil }) else {
+            handoverItemIDs.remove(item.id)
             if !decks.contains(where: { $0.itemID == item.id }) { schedule(piece) }
             return
         }
-        let at = currentMixTime() + 0.2
+        // Every deck busy (quick seeks still crossfading): stay a handover; the next tick renders it again.
+        guard let deck = freeDeck(), let full = makeBuffer(piece.channels) else { return }
+        handoverItemIDs.remove(item.id)
+        let at = currentMixTime() + 0.2 * reviewSpeed
         let dropFrames = AVAudioFrameCount(max(0, ((at - item.start) * sampleRate).rounded()))
         guard dropFrames + 1 < full.frameLength else { return }
         let remaining = full.frameLength - dropFrames
