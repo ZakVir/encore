@@ -53,6 +53,8 @@ struct MacRootView: View {
         } isTargeted: { isDropTargeted = $0 }
         .overlay { dropHighlight }
         .overlay(alignment: .top) { toastBanner }
+        .overlay(alignment: .top) { ReviewSpeedBanner(engine: model.engine).padding(.top, 8) }
+        .animation(.spring, value: model.engine.reviewSpeed)
         .animation(.spring, value: model.toast)
         .sheet(item: $model.addSongRequest) { request in
             AddSongSheet(request: request, engine: model.engine) { message in model.toast = message }

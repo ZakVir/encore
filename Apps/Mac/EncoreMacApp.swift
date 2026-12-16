@@ -178,6 +178,15 @@ struct EncoreCommands: Commands {
             Button("Cancel Skip") { model.engine.cancelSkip() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(model.engine.pendingSkip == nil)
+            Menu("Review Speed") {
+                ForEach(PlaybackEngine.reviewSpeeds, id: \.self) { speed in
+                    Button(ReviewSpeedControl.label(speed) + (model.engine.reviewSpeed == speed ? "  ✓" : "")) {
+                        model.engine.setReviewSpeed(speed)
+                    }
+                }
+            }
+            Button("Jump to Next Mix (−10 s)") { model.engine.jumpToNextTransition() }
+                .disabled(model.engine.currentItem == nil || model.engine.mic.isOn)
             Button("Next Set") { model.engine.goToNextSet() }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
                 .disabled(model.engine.nextSetID == nil)

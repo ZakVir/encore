@@ -21,6 +21,7 @@
 		2CF5279C107354C38D1DCE69 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC4A6E4DEC2A3149AA4349E /* LibraryStore.swift */; };
 		2F1CADDA3265AFCAE40FE67C /* EncoreTint.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2BF809B6BE4FFF81AE5296F /* EncoreTint.swift */; };
 		311D79A1DB285E83EC83F118 /* AddSongView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41A05265010E021094E6643F /* AddSongView.swift */; };
+		344672E4AADD90D0985AAC90 /* ReviewSpeedControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6937E642C0B2B1CA78C9B7F /* ReviewSpeedControl.swift */; };
 		398AA33F48A3F473D9D7C5C3 /* SkipPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 804828716BFB746B0C8EE27F /* SkipPickerSheet.swift */; };
 		4849A8760CC55832FAB250EF /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C8694C95BA4CCA1031C3CF /* PreviewViewController.swift */; };
 		49DBA2175A8C06B2DE8FB494 /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B8D809E5DB74F10C039C1A /* FolderWatcher.swift */; };
@@ -187,6 +188,7 @@
 		B69D5EF9A8AB3A75ABC72BDB /* EncoreQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EncoreQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7654424C87F41DA1DC7813F /* DebugSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSnapshot.swift; sourceTree = "<group>"; };
 		BBE125C89D0057FB489DAC18 /* SetInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetInspector.swift; sourceTree = "<group>"; };
+		C6937E642C0B2B1CA78C9B7F /* ReviewSpeedControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSpeedControl.swift; sourceTree = "<group>"; };
 		CDB9CA980AAC234D02B033AF /* PhoneModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneModel.swift; sourceTree = "<group>"; };
 		CE3305359141874DABD5C203 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -267,6 +269,7 @@
 				2FF2D13F22C55F8BB2C6D18C /* NewPartyBriefView.swift */,
 				1FAA8D6804C9B35FD48C20DC /* PartyChecklistSheet.swift */,
 				7E3F43CD861EA37466E402FD /* RemoteHost.swift */,
+				C6937E642C0B2B1CA78C9B7F /* ReviewSpeedControl.swift */,
 				BBE125C89D0057FB489DAC18 /* SetInspector.swift */,
 				4034F0D0E3761AC41C3C302C /* SetsViews.swift */,
 				A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */,
@@ -611,6 +614,7 @@
 				D8C62E93967565C1018364D1 /* PartyChecklistSheet.swift in Sources */,
 				928259F45C5D149E1ADD5F9E /* PartyClock.swift in Sources */,
 				199B8638304D22A9E6859745 /* RemoteHost.swift in Sources */,
+				344672E4AADD90D0985AAC90 /* ReviewSpeedControl.swift in Sources */,
 				AD01E9D0C58F185E2B684888 /* SetInspector.swift in Sources */,
 				DF471E2B440B7E56631325EC /* SetsViews.swift in Sources */,
 				8D358A48D69ABD651EC55531 /* ShoppingListScreen.swift in Sources */,

@@ -85,6 +85,8 @@ struct StageMixView: View {
     /// The last live transition edit that can be undone ("Mix Start", "Comes In", "Style").
     var undoLabel: String?
     var onUndo: () -> Void = {}
+    /// Review speed and "Next Mix −10s" (Now Playing passes these in).
+    var reviewControls: AnyView?
     @State private var markerDrag: Double?
     @State private var entryDrag: Double?
     @State private var pendingMove: PendingMove?
@@ -129,9 +131,9 @@ struct StageMixView: View {
                 stageCenterColumn
                     .padding(.top, 110)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    // Upcoming moments sit quietly at the bottom so the decks keep the reference layout.
-                    .overlay(alignment: .bottom) {
-                        if !upcomingMoments.isEmpty { momentsStrip.padding(.bottom, 28) }
+                    // Upcoming moments sit quietly above the decks, clear of the transport and action row.
+                    .overlay(alignment: .top) {
+                        if !upcomingMoments.isEmpty { momentsStrip.padding(.top, 56) }
                     }
 
                 queueSidebar
@@ -662,6 +664,7 @@ struct StageMixView: View {
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .accessibilityLabel(micButtonTitle)
+                .help("M fades the music out · press again to fade back in")
 
                 Button(action: onSkipTo) {
                     Label("Skip To…", systemImage: "forward.fill")
@@ -672,9 +675,13 @@ struct StageMixView: View {
                 .buttonBorderShape(.capsule)
                 .accessibilityLabel("Skip To")
 
-                Text("M fades the music out · press again to fade back in")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let reviewControls {
+                    reviewControls
+                } else {
+                    Text("M fades the music out · press again to fade back in")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if isMicOn, let holdSetName, let onStartSet {

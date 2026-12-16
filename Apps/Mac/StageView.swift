@@ -284,7 +284,8 @@ struct StageView: View {
                             },
                             undoLabel: engine.changeableTransition != nil && engine.transitionUndo.last?.before.id == engine.changeableTransition?.id
                                 ? engine.transitionUndo.last?.label : nil,
-                            onUndo: { engine.undoTransitionEdit() })
+                            onUndo: { engine.undoTransitionEdit() },
+                            reviewControls: AnyView(ReviewSpeedControl(engine: engine)))
     }
 
     private func queueView(manifest: Manifest, now: Track) -> some View {

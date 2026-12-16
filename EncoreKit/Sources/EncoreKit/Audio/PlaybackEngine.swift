@@ -20,7 +20,10 @@ public final class PlaybackEngine {
     public private(set) var timeline: [MixSchedule.Item] = []
     public private(set) var mixTime: Double = 0
     public private(set) var isPlaying = false
-    public private(set) var mic = MicState()
+    public private(set) var mic = MicState() {
+        // The mic always brings review speed back to 1x.
+        didSet { if mic.isOn, reviewSpeed != 1 { setReviewSpeed(1) } }
+    }
     public private(set) var pendingSkip: SkipPlan?
     /// Mix time when the pending skip starts.
     public private(set) var pendingSkipAt: Double?
@@ -57,6 +60,42 @@ public final class PlaybackEngine {
     private let engine = AVAudioEngine()
     private let clock = AVAudioPlayerNode()
     private let micMixer = AVAudioMixerNode()
+    /// Review speed (1x, 2x, 4x) on the master, pitch kept. Everything upstream (decks and the clock) runs faster
+    /// together, so transitions and scheduling stay in step.
+    private let speedUnit = AVAudioUnitTimePitch()
+
+    /// Listening speed for checking a mix quickly: 1, 2 or 4. Monitoring only (never saved, never exported) and
+    /// always 1 at launch; turning the mic on resets it.
+    public private(set) var reviewSpeed: Double = 1
+
+    public static let reviewSpeeds: [Double] = [1, 2, 4]
+
+    public func setReviewSpeed(_ speed: Double) {
+        let s = Self.reviewSpeeds.min { abs($0 - speed) < abs($1 - speed) } ?? 1
+        guard s != reviewSpeed else { return }
+        reviewSpeed = s
+        speedUnit.rate = Float(s)
+        // Overlap shorter grains at high speed so it stays clean.
+        speedUnit.overlap = s > 2 ? 16 : 8
+        speedUnit.bypass = s == 1
+    }
+
+    /// Jumps to about `lead` seconds before the next mix starts (or the next song, in a playlist set).
+    @discardableResult
+    public func jumpToNextTransition(lead: Double = 10) -> Bool {
+        guard let item = currentItem else { return false }
+        let target: Double
+        if !item.standalone, let status = transitionStatus {
+            guard status.progress == 0 else { return false } // already mixing
+            target = status.startsAt - lead
+        } else {
+            // Playlist songs and moments: about `lead` before the next item takes over.
+            target = item.end - lead
+        }
+        guard target > mixTime + 1 else { return false }
+        seek(toTrackPosition: item.trackPosition(atMixTime: target))
+        return true
+    }
     private let deckSum = AVAudioMixerNode()
     private let limiter: AVAudioUnitEffect
     private var decks: [Deck] = []
@@ -125,7 +164,10 @@ public final class PlaybackEngine {
         engine.connect(clock, to: deckSum, fromBus: 0, toBus: 4, format: format)
         engine.connect(deckSum, to: limiter, format: format)
         engine.connect(limiter, to: micMixer, format: format)
-        engine.connect(micMixer, to: engine.mainMixerNode, format: format)
+        engine.attach(speedUnit)
+        speedUnit.bypass = true
+        engine.connect(micMixer, to: speedUnit, format: format)
+        engine.connect(speedUnit, to: engine.mainMixerNode, format: format)
         // −1 dB ceiling on the master.
         AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, 0, 0)
         engine.prepare()
@@ -246,7 +288,7 @@ public final class PlaybackEngine {
 
     /// Resumes every player at one shared host time so they stay in sync.
     private func resumeNodes() {
-        let start = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.03))
+        let start = sharedStartTime(after: 0.03)
         clock.play(at: start)
         for deck in decks { deck.player.play(at: start) }
     }
@@ -482,9 +524,20 @@ public final class PlaybackEngine {
         endActivity()
     }
 
+    /// A start time every player hits at the same sample: a point on the deck mixer's render timeline (all players
+    /// and the clock feed it, so they're pulled with the same timestamps). Exact at any review speed, unlike host
+    /// time, which the speed unit stretches. Falls back to host time before the first render.
+    private func sharedStartTime(after seconds: Double) -> AVAudioTime {
+        if let node = deckSum.lastRenderTime, node.isSampleTimeValid, engine.isRunning {
+            // Upstream of the speed unit, audio is pulled `reviewSpeed` times faster than real time.
+            let lead = AVAudioFramePosition((seconds * reviewSpeed * node.sampleRate).rounded()) + 1024
+            return AVAudioTime(sampleTime: node.sampleTime + lead, atRate: node.sampleRate)
+        }
+        return AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: seconds))
+    }
+
     private func startClock(at time: Double) {
-        let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08)
-        let start = AVAudioTime(hostTime: host)
+        let start = sharedStartTime(after: 0.08)
         clock.play(at: start)
         for deck in decks {
             deck.player.play(at: start)
@@ -503,12 +556,37 @@ public final class PlaybackEngine {
         return clockOffset + Double(playerTime.sampleTime) / playerTime.sampleRate
     }
 
+    /// Largest gap (seconds) between any running deck's own timeline and the mix clock (tests: decks stay in sync).
+    func deckSyncError() -> Double? {
+        // Read every node at the same render instant, or the result is off by up to a buffer.
+        guard let nodeTime = clock.lastRenderTime, nodeTime.isSampleTimeValid,
+              let c = clock.playerTime(forNodeTime: nodeTime) else { return nil }
+        let clockNow = clockOffset + Double(c.sampleTime) / c.sampleRate
+        var worst: Double?
+        for deck in decks where deck.player.isPlaying {
+            guard let t = deck.player.playerTime(forNodeTime: nodeTime) else { continue }
+            let deckNow = deck.offset + Double(t.sampleTime) / t.sampleRate
+            worst = max(worst ?? 0, abs(deckNow - clockNow))
+        }
+        return worst
+    }
+
+    /// A sample-accurate start for one deck joining the running clock, and the mix time it starts at.
+    private func deckStart(after seconds: Double) -> (time: AVAudioTime, mix: Double)? {
+        guard let node = deckSum.lastRenderTime, node.isSampleTimeValid, clock.isPlaying,
+              let now = clock.playerTime(forNodeTime: node) else { return nil }
+        let lead = AVAudioFramePosition((seconds * reviewSpeed * node.sampleRate).rounded()) + 1024
+        let time = AVAudioTime(sampleTime: node.sampleTime + lead, atRate: node.sampleRate)
+        return (time, clockOffset + Double(now.sampleTime + lead) / now.sampleRate)
+    }
+
     /// Mix time at a future host time, for restarting a deck in sync.
     private func mixTime(atHostTime host: UInt64) -> Double {
         guard let nodeTime = clock.lastRenderTime, nodeTime.isHostTimeValid,
               let playerTime = clock.playerTime(forNodeTime: nodeTime) else { return mixTime }
         let now = clockOffset + Double(playerTime.sampleTime) / playerTime.sampleRate
-        return now + (AVAudioTime.seconds(forHostTime: host) - AVAudioTime.seconds(forHostTime: nodeTime.hostTime))
+        // At review speed the mix runs `reviewSpeed` times faster than the wall clock.
+        return now + (AVAudioTime.seconds(forHostTime: host) - AVAudioTime.seconds(forHostTime: nodeTime.hostTime)) * reviewSpeed
     }
 
     // MARK: The tick (≈120 Hz): clock, ramps, hold points, skips, scheduling
@@ -666,9 +744,14 @@ public final class PlaybackEngine {
         deck.mixer.outputVolume = 1
         deck.delay.wetDryMix = 0
         // Restart in sync so the deck is ready for the next piece.
-        let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05)
-        deck.offset = mixTime(atHostTime: host)
-        if engine.isRunning { deck.player.play(at: AVAudioTime(hostTime: host)) }
+        if engine.isRunning, let start = deckStart(after: 0.05) {
+            deck.offset = start.mix
+            deck.player.play(at: start.time)
+        } else {
+            let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05)
+            deck.offset = mixTime(atHostTime: host)
+            if engine.isRunning { deck.player.play(at: AVAudioTime(hostTime: host)) }
+        }
     }
 
     private func makeBuffer(_ channels: [[Float]]) -> AVAudioPCMBuffer? {

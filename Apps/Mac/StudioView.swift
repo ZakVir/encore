@@ -334,6 +334,9 @@ struct StudioView: View {
                 HStack {
                     Text(playheadTime.clockString)
                     Spacer()
+                    ReviewSpeedControl(engine: model.engine, showsJump: false)
+                        .controlSize(.small)
+                    Spacer()
                     Text("−" + max(0, duration - playheadTime).clockString)
                 }
                 .font(.caption.monospacedDigit())
