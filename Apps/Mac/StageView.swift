@@ -313,11 +313,19 @@ struct StageView: View {
     }
 
     private func mixStartFraction(_ now: Track) -> Double {
-        guard let status = engine.transitionStatus, let current = engine.currentItem else { return 1 }
+        guard let status = engine.transitionStatus, let current = engine.currentItem, !current.standalone else { return 1 }
         return min(1, max(0, current.trackPosition(atMixTime: status.startsAt) / now.duration))
     }
 
     private func transitionInfo(_ manifest: Manifest) -> StageTransitionInfo? {
+        // Playlist sets don't blend: count down to the next song instead.
+        if let current = engine.currentItem, current.standalone {
+            guard let next = engine.nextItem, let from = manifest.tracks[current.trackID], let to = manifest.tracks[next.trackID] else { return nil }
+            let left = max(0, current.end - engine.mixTime)
+            return StageTransitionInfo(countdownText: ManifestSummary.clock(left.rounded(.up)), caption: "until next song", progress: 0,
+                                       techniqueName: "Next Song", detailText: "Playlist: plays in order, no blend",
+                                       fromKey: from.camelot, toKey: to.camelot, fromBPM: Int(from.bpm), toBPM: Int(to.bpm))
+        }
         guard let status = engine.transitionStatus,
               let from = manifest.tracks[status.transition.from], let to = manifest.tracks[status.transition.to] else { return nil }
         let mixing = status.progress > 0

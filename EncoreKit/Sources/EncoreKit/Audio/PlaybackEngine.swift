@@ -451,7 +451,7 @@ public final class PlaybackEngine {
 
     /// Where the next song comes in, in seconds into its file (nil if there's no planned transition to it).
     public var upcomingEntryTime: Double? {
-        guard let manifest, let transition = changeableTransition ?? upcomingTransitionAny,
+        guard let manifest, currentItem?.standalone == false, let transition = changeableTransition ?? upcomingTransitionAny,
               let incoming = manifest.tracks[transition.to] else { return nil }
         return incoming.time(ofBar: transition.inBar)
     }

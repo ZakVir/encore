@@ -346,7 +346,7 @@ struct StudioView: View {
     /// Dragging one moves it; the editor snaps it to a phrase and saves (Undo puts it back).
     @ViewBuilder
     private func transitionHandles(width: CGFloat, height: CGFloat, duration: Double) -> some View {
-        if let t = activeTransition, !t.locked, let out = activeTrack, let next = nextTrack,
+        if selectedSet?.isPlaylist != true, let t = activeTransition, !t.locked, let out = activeTrack, let next = nextTrack,
            let start = out.time(ofBar: t.outBar), let entry = next.time(ofBar: t.inBar) {
             let nextDuration = max(next.duration, 1)
             ZStack(alignment: .topLeading) {

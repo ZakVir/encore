@@ -35,11 +35,11 @@ public enum TransitionMove {
     public static func warning(_ transition: Transition, _ edge: Edge, outgoingTitle: String, incomingTitle: String) -> String? {
         switch edge {
         case .start where transition.bakedIntoOutgoing:
-            return "This mix's effects are baked into \(outgoingTitle)'s audio. Moving the start leaves them where they were."
+            return "This mix's effects are baked into the audio of \(outgoingTitle). Moving the start leaves them where they were."
         case .entry where transition.bakedIntoIncoming:
-            return "This mix's effects are baked into \(incomingTitle)'s audio. Moving where it comes in leaves them where they were."
+            return "This mix's effects are baked into the audio of \(incomingTitle). Moving where it comes in leaves them where they were."
         case .entry where transition.technique == .acapellaTease:
-            return "This is an a cappella tease: \(incomingTitle)'s vocals are already part of the blend. Moving where it comes in can make them repeat or not line up."
+            return "This is an a cappella tease: the vocals of \(incomingTitle) are already part of the blend. Moving where it comes in can make them repeat or not line up."
         default:
             return nil
         }

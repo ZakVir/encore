@@ -48,3 +48,29 @@ import Testing
         #expect(try JSONDecoder().decode(Transition.self, from: JSONEncoder().encode(t)).bakedInto == nil)
     }
 }
+
+@MainActor @Suite(.serialized) struct LiveEntryMoveTests {
+    @Test func liveEntryMoveReplansSavesAndUndoes() async throws {
+        let engine = PlaybackEngine()
+        let package = try SetEngineTests().makePackage()
+        engine.load(package)
+        engine.play()
+        let end = Date.now.addingTimeInterval(5)
+        while engine.changeableTransition == nil, Date.now < end { try await Task.sleep(for: .milliseconds(100)) }
+        let t = try #require(engine.changeableTransition)
+        let inc = try #require(package.manifest.tracks[t.to])
+        let bars = inc.phrases.map(\.startBar).sorted().filter { $0 != t.inBar }
+        let target = try #require(bars.first)
+        let time = try #require(engine.moveUpcomingEntry(toTrackTime: inc.time(ofBar: target)!))
+        #expect(abs(time - inc.time(ofBar: target)!) < 0.01)
+        #expect(engine.manifest?.transitions.first { $0.id == t.id }?.inBar == target)
+        #expect(engine.nextItem.map { abs($0.trackFrom - (inc.time(ofBar: target)! - 0)) < 40 } ?? false)
+        let saved = try EncorePackage.load(from: package.url)
+        #expect(saved.manifest.transitions.first { $0.id == t.id }?.inBar == target)
+        #expect(engine.transitionUndo.last?.label == "Comes In")
+        #expect(engine.undoTransitionEdit())
+        #expect(engine.manifest?.transitions.first { $0.id == t.id }?.inBar == t.inBar)
+        #expect(try EncorePackage.load(from: package.url).manifest.transitions.first { $0.id == t.id }?.inBar == t.inBar)
+        engine.stop()
+    }
+}

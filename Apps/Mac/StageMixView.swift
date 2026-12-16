@@ -494,9 +494,11 @@ struct StageMixView: View {
                     .multilineTextAlignment(.center)
             }
 
-            CrossfadeCurveView()
-                .frame(width: 170, height: 40)
-                .accessibilityLabel("Crossfade curve: outgoing track fades out as incoming track enters")
+            if info.techniqueName != "Next Song" {
+                CrossfadeCurveView()
+                    .frame(width: 170, height: 40)
+                    .accessibilityLabel("Crossfade curve: outgoing track fades out as incoming track enters")
+            }
 
             VStack(spacing: 6) {
                 HStack {
@@ -762,7 +764,7 @@ struct StageMixView: View {
                                 Spacer(minLength: 6)
 
                                 if isNext {
-                                    Text("Mixing in")
+                                    Text(transition?.techniqueName == "Next Song" ? "Up next" : "Mixing in")
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
