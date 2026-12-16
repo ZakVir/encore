@@ -47,6 +47,10 @@ struct NowPlayingView: View {
     /// "Going to Dance Party in 0:12": replaces the "Next:" line while a set change is pending.
     var setNotice: String? = nil
 
+    @Environment(\.verticalSizeClass) private var heightClass
+    /// Landscape on a phone: tighter gaps so the controls fit.
+    private func gap(_ points: CGFloat) -> CGFloat { heightClass == .compact ? points * 0.35 : points }
+
     var body: some View {
         ZStack {
             ArtMeshBackground(url: artURL)
@@ -58,28 +62,29 @@ struct NowPlayingView: View {
                         .padding(.bottom, 12)
                 }
 
-                Spacer(minLength: 16)
-
-                artworkView
-                    .padding(.horizontal, micOn ? 62 : 32)
-
-                Spacer(minLength: 24)
-
+                PlayerLayout {
+                    artworkView
+                        .frame(maxWidth: 560, maxHeight: 560)
+                        .padding(.horizontal, micOn ? 62 : 32)
+                        .padding(.top, 16)
+                        .padding(.bottom, 16)
+                } controls: {
                 VStack(spacing: 0) {
                     titleRow
                     scrubberSection
-                        .padding(.top, 24)
+                        .padding(.top, gap(24))
                     statusLine
-                        .padding(.top, 6)
+                        .padding(.top, gap(6))
                     transportRow
-                        .padding(.top, 18)
+                        .padding(.top, gap(18))
                     volumeRow
-                        .padding(.top, 24)
+                        .padding(.top, gap(24))
                     utilityRow
-                        .padding(.top, 28)
+                        .padding(.top, gap(28))
                 }
                 .padding(.horizontal, 30)
-                .padding(.bottom, 24)
+                .padding(.bottom, gap(24))
+                }
             }
         }
         .preferredColorScheme(.dark)
@@ -309,42 +314,8 @@ struct NowPlayingView: View {
                 .controlSize(.large)
                 .accessibilityLabel(micButtonTitle)
             } else {
-                HStack(spacing: 26) {
-                    Button(action: onMicToggle) {
-                        Image(systemName: "mic")
-                            .font(.title2.weight(.medium))
-                            .frame(width: 60, height: 60)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel("Mic, fade music out for an announcement")
-
-                    Button(action: onPrevious) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 28, weight: .semibold))
-                            .frame(width: 52, height: 60)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("Previous, back to the start or the song before")
-
-                    Button(action: onPlayPause) {
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .contentTransition(.symbolEffect(.replace))
-                            .font(.system(size: 42, weight: .semibold))
-                            .frame(width: 66, height: 66)
-                    }
-                    .buttonStyle(.pressable)
-                    .sensoryFeedback(.impact(weight: .light), trigger: isPlaying)
-                    .accessibilityLabel(isPlaying ? "Pause" : "Play")
-
-                    Button(action: onSkip) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 32, weight: .semibold))
-                            .frame(width: 60, height: 60)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("Skip, choose a song to jump to")
-                }
+                PlayerTransport(isPlaying: isPlaying, micOn: false, onMic: onMicToggle, onPrevious: onPrevious,
+                                onPlayPause: onPlayPause, onSkip: onSkip)
             }
         }
         .frame(height: 66)

@@ -64,17 +64,23 @@ struct StudioEditor: View {
                 }
             }
             // The transition inspector floats over the timeline as a glass card, like the reference.
-            .overlay(alignment: .top) {
-                transitionCard
-                    .padding(.top, 540)
-                    .padding(.trailing, 380)
+            .overlay {
+                GeometryReader { geo in
+                    transitionCard
+                        .padding(.bottom, 16)
+                        .padding(.trailing, StudioLayout.cardTrailing(for: geo.size.width))
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                }
             }
             // The set inspector floats below the waveforms, beside the transition card and the song list.
-            .overlay(alignment: .topTrailing) {
-                setCard
-                    .padding(.top, 300)
-                    .padding(.trailing, 376)
-                    .padding(.bottom, 16)
+            .overlay {
+                GeometryReader { geo in
+                    setCard
+                        .padding(.top, min(300, max(16, geo.size.height - 480)))
+                        .padding(.trailing, StudioLayout.cardTrailing(for: geo.size.width))
+                        .padding(.bottom, 16)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
+                }
             }
             .sheet(isPresented: $showCurveEditor) {
                 curveEditor

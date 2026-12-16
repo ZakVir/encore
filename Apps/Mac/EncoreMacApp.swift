@@ -16,7 +16,7 @@ struct EncoreMacApp: App {
                 if let snapshot = DebugSnapshot.requested {
                     // Screen comparison harness (TODO.md › M9): render one screen, capture the window, quit.
                     DebugSnapshot.view(for: snapshot.screen, model: model)
-                        .frame(width: 1440, height: 900)
+                        .frame(width: snapshot.size.width, height: snapshot.size.height)
                         .task {
                             FileHandle.standardError.write(Data("[snap] task started\n".utf8))
                             await library.rescan()
@@ -37,7 +37,7 @@ struct EncoreMacApp: App {
                                 model.engine.play()
                             }
                         }
-                        .frame(minWidth: 1100, minHeight: 720)
+                        .frame(minWidth: 680, minHeight: 480)
                 }
             }
             .environment(library)

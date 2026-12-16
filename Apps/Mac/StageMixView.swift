@@ -46,7 +46,15 @@ struct StageMixView: View {
     let nowPlaying: Track
     let upNext: Track?
     let transition: StageTransitionInfo?
-    let queue: [Track]
+    let queue: [QueueSong]
+
+    /// One line of the Play Queue: a song or moment in its set (the same song in two sets is two lines).
+    struct QueueSong: Identifiable {
+        let id: String
+        let track: Track
+        var isCurrent = false
+        var isNext = false
+    }
     /// The party package folder; cover art paths are resolved against it.
     var partyURL: URL?
     var upcomingMoments: [StageUpcomingMoment] = []
@@ -66,7 +74,7 @@ struct StageMixView: View {
     let onTogglePlayPause: () -> Void
     let onToggleMic: () -> Void
     let onSkipTo: () -> Void
-    let onSkipToTrack: (Track) -> Void
+    let onSkipToTrack: (QueueSong) -> Void
     /// Scrubbing the progress bar: a position in the song's audio file (seconds).
     var onSeek: (Double) -> Void = { _ in }
     var onPrevious: () -> Void = {}
@@ -131,19 +139,29 @@ struct StageMixView: View {
             stageBackground
                 .ignoresSafeArea()
 
-            HStack(spacing: 16) {
-                stageCenterColumn
-                    .padding(.top, 110)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    // Upcoming moments sit quietly above the decks, clear of the transport and action row.
-                    .overlay(alignment: .top) {
-                        if !upcomingMoments.isEmpty { momentsStrip.padding(.top, 56) }
+            GeometryReader { geo in
+                let m = StageMetrics(size: geo.size, hasMoments: !upcomingMoments.isEmpty, micOn: isMicOn)
+                HStack(spacing: 16) {
+                    ScrollView(.vertical) {
+                        VStack(spacing: 14) {
+                            // Upcoming moments sit quietly above the decks, clear of the transport and action row.
+                            if !upcomingMoments.isEmpty { momentsStrip }
+                            stageCenterColumn(m)
+                        }
+                        .padding(.top, m.topPadding)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.never)
 
-                queueSidebar
-                    .frame(width: 340)
-                    .padding(.vertical, 12)
-                    .padding(.trailing, 12)
+                    // Small windows: the decks get the room; the queue is one click away in the Queue view.
+                    if let queueWidth = m.queueWidth {
+                        queueSidebar
+                            .frame(width: queueWidth)
+                            .padding(.vertical, 12)
+                            .padding(.trailing, 12)
+                    }
+                }
             }
         }
         .alert("Move this transition?", isPresented: Binding(get: { pendingMove != nil }, set: { if !$0 { pendingMove = nil } }),
@@ -198,17 +216,18 @@ struct StageMixView: View {
 
     // MARK: - Center Stage
 
-    private var stageCenterColumn: some View {
-        VStack(spacing: 22) {
+    private func stageCenterColumn(_ m: StageMetrics) -> some View {
+        VStack(spacing: m.compact ? 14 : 22) {
             if isMicOn {
                 micActiveBanner
             }
 
-            HStack(alignment: .top, spacing: 28) {
+            HStack(alignment: .top, spacing: m.deckSpacing) {
                 deckView(
                     heading: "Now Playing",
                     track: nowPlaying,
-                    style: .nowPlaying
+                    style: .nowPlaying,
+                    size: m.deck
                 )
 
                 if let transition {
@@ -246,14 +265,15 @@ struct StageMixView: View {
                         deckView(
                             heading: "Up Next",
                             track: upNext,
-                            style: .upNext
+                            style: .upNext,
+                            size: m.deck
                         )
-                        if let upNextEntry { entryStrip(upNext, entry: upNextEntry) }
+                        if let upNextEntry { entryStrip(upNext, entry: upNextEntry, width: max(110, m.deck - 20)) }
                     }
                 }
             }
 
-            transportCapsule
+            transportCapsule(width: m.transport)
 
             actionRow
         }
@@ -325,13 +345,35 @@ struct StageMixView: View {
         }
     }
 
+    /// Every size in this view, worked out from the window: decks grow and shrink, the queue steps aside when it's narrow.
+    struct StageMetrics {
+        let queueWidth: CGFloat?
+        let deck: CGFloat
+        let deckSpacing: CGFloat
+        let transport: CGFloat
+        let topPadding: CGFloat
+        let compact: Bool
+
+        init(size: CGSize, hasMoments: Bool, micOn: Bool) {
+            queueWidth = size.width >= 960 ? min(380, max(260, size.width * 0.26)) : nil
+            compact = size.height < 720 || size.width < 960
+            let room = size.width - (queueWidth.map { $0 + 28 } ?? 0) - 48
+            deckSpacing = room < 720 ? 16 : 28
+            let free = size.height - 340 - (hasMoments ? 44 : 0) - (micOn ? 120 : 0)
+            deck = min(460, max(110, min((room - 210 - deckSpacing * 2) / 2, free - 16)))
+            // Centred in a tall window, a touch above the middle.
+            topPadding = max(8, (free - deck) * 0.45)
+            transport = min(room, max(420, deck * 1.6))
+        }
+    }
+
     private enum DeckArtStyle {
         case nowPlaying
         case upNext
     }
 
     /// The next song's length with a marker where it comes in; drag the marker to change it (snaps to a phrase).
-    private func entryStrip(_ track: Track, entry: Double) -> some View {
+    private func entryStrip(_ track: Track, entry: Double, width: CGFloat) -> some View {
         let duration = max(track.duration, 1)
         let fraction = entryDrag ?? min(max(entry / duration, 0), 1)
         return VStack(spacing: 6) {
@@ -358,7 +400,7 @@ struct StageMixView: View {
                 }
                 .frame(maxHeight: .infinity)
             }
-            .frame(width: 260, height: 18)
+            .frame(width: width, height: 18)
             .help(onMoveEntry == nil ? "Where \(track.title) comes in"
                   : "Where \(track.title) comes in. Drag to change it; it snaps to the nearest phrase.")
             .accessibilityLabel("\(track.title) comes in at \((fraction * duration).clockString)")
@@ -379,7 +421,7 @@ struct StageMixView: View {
         }
     }
 
-    private func deckView(heading: String, track: Track, style: DeckArtStyle) -> some View {
+    private func deckView(heading: String, track: Track, style: DeckArtStyle, size: CGFloat) -> some View {
         VStack(spacing: 12) {
             Text(heading)
                 .font(.subheadline.weight(.semibold))
@@ -390,7 +432,7 @@ struct StageMixView: View {
                 .opacity(isMicOn ? 0.55 : 1)
                 .saturation(isMicOn ? 0.6 : 1)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isMicOn)
-                .frame(width: 280, height: 280)
+                .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
                 .accessibilityLabel("\(heading) album art for \(track.title)")
@@ -405,7 +447,7 @@ struct StageMixView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            .frame(maxWidth: 260)
+            .frame(width: size)
         }
     }
 
@@ -535,7 +577,7 @@ struct StageMixView: View {
 
     // MARK: - Transport Capsule
 
-    private var transportCapsule: some View {
+    private func transportCapsule(width: CGFloat) -> some View {
         let fraction = nowPlaying.duration > 0 ? min(max(elapsed / nowPlaying.duration, 0), 1) : 0
 
         return VStack(spacing: 10) {
@@ -672,7 +714,7 @@ struct StageMixView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .frame(width: 420)
+        .frame(width: width)
         .tint(.primary) // controls inside the glass capsule are white, like the reference
             .glassEffect(.regular, in: .rect(cornerRadius: 28))
     }
@@ -753,14 +795,15 @@ struct StageMixView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    let currentIndex = queue.firstIndex { $0.id == nowPlaying.id } ?? 0
-                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, track in
-                        let isCurrent = track.id == nowPlaying.id
-                        let isNext = track.id == upNext?.id
+                    let currentIndex = queue.firstIndex(where: \.isCurrent) ?? 0
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, song in
+                        let track = song.track
+                        let isCurrent = song.isCurrent
+                        let isNext = song.isNext
                         let isPlayed = index < currentIndex
 
                         Button {
-                            onSkipToTrack(track)
+                            onSkipToTrack(song)
                         } label: {
                             HStack(spacing: 10) {
                                 Group {
@@ -825,14 +868,15 @@ struct StageMixView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .id(track.id)
+                        .id(song.id)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 10)
             }
-            .onAppear { proxy.scrollTo(nowPlaying.id, anchor: .center) }
-            .onChange(of: nowPlaying.id) { _, id in
+            .onAppear { if let id = queue.first(where: \.isCurrent)?.id { proxy.scrollTo(id, anchor: .center) } }
+            .onChange(of: queue.first(where: \.isCurrent)?.id) { _, id in
+                guard let id else { return }
                 withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(id, anchor: .center) }
             }
             }
@@ -906,7 +950,7 @@ private enum StageMixPreviewData {
         nowPlaying: StageMixPreviewData.tracks[0],
         upNext: StageMixPreviewData.tracks[1],
         transition: StageMixPreviewData.transition,
-        queue: StageMixPreviewData.tracks,
+        queue: StageMixPreviewData.tracks.enumerated().map { .init(id: $1.id, track: $1, isCurrent: $0 == 0, isNext: $0 == 1) },
         upcomingMoments: StageMixPreviewData.moments,
         elapsed: 67,
         isPlaying: true,
@@ -926,7 +970,7 @@ private enum StageMixPreviewData {
         nowPlaying: StageMixPreviewData.tracks[0],
         upNext: StageMixPreviewData.tracks[1],
         transition: StageMixPreviewData.transition,
-        queue: StageMixPreviewData.tracks,
+        queue: StageMixPreviewData.tracks.enumerated().map { .init(id: $1.id, track: $1, isCurrent: $0 == 0, isNext: $0 == 1) },
         upcomingMoments: StageMixPreviewData.moments,
         elapsed: 67,
         isPlaying: false,

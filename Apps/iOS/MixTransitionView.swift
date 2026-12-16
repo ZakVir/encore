@@ -26,11 +26,22 @@ struct MixTransitionView: View {
     let onMicToggle: () -> Void
     let onSkip: () -> Void
     var onPrevious: () -> Void = {}
+    @Binding var volume: Double
+    var onLyrics: () -> Void = {}
+    var onAirPlay: () -> Void = {}
+    var onQueue: () -> Void = {}
+    var onMore: () -> Void = {}
     var transitionOptions: [Technique] = []
     var onChooseTransition: (Technique) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var heightClass
     @Namespace private var coverNamespace
+    /// Cover beside the controls (landscape): the next cover shows whole instead of peeking past the screen's edge.
+    @State private var isWide = false
+
+    /// Landscape on a phone: tighter gaps so the controls fit.
+    private func gap(_ points: CGFloat) -> CGFloat { heightClass == .compact ? points * 0.4 : points }
 
     private enum Phase {
         case preMix      // barPosition < -1
@@ -57,35 +68,31 @@ struct MixTransitionView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Capsule()
-                    .fill(.white.opacity(0.35))
-                    .frame(width: 38, height: 5)
-                    .padding(.top, 10)
-                    .padding(.bottom, 18)
+                PlayerLayout {
+                    ScaledStage(design: CGSize(width: isWide && phase == .stepBack ? 468 : 353, height: 360)) { artworkStage }
+                        .padding(.horizontal, 20)
+                } controls: {
+                    VStack(spacing: 0) {
+                        titleAndScrubber
+                            .padding(.horizontal, 26)
 
-                artworkStage
-                    .frame(height: 360)
-                    .padding(.horizontal, 20)
+                        transportRow
+                            .padding(.top, gap(22))
+                            .padding(.horizontal, 26)
 
-                Spacer(minLength: 16)
+                        volumeRow
+                            .padding(.top, gap(22))
+                            .padding(.horizontal, 26)
 
-                titleAndScrubber
-                    .padding(.horizontal, 26)
-
-                transportRow
-                    .padding(.top, 22)
-                    .padding(.horizontal, 26)
-
-                volumeRow
-                    .padding(.top, 22)
-                    .padding(.horizontal, 26)
-
-                bottomBar
-                    .padding(.top, 24)
-                    .padding(.bottom, 16)
+                        bottomBar
+                            .padding(.top, gap(24))
+                            .padding(.bottom, gap(16))
+                    }
+                }
             }
             .foregroundStyle(.white)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .preferredColorScheme(.dark)
     }
 
@@ -299,7 +306,7 @@ struct MixTransitionView: View {
 
                 Spacer()
 
-                Button {} label: {
+                Button(action: onMore) {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
                         .frame(width: 34, height: 34)
@@ -355,78 +362,80 @@ struct MixTransitionView: View {
     }
 
     private var transportRow: some View {
-        GlassEffectContainer(spacing: 24) {
-            HStack(spacing: 30) {
-                Button(action: onMicToggle) {
-                    Image(systemName: "mic.fill")
-                        .modifier(MicBounce(trigger: isMicOn))
-                        .font(.title3)
-                        .frame(width: 54, height: 54)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .tint(isMicOn ? .red : nil)
-                .accessibilityLabel(isMicOn ? "Resume Music" : "Mic")
-
-                Button(action: onPrevious) {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Previous")
-
-                Button(action: onPlayPause) {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .contentTransition(.symbolEffect(.replace))
-                        .font(.system(size: 38, weight: .bold))
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel(isPlaying ? "Pause" : "Play")
-
-                Button(action: onSkip) {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 28, weight: .semibold))
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Skip To")
-            }
-        }
+        PlayerTransport(isPlaying: isPlaying, micOn: isMicOn, onMic: onMicToggle, onPrevious: onPrevious,
+                        onPlayPause: onPlayPause, onSkip: onSkip)
     }
 
     private var volumeRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.6))
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Capsule()
-                .fill(.white.opacity(0.22))
-                .frame(height: 5)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(.white).frame(width: 190)
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.28))
+                    Capsule()
+                        .fill(.white.opacity(0.92))
+                        .frame(width: proxy.size.width * min(max(volume, 0), 1))
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard proxy.size.width > 0 else { return }
+                            volume = min(max(value.location.x / proxy.size.width, 0), 1)
+                        }
+                )
+            }
+            .frame(height: 6)
+            .accessibilityElement()
+            .accessibilityLabel("Volume")
+            .accessibilityValue("\(Int((volume * 100).rounded())) percent")
+
             Image(systemName: "speaker.wave.3.fill")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.6))
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         }
     }
 
     private var bottomBar: some View {
         HStack {
+            Button(action: onLyrics) {
+                Image(systemName: "quote.bubble")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Lyrics")
+
             Spacer()
-            Image(systemName: "quote.bubble")
-                .accessibilityLabel("Lyrics")
+
+            Button(action: onAirPlay) {
+                Image(systemName: "airplayaudio")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Audio Output")
+
             Spacer()
-            Image(systemName: "airplayaudio")
-                .accessibilityLabel("AirPlay")
-            Spacer()
-            Image(systemName: "list.bullet")
-                .accessibilityLabel("Queue")
-            Spacer()
+
+            Button(action: onQueue) {
+                Image(systemName: "list.bullet")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Playing Next Queue")
         }
-        .font(.title3)
-        .foregroundStyle(.white.opacity(0.68))
+        .padding(.horizontal, 18)
     }
 
     // MARK: - Artwork (real cover art with motif fallback)
@@ -555,7 +564,8 @@ struct MixBarSegmentsView: View {
             isMicOn: false,
             onPlayPause: {},
             onMicToggle: {},
-            onSkip: {}
+            onSkip: {},
+            volume: .constant(0.68)
         )
         HStack {
             Text("Bar \(String(format: "%.1f", barPos))")

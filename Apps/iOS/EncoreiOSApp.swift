@@ -24,6 +24,10 @@ struct EncoreiOSApp: App {
                         // Debug: `-pairing <code>` sets the Mac's pairing code (end-to-end tests).
                         if let index = args.firstIndex(of: "-pairing"), index + 1 < args.count { model.pairingCode = args[index + 1] }
                         if let index = args.firstIndex(of: "-connect"), index + 1 < args.count { model.connect(host: args[index + 1]) }
+                        // Debug: `-landscape` turns the app on its side (layout tests).
+                        if args.contains("-landscape"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                        }
                         // Debug: `-remote` is the same as choosing "Remote for Mac" (Bonjour discovery, then connect).
                         if args.contains("-remote") { model.chooseRemote() }
                         // Debug: `-play` starts Play on iPhone right away.
@@ -85,6 +89,8 @@ struct RootTabView: View {
         return [now] + model.upcomingQueue
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house.fill", value: 0) { NavigationStack { HomeView() } }
@@ -145,6 +151,7 @@ struct RootTabView: View {
         .animation(.spring(duration: 0.5), value: isExpandedMiniPhase)
         .noticeOverlay()
         .sensoryFeedback(.impact(weight: .light), trigger: micOn)
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.appBecameActive() } }
         .onChange(of: volume) { _, value in model.setVolume(value) }
         .onChange(of: model.nowPlayingRequested) { _, requested in
             guard requested else { return }
@@ -152,10 +159,14 @@ struct RootTabView: View {
             nowPlayingMode = .player
             showNowPlaying = true
         }
-        .sheet(isPresented: $showNowPlaying) {
+        .sheet(item: Binding(get: { model.pairingRequest }, set: { model.pairingRequest = $0 })) { request in
+            PairingSheet(request: request) { code in model.pair(with: request.macName, code: code) }
+        }
+        // Full screen, edge to edge behind the status bar (a sheet leaves a black band at the top).
+        .fullScreenCover(isPresented: $showNowPlaying) {
             if let party, let manifest, let now = tracks.first {
                 nowPlayingSheet(party: party, manifest: manifest, now: now)
-                    .presentationDragIndicator(.visible)
+                    .modifier(PullDownToClose { showNowPlaying = false })
             }
         }
         .onChange(of: library.parties) { _, _ in
@@ -196,6 +207,9 @@ struct RootTabView: View {
                                   outgoingArtURL: model.artURL(for: now), incomingArtURL: model.artURL(for: next),
                                   onPlayPause: model.togglePlayPause, onMicToggle: model.toggleMic,
                                   onSkip: { nowPlayingMode = .queue }, onPrevious: model.previousTrack,
+                                  volume: $volume,
+                                  onLyrics: { nowPlayingMode = .lyrics }, onAirPlay: { RoutePicker.show() },
+                                  onQueue: { nowPlayingMode = .queue }, onMore: { showMore = true },
                                   transitionOptions: model.transitionOptions, onChooseTransition: model.changeTransition)
             case .player:
                 NowPlayingView(
@@ -316,15 +330,13 @@ struct RootTabView: View {
     /// The whole queue: the set's songs already played (dimmed), the one playing (highlighted), then what's coming.
     private func fullQueueItems(now: Track, manifest: Manifest, partyURL: URL) -> [QueueItem] {
         let setID = model.currentSet?.id ?? manifest.setID(forTrack: now.id)
-        let order = setID.flatMap(manifest.set(id:))?.playOrder ?? manifest.playOrder
         let withSets = manifest.hasSets
         let setName = withSets ? setID.flatMap(manifest.set(id:))?.name : nil
-        let played = order.firstIndex(of: now.id).map { Array(order[..<$0]) } ?? []
-        var items: [QueueItem] = played.enumerated().compactMap { index, id in
-            guard let track = manifest.tracks[id] else { return nil }
+        var items: [QueueItem] = model.playedQueueEntries.enumerated().map { index, entry in
+            let track = entry.track
             return QueueItem(position: -1000 + index, track: track, transitionLabel: nil, artColor: .orange,
-                             artURL: track.art.map { partyURL.appending(path: $0) }, setID: withSets ? setID : nil,
-                             setName: setName, isPlayed: true)
+                             artURL: track.art.map { partyURL.appending(path: $0) }, setID: entry.setID,
+                             setName: entry.setID.flatMap(manifest.set(id:))?.name, isPlayed: true)
         }
         items.append(QueueItem(position: -1, track: now, transitionLabel: nil, artColor: .pink,
                                artURL: now.art.map { partyURL.appending(path: $0) }, setID: withSets ? setID : nil,
@@ -850,10 +862,6 @@ struct MacView: View {
 
             if model.mode == .local || model.connection != .connected {
                 Section("Can't See Your Mac?") {
-                    TextField("Pairing Code (shown on the Mac)", text: $model.pairingCode)
-                        .focused($focusedField, equals: .pairing)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
                     HStack {
                         TextField("Connect by IP, e.g. 192.168.8.20", text: $manualHost)
                             .focused($focusedField, equals: .host)
@@ -935,6 +943,84 @@ struct MacView: View {
         let size = (FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])?
             .compactMap { (try? ($0 as? URL)?.resourceValues(forKeys: [.fileSizeKey]))??.fileSize }.reduce(0, +)) ?? 0
         return "On this iPhone · " + ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+}
+
+/// The full-screen player's grab handle: swipe down near the top (or tap it) to close, as with a sheet.
+struct PullDownToClose: ViewModifier {
+    let close: () -> Void
+    @State private var pull: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Button(action: close) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.55))
+                        .frame(width: 38, height: 5)
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close player")
+            }
+            .offset(y: pull)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .global)
+                    .onChanged { value in
+                        // Only from the cover or above: lists, sliders and buttons lower down keep their own drags.
+                        guard value.startLocation.y < 330, value.translation.height > abs(value.translation.width) else { return }
+                        pull = max(0, value.translation.height)
+                    }
+                    .onEnded { value in
+                        if pull > 110 || (pull > 30 && value.predictedEndTranslation.height > 320) {
+                            close()
+                        }
+                        withAnimation(reduceMotion ? nil : .snappy) { pull = 0 }
+                    }
+            )
+            .presentationBackground(.black)
+    }
+}
+
+/// Asks once for a Mac's 6-digit code; it's remembered for that Mac.
+struct PairingSheet: View {
+    let request: PhoneModel.PairingRequest
+    let onPair: (String) -> Void
+    @State private var code = ""
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("6-digit code", text: $code)
+                        .font(.title2.monospacedDigit())
+                        .keyboardType(.numberPad)
+                        .focused($focused)
+                        .onChange(of: code) { _, value in
+                            let digits = String(value.filter(\.isNumber).prefix(6))
+                            if digits != value { code = digits }
+                            if digits.count == 6 { onPair(digits) }
+                        }
+                } header: {
+                    Text(request.wrongCode ? "That code didn't work" : "Enter the code from your Mac")
+                        .foregroundStyle(request.wrongCode ? Color.red : Color.secondary)
+                } footer: {
+                    Text("On \(request.macName), open Encore › Now Playing and click the iPhone button in the toolbar to see its pairing code. You only do this once for each Mac.")
+                }
+            }
+            .navigationTitle("Connect to \(request.macName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Connect") { onPair(code) }.disabled(code.count != 6) }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { focused = true }
     }
 }
 

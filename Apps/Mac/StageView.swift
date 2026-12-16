@@ -255,7 +255,7 @@ struct StageView: View {
     }
 
     private func mixView(manifest: Manifest, now: Track) -> some View {
-        let tracks: [Track] = upcomingTracks(manifest)
+        let tracks = queueSongs(manifest)
         let holdName: String? = engine.mic.isOn && engine.mic.reason == .holdPoint ? engine.mic.momentName : nil
         let onStart: (() -> Void)? = holdSet == nil ? nil : { startHeldSet() }
         return StageMixView(nowPlaying: now, upNext: engine.nextTrack, transition: transitionInfo(manifest),
@@ -268,7 +268,7 @@ struct StageView: View {
                             stageMode: modeBinding,
                             onTogglePlayPause: engine.togglePlayPause, onToggleMic: model.toggleMic,
                             onSkipTo: { model.showSkipPicker = true },
-                            onSkipToTrack: { track in skip(to: track.id) },
+                            onSkipToTrack: { song in skip(to: song.id) },
                             onSeek: { engine.seek(toTrackPosition: $0) },
                             onPrevious: { engine.previousTrack() },
                             transitionOptions: engine.changeableTransition == nil ? [] : PlaybackEngine.liveTechniques,
@@ -371,7 +371,11 @@ struct StageView: View {
         // A queue row id is a timeline item id, and a moment's id is not a track id: resolve to a track.
         let manifest = engine.manifest
         let trackID: String
-        if manifest?.tracks[id] != nil {
+        var setID: String?
+        if let item = engine.queueItems.first(where: { $0.queueID == id }) {
+            trackID = item.trackID // a queue line: that song, in that set
+            setID = item.setID
+        } else if manifest?.tracks[id] != nil {
             trackID = id
         } else if let item = engine.timeline.first(where: { $0.id == id }) {
             trackID = item.trackID
@@ -380,7 +384,7 @@ struct StageView: View {
         }
         // A performance moment with no track behind it can't be skipped to.
         guard manifest?.tracks[trackID] != nil else { return }
-        if let plan = engine.planSkip(to: trackID, timing: .nextBar) { engine.confirmSkip(plan) }
+        if let plan = engine.planSkip(to: trackID, timing: .nextBar, inSet: setID) { engine.confirmSkip(plan, inSet: setID) }
     }
 
     private func artURL(_ track: Track) -> URL? {
@@ -390,39 +394,14 @@ struct StageView: View {
     /// The Play Queue entries: the current item first, then everything still to come in timeline order.
     /// Moments are included (shown via `displayTrack`); skipped, passed and repeated items are dropped.
     private func queueEntries(_ manifest: Manifest) -> [(item: MixSchedule.Item, track: Track)] {
-        guard let current = engine.currentItem else { return [] }
-        var seenItems: Set<String> = []
-        var seenTracks: Set<String> = []
-        var entries: [(item: MixSchedule.Item, track: Track)] = []
-        let ordered = engine.timeline.enumerated()
-            .filter { $0.element.id == current.id || $0.element.start >= current.start }
-            .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
-            .map(\.element)
-        // Songs of this set already played this pass, dimmed above the current one (Previous / Skip Here go back).
-        let played = engine.timeline.filter {
-            $0.setID == current.setID && $0.start < current.start && $0.id != current.id && !engine.skippedItemIDs.contains($0.id)
-        }.sorted { $0.start < $1.start }
-        for item in played {
-            let displayID = item.momentID ?? item.trackID
-            guard displayID != (current.momentID ?? current.trackID), seenTracks.insert(displayID).inserted,
-                  let track = manifest.displayTrack(for: displayID) else { continue }
-            seenItems.insert(item.id)
-            entries.append((item, track))
-        }
-        seenTracks.remove(current.momentID ?? current.trackID)
-        for item in [current] + ordered {
-            if item.id != current.id, engine.skippedItemIDs.contains(item.id) { continue }
-            let displayID = item.momentID ?? item.trackID
-            guard seenItems.insert(item.id).inserted, seenTracks.insert(displayID).inserted,
-                  let track = manifest.displayTrack(for: displayID) else { continue }
-            entries.append((item, track))
-        }
-        return entries
+        engine.queueItems.compactMap { item in manifest.displayTrack(for: item.momentID ?? item.trackID).map { (item, $0) } }
     }
 
-    /// The Play Queue (Mix view): the playing song first (highlighted), then what's coming.
-    private func upcomingTracks(_ manifest: Manifest) -> [Track] {
-        queueEntries(manifest).map(\.track)
+    private func queueSongs(_ manifest: Manifest) -> [StageMixView.QueueSong] {
+        let current = engine.currentItem?.queueID, next = engine.nextItem?.queueID
+        return queueEntries(manifest).map {
+            .init(id: $0.item.queueID, track: $0.track, isCurrent: $0.item.queueID == current, isNext: $0.item.queueID == next)
+        }
     }
 
     private var moments: [StageUpcomingMoment] {
@@ -458,8 +437,8 @@ struct StageView: View {
         return queueEntries(manifest).enumerated().map { index, entry in
             // Set headers only for events with more than one set.
             let set = manifest.hasSets ? manifest.set(id: entry.item.setID) : nil
-            return StageQueueView.QueueRow(id: entry.item.id, index: index + 1, title: entry.track.title, artist: entry.track.artist,
-                                    duration: entry.track.duration, isPlaying: entry.item.id == current?.id,
+            return StageQueueView.QueueRow(id: entry.item.queueID, index: index + 1, title: entry.track.title, artist: entry.track.artist,
+                                    duration: entry.track.duration, isPlaying: entry.item.queueID == current?.queueID,
                                     isSkipped: false, transitionLabel: nil, artURL: artURL(entry.track),
                                     canSkip: manifest.tracks[entry.item.trackID] != nil && entry.item.momentID == nil,
                                     setID: set?.id, setName: set?.name,
@@ -485,10 +464,12 @@ struct StageLyricsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 48) {
+        GeometryReader { geo in
+        let art = min(420, max(120, min(geo.size.width * 0.3, geo.size.height - 250)))
+        HStack(spacing: geo.size.width < 1000 ? 24 : 48) {
             VStack(spacing: 20) {
                 CoverImage(url: track.art.flatMap { party?.url.appending(path: $0) })
-                    .frame(width: 320, height: 320)
+                    .frame(width: art, height: art)
                     .clipShape(.rect(cornerRadius: 16))
                     .shadow(radius: 20, y: 10)
                 VStack(spacing: 4) {
@@ -510,7 +491,7 @@ struct StageLyricsView: View {
                     .controlSize(.extraLarge)
                 }
             }
-            .frame(width: 360)
+            .frame(width: max(230, art + 40))
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -518,7 +499,7 @@ struct StageLyricsView: View {
                         ForEach(Array((lyrics?.lines ?? []).enumerated()), id: \.offset) { index, line in
                             let isCurrent = position >= line.start && position < line.end
                             LyricLine(line: line, blur: blurProfanity)
-                                .font(.system(size: 44, weight: .bold))
+                                .font(.system(size: min(52, max(24, geo.size.width * 0.034)), weight: .bold))
                                 .foregroundStyle(isCurrent ? .primary : .tertiary)
                                 .id(index)
                                 .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: isCurrent)
@@ -537,7 +518,8 @@ struct StageLyricsView: View {
                 }
             }
         }
-        .padding(48)
+        .padding(geo.size.width < 1000 ? 20 : 48)
+        }
         .task(id: track.id) { lyrics = loadLyrics() }
     }
 

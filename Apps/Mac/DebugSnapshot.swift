@@ -4,12 +4,18 @@ import SwiftUI
 
 enum DebugSnapshot {
     @MainActor
-    static var requested: (screen: String, out: URL)? {
+    static var requested: (screen: String, out: URL, size: CGSize)? {
         let args = CommandLine.arguments
         guard let snapIdx = args.firstIndex(of: "-snapshot"), snapIdx + 1 < args.count,
               let outIdx = args.firstIndex(of: "-out"), outIdx + 1 < args.count
         else { return nil }
-        return (args[snapIdx + 1], URL(fileURLWithPath: args[outIdx + 1]))
+        // `-size 800x560` checks the layout at another window size.
+        var size = CGSize(width: 1440, height: 900)
+        if let i = args.firstIndex(of: "-size"), i + 1 < args.count {
+            let parts = args[i + 1].split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
+        }
+        return (args[snapIdx + 1], URL(fileURLWithPath: args[outIdx + 1]), size)
     }
 
     /// Seconds to wait before capturing: the set-end hold needs a few seconds of real playback to be reached.

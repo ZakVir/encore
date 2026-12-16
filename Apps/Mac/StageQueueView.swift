@@ -49,27 +49,30 @@ struct StageQueueView: View {
 
     var body: some View {
         // Same structure as Mix: content on the left, a floating glass Play Queue on the right.
+        GeometryReader { geo in
+        let sidebar = min(420, max(250, geo.size.width * 0.3))
         HStack(spacing: 16) {
-            nowPlayingPane
+            nowPlayingPane(art: min(460, max(110, min(geo.size.width - sidebar - 72, geo.size.height - 270))))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             queueSidebar
-                .frame(width: 340)
+                .frame(width: sidebar)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .glassEffect(.regular, in: .rect(cornerRadius: 16))
                 .padding(.vertical, 12)
                 .padding(.trailing, 12)
         }
+        }
     }
 
     // MARK: - Left: Artwork + Transport
 
-    private var nowPlayingPane: some View {
+    private func nowPlayingPane(art: CGFloat) -> some View {
         VStack(spacing: 20) {
             Spacer()
 
             artwork
-                .frame(width: 340, height: 340)
+                .frame(width: art, height: art)
                 .clipShape(.rect(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
                 .accessibilityLabel("Now playing album art for \(nowPlayingTitle)")

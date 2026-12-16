@@ -12,7 +12,7 @@ sleep 0.5
 pkill -9 -f "Encore.app/Contents/MacOS/Encore" 2>/dev/null || true
 rm -f "$OUT"
 
-"$BIN" -snapshot "$SCREEN" -out "$OUT" >/dev/null 2>&1 &
+"$BIN" -snapshot "$SCREEN" -out "$OUT" ${SIZE:+-size "$SIZE"} >/dev/null 2>&1 &
 PID=$!
 for _ in {1..250}; do            # up to 25 s
     [[ -s "$OUT" ]] && break

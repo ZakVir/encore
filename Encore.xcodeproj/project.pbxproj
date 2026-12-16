@@ -37,6 +37,7 @@
 		56D7ECF3A3B2075B96D12216 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = FA04B914C3ADB291880F0D46 /* EncoreKit */; };
 		593CAFF7592F797EFF4F876F /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = CEACC2DC2AD868DF0ABD872B /* AppIcon.icon */; };
 		62A2C8D088497226E2EABBF4 /* PartyBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695802C79B30B630D61F78 /* PartyBrief.swift */; };
+		642C90685ABF7574CD9C5F00 /* PlayerLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AD5E9A0AD9A3BCFD6FE260 /* PlayerLayout.swift */; };
 		69579EC96DCE951DB77B9250 /* EncoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2EDD8BED7E49C94D0634456 /* EncoreKit */; };
 		6A5AD8135FAD189A7683C015 /* EncoreSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 799F3336C683F65FFDE3654B /* EncoreSettingsView.swift */; };
 		6AC06798D95265C723691355 /* MIX_FORMAT_SPEC.md in Resources */ = {isa = PBXBuildFile; fileRef = FC7F80EACE2163BFC787FA75 /* MIX_FORMAT_SPEC.md */; };
@@ -248,6 +249,7 @@
 		A869DFBEEB473E85C4250F40 /* PARTY_NIGHT_GUIDE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = PARTY_NIGHT_GUIDE.md; sourceTree = "<group>"; };
 		A8F8D07CBA3718D6F8C53316 /* LyricsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsView.swift; sourceTree = "<group>"; };
 		B21175313DA11C5B52AD6FE1 /* EncoreWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EncoreWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B5AD5E9A0AD9A3BCFD6FE260 /* PlayerLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayout.swift; sourceTree = "<group>"; };
 		B69D5EF9A8AB3A75ABC72BDB /* EncoreQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EncoreQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7654424C87F41DA1DC7813F /* DebugSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSnapshot.swift; sourceTree = "<group>"; };
 		BBE125C89D0057FB489DAC18 /* SetInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetInspector.swift; sourceTree = "<group>"; };
@@ -435,6 +437,7 @@
 				E3E464497FAD6CB1A43777DC /* NowPlayingView.swift */,
 				CDB9CA980AAC234D02B033AF /* PhoneModel.swift */,
 				865CDC857B45A19FC8D07455 /* PhoneSystemIntegration.swift */,
+				B5AD5E9A0AD9A3BCFD6FE260 /* PlayerLayout.swift */,
 				99C1142933AAC774F0DE5AA7 /* QueueView.swift */,
 				228E318B9E45604C9372BEB4 /* RoutePicker.swift */,
 				A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */,
@@ -882,6 +885,7 @@
 				1B81AA438786A98013B7035A /* PartyClock.swift in Sources */,
 				F74F03DCBFBE95E853F5DCFD /* PhoneModel.swift in Sources */,
 				CBA42531049ED1A78D5448D7 /* PhoneSystemIntegration.swift in Sources */,
+				642C90685ABF7574CD9C5F00 /* PlayerLayout.swift in Sources */,
 				D213821C32E52B2ABE80FFA5 /* QueueView.swift in Sources */,
 				E8FA3DD58E2B33E8350F7D6F /* RoutePicker.swift in Sources */,
 				540906D5D35CD8DEAD9D581F /* SetViews.swift in Sources */,
@@ -1002,6 +1006,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1169,6 +1174,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

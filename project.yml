@@ -60,6 +60,7 @@ targets:
         INFOPLIST_FILE: Apps/iOS/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
   EncoreWidgets:
     type: app-extension
     platform: iOS

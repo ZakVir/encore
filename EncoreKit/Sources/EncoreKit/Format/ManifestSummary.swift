@@ -68,6 +68,8 @@ public struct MixSchedule: Sendable {
 
         public var id: String { "\(blockID)/\(trackID)/\(Int(start * 1000))" }
         public var duration: Double { end - start }
+        /// Which entry of the night this is, whatever its time: the set and the song or moment.
+        public var queueID: String { "\(setID)/\(momentID ?? trackID)" }
         /// Track position at a mix time inside this item.
         /// Exact after a stretched overlap (`start + stretch.outputLength`); inside it the track plays at the stretch rate.
         /// With cuts, the position jumps over each removed section.
@@ -147,6 +149,16 @@ public struct MixSchedule: Sendable {
         }
         self.items = builder.items
         self.totalDuration = builder.items.map(\.end).max() ?? 0
+    }
+
+    /// Every song and moment of the night once, in planned order: each set in turn (its own layout, not its clock).
+    public static func nightOrder(_ manifest: Manifest) -> [Item] {
+        var seen = Set<String>()
+        let sets = manifest.orderedSets
+        let all = sets.isEmpty ? MixSchedule(manifest: manifest).items
+            : sets.flatMap { MixSchedule(manifest: manifest, setID: $0.id, chain: false).items }
+        // A song planned in two sets is two entries, one in each.
+        return all.filter { seen.insert($0.queueID).inserted }
     }
 
     /// Another pass of a looping set after its current last item: the loop transition (from the last song back

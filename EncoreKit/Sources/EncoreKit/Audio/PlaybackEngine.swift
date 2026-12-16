@@ -15,7 +15,9 @@ import Observation
 public final class PlaybackEngine {
     // MARK: Published state
 
-    public private(set) var package: EncorePackage?
+    public private(set) var package: EncorePackage? { didSet { queuePlan = nil } }
+    /// The night's order, worked out once per plan (screens ask for it many times a second).
+    @ObservationIgnored private var queuePlan: [MixSchedule.Item]?
     /// The live timeline (the plan, re-flowed after skips and pauses never change it: the clock just stops).
     public private(set) var timeline: [MixSchedule.Item] = []
     public private(set) var mixTime: Double = 0
@@ -321,7 +323,7 @@ public final class PlaybackEngine {
                 let resumeAt = mixTime
                 stop()
                 let delta = resumeAt - item.start
-                timeline = Array(timeline[..<index]) + [item.shifted(by: delta)] + timeline[(index + 1)...].map { shiftedKeepingSkip($0, by: delta) }
+                timeline = history(Array(timeline[..<index]), before: item.start + delta) + [item.shifted(by: delta)] + timeline[(index + 1)...].map { shiftedKeepingSkip($0, by: delta) }
                 mixTime = resumeAt
                 handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < resumeAt }.map(\.id))
             }
@@ -391,13 +393,27 @@ public final class PlaybackEngine {
         scheduled.subtract(oldIDs)
         invalidateRenders(oldIDs.union([head.id]))
         handoverItemIDs.subtract(oldIDs)
-        timeline = Array(timeline[..<index]) + moved
+        timeline = history(Array(timeline[..<index]), before: head.start) + moved
         handledHolds = Set(timeline.filter { ($0.holdAt ?? .infinity) < now }.map(\.id))
         if playing != nil {
             handoverItemIDs.insert(head.id)
             handoverFades[head.id] = crossfade
         }
         fillSchedule()
+    }
+
+    /// Songs heard before, moved back so they still end before the song that's on now starts (a seek moves its start
+    /// back in time; without this an old song would look like the next one). Anything of theirs still fading stops.
+    private func history(_ items: [MixSchedule.Item], before start: Double) -> [MixSchedule.Item] {
+        guard let last = items.map(\.end).max(), last > start else { return items }
+        let ids = Set(items.map(\.id)), now = currentMixTime()
+        for deck in decks where deck.ramp == nil && deck.pieceStart <= now {
+            if let id = deck.itemID, ids.contains(id) {
+                deck.itemID = id + "#replaced"
+                deck.ramp = Ramp(startTime: now, duration: 0.05, from: deck.mixer.outputVolume, to: 0, equalPower: false)
+            }
+        }
+        return items.map { shiftedKeepingSkip($0, by: start - last) }
     }
 
     /// Shifted on the mix clock; a skipped item stays skipped (its id changes with its start).
@@ -1261,7 +1277,8 @@ public final class PlaybackEngine {
     // MARK: Emergency Skip (B5)
 
     /// Plans a skip to `trackID` (it doesn't start until `confirmSkip()`).
-    public func planSkip(to trackID: String, timing: SkipTiming) -> SkipPlan? {
+    /// `inSet`: which set's entry of the song, when it's planned in more than one (nil: the current set's, else the first).
+    public func planSkip(to trackID: String, timing: SkipTiming, inSet setID: String? = nil) -> SkipPlan? {
         guard let manifest, let current = currentItem else { return nil }
         // Inside a moment (e.g. a pre-cut performance with no beat grid): emergency stop, B5:
         // fade the moment out over 2 s, then start the target at its best vocal-free entry.
@@ -1275,7 +1292,7 @@ public final class PlaybackEngine {
                             reason: "Fades the moment out over 2 s, then starts the song.")
         }
         return try? skipPlanner.plan(manifest: manifest, from: current.trackID, at: current.trackPosition(atMixTime: mixTime),
-                                     to: trackID, timing: timing, landing: plannedEntry(for: trackID, preferring: current.setID))
+                                     to: trackID, timing: timing, landing: plannedEntry(for: trackID, preferring: setID ?? current.setID))
     }
 
     /// Where `trackID` is planned to come in, in its set (the transition's in_bar, or play_from for a set's first
@@ -1289,13 +1306,22 @@ public final class PlaybackEngine {
         return EntryCue(rank: 0, bar: track.beatgrid.bar(at: time + 0.001), time: time, label: "Planned start", vocalFree: false)
     }
 
-    public func confirmSkip(_ plan: SkipPlan) {
+    /// When a skip planned at a spot in the playing song happens on the mix clock: sections cut out of the song don't
+    /// count, and it's never after the song is over.
+    private func skipMixTime(_ plan: SkipPlan, in current: MixSchedule.Item) -> Double {
+        var position = plan.startTime
+        if let cut = current.cuts.first(where: { position > $0.from && position < $0.to }) { position = cut.to }
+        let time = current.mixTime(ofTrackPosition: position) ?? current.start + (plan.startTime - current.trackFrom)
+        return max(mixTime, min(time, current.end - 0.3))
+    }
+
+    public func confirmSkip(_ plan: SkipPlan, inSet setID: String? = nil) {
         guard let current = currentItem else { return }
         pendingSkip = plan
-        pendingSkipAt = current.start + (plan.startTime - current.trackFrom)
+        pendingSkipAt = skipMixTime(plan, in: current)
         pendingSetID = nil
         // Skipping into a song from another set moves the night into that set.
-        pendingSkipSetID = manifest?.setID(forTrack: plan.toTrackID, preferring: current.setID)
+        pendingSkipSetID = manifest?.setID(forTrack: plan.toTrackID, preferring: setID ?? current.setID)
         prefetchInstrumental(for: plan)
     }
 
@@ -1611,7 +1637,24 @@ public final class PlaybackEngine {
 
     public var nextItem: MixSchedule.Item? {
         guard let current = currentItem else { return timeline.first }
-        return timeline.first { $0.start > current.start && !skippedItemIDs.contains($0.id) }
+        // Never one that's over: a seek moves the playing song's start back past songs heard before it.
+        return timeline.filter { $0.start > current.start && $0.end > mixTime && $0.id != current.id && !skippedItemIDs.contains($0.id) }
+            .min { $0.start < $1.start }
+    }
+
+    /// The queue as planned: every song and moment of the night in order, set after set. The order and numbers never
+    /// change while it plays (skips, seeks, loops and set changes only move which one is current).
+    public var queueItems: [MixSchedule.Item] {
+        guard let manifest, let current = currentItem else { return [] }
+        let planned = queuePlan ?? MixSchedule.nightOrder(manifest)
+        queuePlan = planned
+        var items = planned
+        // Playing something that was just taken out of the plan: show it before what comes next.
+        if !items.contains(where: { $0.queueID == current.queueID }) {
+            let next = nextItem.flatMap { n in items.firstIndex { $0.queueID == n.queueID } }
+            items.insert(current, at: next ?? 0)
+        }
+        return items
     }
 
     public var currentTrack: Track? { currentItem.flatMap { item in manifest?.displayTrack(for: item.momentID ?? item.trackID) } }

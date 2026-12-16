@@ -37,6 +37,20 @@ public final class RemoteClient: @unchecked Sendable {
     private var shouldReconnect = false
     private var reconnectAttempt = 0
     private var reconnectWorkItem: DispatchWorkItem?
+    /// The Mac answered on the current connection / at least once since `connect` (so the code is right).
+    private var heardOnThisConnection = false
+    private var letInOnThisConnection = false
+    private var heardFromTarget = false
+    private var refusals = 0
+    private var rejectedValue = false
+    private var unansweredValue = 0
+
+    /// Attempts since `connect` where the Mac never answered (a wrong code over two links at once stalls like this
+    /// instead of being reported as refused).
+    public var unansweredAttempts: Int { queue.sync { unansweredValue } }
+
+    /// The Mac is there but refuses the connection: the pairing code is missing or wrong. Stops retrying.
+    public var pairingRejected: Bool { queue.sync { rejectedValue } }
 
     private var stateValue: RemoteConnectionState = .disconnected
     private var queuedCommands: [ClientCommand] = []
@@ -119,6 +133,10 @@ public final class RemoteClient: @unchecked Sendable {
             self.currentTarget = endpoint
             self.deviceName = deviceName
             self.pairingCode = pairingCode
+            self.heardFromTarget = false
+            self.refusals = 0
+            self.rejectedValue = false
+            self.unansweredValue = 0
             self.shouldReconnect = true
             self.reconnectAttempt = 0
             self.openConnection(to: endpoint)
@@ -299,26 +317,35 @@ public final class RemoteClient: @unchecked Sendable {
         decoder = RemoteFraming.FrameDecoder()
         stateValue = reconnectAttempt == 0 ? .connecting : .reconnecting(attempt: reconnectAttempt)
 
+        heardOnThisConnection = false
         let params = RemoteTLS.makeParameters(pairingCode: pairingCode)
         let conn = NWConnection(to: endpoint, using: params)
         connection = conn
 
+        letInOnThisConnection = false
         conn.stateUpdateHandler = { [weak self] state in
             guard let self, self.connection === conn else { return }
+            Self.log("\(state) via \(conn.currentPath?.availableInterfaces.map(\.name).joined(separator: ",") ?? "-")")
             switch state {
             case .ready:
-                self.reconnectAttempt = 0
-                self.stateValue = .connected
+                self.letInOnThisConnection = true
+                // Not "connected" until the Mac answers: without the right code it hangs up right after this.
                 self.transmit(.hello(deviceName: self.deviceName, pairingCode: self.pairingCode), over: conn)
-                self.flushQueuedCommands(over: conn)
                 self.receiveLoop(for: conn)
             case .waiting(let error):
+                if case .tls = error, !self.heardFromTarget { self.rejectPairing(); return }
                 self.stateValue = .failed(error.localizedDescription)
                 if let waiter = self.syncWaiter {
                     self.syncWaiter = nil
                     waiter.resume(throwing: RemoteSyncError.disconnected)
                 }
             case .failed(let error):
+                if case .tls = error, !self.heardFromTarget { self.rejectPairing(); return }
+                // Let in, then hung up on without a word, twice: the code, not the network.
+                if self.letInOnThisConnection, !self.heardFromTarget {
+                    self.refusals += 1
+                    if self.refusals >= 2 { self.rejectPairing(); return }
+                }
                 self.stateValue = .failed(error.localizedDescription)
                 if let waiter = self.syncWaiter {
                     self.syncWaiter = nil
@@ -341,6 +368,49 @@ public final class RemoteClient: @unchecked Sendable {
         }
 
         conn.start(queue: queue)
+        // A Mac that moved or a stale Bonjour record can leave an attempt hanging: give up after 4 s and try afresh.
+        queue.asyncAfter(deadline: .now() + 4) { [weak self, weak conn] in
+            guard let self, let conn, self.connection === conn, !self.heardOnThisConnection else { return }
+            self.unansweredValue += 1
+            conn.cancel()
+        }
+    }
+
+    /// Back in the app, or the network changed: try now instead of waiting out the backoff.
+    public func retryNow() {
+        queue.async { [weak self] in
+            guard let self, self.shouldReconnect, let target = self.currentTarget, self.stateValue != .connected else { return }
+            self.reconnectAttempt = 0
+            self.openConnection(to: target)
+        }
+    }
+
+    private func heardFromMac(over conn: NWConnection) {
+        guard !heardOnThisConnection else { return }
+        heardOnThisConnection = true
+        heardFromTarget = true
+        refusals = 0
+        reconnectAttempt = 0
+        stateValue = .connected
+        flushQueuedCommands(over: conn)
+    }
+
+    /// Set ENCORE_NETLOG=1 (devicectl --environment-variables) to see each connection step. Never logs codes.
+    static func log(_ text: String) {
+        if ProcessInfo.processInfo.environment["ENCORE_NETLOG"] != nil { FileHandle.standardError.write(Data("[net] \(text)\n".utf8)) }
+    }
+
+    private func rejectPairing() {
+        rejectedValue = true
+        shouldReconnect = false
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        queuedCommands.removeAll()
+        let old = connection
+        connection = nil
+        old?.cancel()
+        stateValue = .failed("Needs the Mac's pairing code")
+        if let waiter = syncWaiter { syncWaiter = nil; waiter.resume(throwing: RemoteSyncError.disconnected) }
     }
 
     private func transmit(_ command: ClientCommand, over conn: NWConnection) {
@@ -365,6 +435,7 @@ public final class RemoteClient: @unchecked Sendable {
                 do {
                     let frames = try self.decoder.append(data)
                     for frame in frames {
+                        self.heardFromMac(over: conn)
                         let envelope = try RemoteFraming.decode(RemoteEnvelope<ServerMessage>.self, from: frame)
                         self.handle(envelope.payload)
                     }
@@ -375,6 +446,11 @@ public final class RemoteClient: @unchecked Sendable {
             }
 
             if isComplete || error != nil {
+                // Hung up without a word, twice: it's the pairing code, not the network.
+                if !self.heardOnThisConnection, !self.heardFromTarget {
+                    self.refusals += 1
+                    if self.refusals >= 2 { self.rejectPairing(); return }
+                }
                 conn.cancel()
                 return
             }

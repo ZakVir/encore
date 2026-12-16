@@ -31,15 +31,20 @@ struct QueueView: View {
     let onAirPlay: () -> Void
     let onCloseQueue: () -> Void
 
+    @Environment(\.verticalSizeClass) private var heightClass
+
     var body: some View {
         ZStack {
             ArtMeshBackground(url: currentArtURL)
 
             VStack(spacing: 0) {
-                currentHeader
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 18)
+                // Sideways there's little height: the highlighted row already shows what's playing.
+                if heightClass != .compact {
+                    currentHeader
+                        .padding(.horizontal, 24)
+                        .padding(.top, 24)
+                        .padding(.bottom, 18)
+                }
 
                 HStack(alignment: .firstTextBaseline) {
                     Text("Queue")
@@ -82,7 +87,7 @@ struct QueueView: View {
                 utilityRow
                     .padding(.horizontal, 48)
                     .padding(.top, 10)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, heightClass == .compact ? 4 : 24)
             }
         }
         .preferredColorScheme(.dark)

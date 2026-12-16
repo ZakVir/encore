@@ -31,7 +31,8 @@ struct DebugScreens: View {
                 isMicOn: false,
                 onPlayPause: {},
                 onMicToggle: {},
-                onSkip: {}
+                onSkip: {},
+                volume: .constant(0.68)
             )
         case "iNP3":
             MixTransitionView(
@@ -50,7 +51,8 @@ struct DebugScreens: View {
                 isMicOn: false,
                 onPlayPause: {},
                 onMicToggle: {},
-                onSkip: {}
+                onSkip: {},
+                volume: .constant(0.68)
             )
         case "iNP4":
             MixTransitionView(
@@ -69,7 +71,8 @@ struct DebugScreens: View {
                 isMicOn: false,
                 onPlayPause: {},
                 onMicToggle: {},
-                onSkip: {}
+                onSkip: {},
+                volume: .constant(0.68)
             )
         case "iT1":
             miniPlayerHost(phase: .countdown, secondsRemaining: 42, barPosition: 0)

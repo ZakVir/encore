@@ -281,8 +281,7 @@ struct TonightView: View {
             : (engine.totalDuration > 0 ? engine.totalDuration : MixSchedule(manifest: manifest).totalDuration)
         let trackCount = manifest.tracks.count
 
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 16) {
+        let title =
                 VStack(alignment: .leading, spacing: 6) {
                     Text(manifest.event.name)
                         .font(.title.bold())
@@ -299,9 +298,7 @@ struct TonightView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 }
-
-                Spacer(minLength: 16)
-
+        let buttons =
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         Button {
@@ -342,6 +339,23 @@ struct TonightView: View {
                         .help("Add a song to the party (⇧⌘A)")
                         .accessibilityLabel("Add Song")
                     }
+                }
+
+        return VStack(alignment: .leading, spacing: 18) {
+            // Side by side when there's room; the buttons drop under the title in a narrow window.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    title.fixedSize()
+                    Spacer(minLength: 16)
+                    buttons.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    title
+                    buttons.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    title
+                    buttons.labelStyle(.iconOnly)
                 }
             }
 

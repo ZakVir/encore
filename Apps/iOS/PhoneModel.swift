@@ -36,8 +36,94 @@ final class PhoneModel {
         set { UserDefaults.standard.set(newValue, forKey: "remote.lastHost") }
     }
     /// The Mac's 6-digit code, kept in the Keychain.
+    /// Codes are kept per Mac (each Mac has its own); this one is the code saved by earlier versions or a launch argument.
     var pairingCode: String = KeychainStore.string(for: "phone-pairing-code") ?? "" {
         didSet { KeychainStore.set(pairingCode, for: "phone-pairing-code") }
+    }
+
+    /// Asks for a Mac's pairing code (first time, or when the saved one is refused).
+    struct PairingRequest: Identifiable, Equatable { var id: String { macName }; let macName: String; let wrongCode: Bool }
+    var pairingRequest: PairingRequest?
+
+    /// Codes to try for a Mac, best first: the one that worked for it, then ones that worked elsewhere (it may be the
+    /// same Mac under another name or address).
+    private func codes(for mac: String) -> [String] {
+        var seen = Set<String>()
+        return [KeychainStore.string(for: "phone-pairing-code." + mac), pairingCode, KeychainStore.string(for: "phone-pairing-code." + lastMacHost)]
+            .compactMap { $0 }.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private struct Attempt { let macName: String; let endpoint: NWEndpoint?; let host: String?; var codes: [String]; let typed: Bool }
+    @ObservationIgnored private var attempt: Attempt?
+
+    /// The code typed in the pairing sheet. It's saved only once the Mac accepts it.
+    func pair(with macName: String, code: String) {
+        pairingRequest = nil
+        if let mac = discoveredMacs.first(where: { $0.name == macName }) {
+            begin(Attempt(macName: macName, endpoint: mac.endpoint, host: nil, codes: [code], typed: true))
+        } else {
+            begin(Attempt(macName: macName, endpoint: nil, host: macName, codes: [code], typed: true))
+        }
+    }
+
+    private func begin(_ new: Attempt) {
+        engine.pause()
+        mode = .remote
+        wantsRemote = true
+        if new.codes.first != nil { pairingRequest = nil }
+        UserDefaults.standard.set(true, forKey: "remote.wanted")
+        guard let code = new.codes.first else {
+            wantsRemote = false // ask once, not every time the list of Macs refreshes
+            pairingRequest = PairingRequest(macName: new.macName, wrongCode: new.typed)
+            return
+        }
+        attempt = new
+        connectedMacName = new.macName
+        if let endpoint = new.endpoint {
+            lastMacName = new.macName
+            remote.connect(to: endpoint, deviceName: UIDevice.current.name, pairingCode: code)
+        } else if let host = new.host {
+            lastMacName = nil // joined by IP: go back to this address
+            lastMacHost = host
+            let parts = host.split(separator: ":")
+            remote.connect(host: String(parts.first ?? ""), port: parts.count > 1 ? UInt16(parts[1]) ?? 52_100 : 52_100,
+                           deviceName: UIDevice.current.name, pairingCode: code)
+        }
+    }
+
+    /// Once a second: keep a code that worked; move on from one that didn't; ask when none is left.
+    private func followAttempt() {
+        guard var current = attempt else { return }
+        if connection == .connected {
+            KeychainStore.set(current.codes[0], for: "phone-pairing-code." + current.macName)
+            if pairingCode != current.codes[0] { pairingCode = current.codes[0] }
+            attempt = nil
+            pairingRequest = nil
+            return
+        }
+        // A lone, proven code gets longer: the Mac may just be asleep or restarting.
+        let proven = KeychainStore.string(for: "phone-pairing-code." + current.macName) == current.codes[0] && current.codes.count == 1
+        guard remote.pairingRejected || remote.unansweredAttempts >= (proven ? 4 : 1) else { return }
+        current.codes.removeFirst()
+        if current.codes.isEmpty {
+            attempt = nil
+            remote.disconnect()
+            connectedMacName = nil
+            wantsRemote = false
+            pairingRequest = PairingRequest(macName: current.macName, wrongCode: true)
+        } else {
+            begin(current)
+        }
+    }
+
+    /// The Mac used last, so Remote goes back to it and not just to the first one found.
+    private var lastMacName: String? {
+        get { UserDefaults.standard.string(forKey: "remote.lastMacName") }
+        set { UserDefaults.standard.set(newValue, forKey: "remote.lastMacName") }
+    }
+    private func preferredMac(in macs: [DiscoveredMac]) -> DiscoveredMac? {
+        if let lastMacName { return macs.first { $0.name == lastMacName } }
+        return macs.count == 1 ? macs[0] : nil
     }
 
     // Remote mirror (from the Mac's `state` messages).
@@ -73,11 +159,13 @@ final class PhoneModel {
         try? AVAudioSession.sharedInstance().setActive(true)
         system = PhoneSystemIntegration(model: self)
         watch = WatchBridge(model: self)
+        // Last used as a remote: go straight back to that Mac.
+        if UserDefaults.standard.bool(forKey: "remote.wanted") { chooseRemote() }
         listeners.append(Task { [weak self] in
             guard let self else { return }
             for await macs in remote.discoveredMacs {
                 self.discoveredMacs = macs
-                if self.wantsRemote, self.connection != .connected, self.connectedMacName == nil, let mac = macs.first {
+                if self.wantsRemote, self.connection != .connected, self.connectedMacName == nil, let mac = self.preferredMac(in: macs) {
                     self.connect(to: mac)
                 }
             }
@@ -89,6 +177,7 @@ final class PhoneModel {
         listeners.append(Task { [weak self] in
             while !Task.isCancelled {
                 if let self { self.connection = self.remote.connectionState
+                    self.followAttempt()
                     if self.connection == .connected { self.remote.sendPing() } }
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -258,6 +347,30 @@ final class PhoneModel {
     var upcomingQueue: [Track] { upcomingQueueEntries.map(\.track) }
 
     /// What's coming, each song with the set it plays in (nil unless the event has sets).
+    @ObservationIgnored private var nightCache: (manifest: Manifest, items: [MixSchedule.Item])?
+    private func nightOrder(_ manifest: Manifest) -> [MixSchedule.Item] {
+        if let nightCache, nightCache.manifest == manifest { return nightCache.items }
+        let items = MixSchedule.nightOrder(manifest)
+        nightCache = (manifest, items)
+        return items
+    }
+
+    /// The playing entry: in the set that's on, when a song is planned in more than one.
+    private func nowIndex(in items: [MixSchedule.Item], id: String) -> Int? {
+        func matches(_ i: MixSchedule.Item) -> Bool { (i.momentID ?? i.trackID) == id || i.trackID == id }
+        return items.firstIndex { matches($0) && $0.setID == currentSetID } ?? items.firstIndex(where: matches)
+    }
+
+    /// Songs and moments before the one playing, in the night's order.
+    var playedQueueEntries: [QueueEntry] {
+        guard let manifest, let now = nowTrack else { return [] }
+        let items = nightOrder(manifest)
+        guard let index = nowIndex(in: items, id: now.id) else { return [] }
+        return items[..<index].compactMap { item in
+            manifest.displayTrack(for: item.momentID ?? item.trackID).map { QueueEntry(track: $0, setID: manifest.hasSets ? item.setID : nil) }
+        }
+    }
+
     var upcomingQueueEntries: [QueueEntry] {
         guard let manifest else { return [] }
         let withSets = manifest.hasSets
@@ -268,15 +381,19 @@ final class PhoneModel {
                     manifest.tracks[id].map { QueueEntry(track: $0, setID: withSets ? manifest.setID(forTrack: id) : nil) }
                 }
             }
-            return engine.timeline.filter { $0.start > current.start && $0.momentID == nil && !engine.skippedItemIDs.contains($0.id) }
-                .compactMap { item in manifest.tracks[item.trackID].map { QueueEntry(track: $0, setID: withSets ? item.setID : nil) } }
+            // The planned order (never the clock's: seeking moves start times around).
+            let items = engine.queueItems
+            let now = items.firstIndex { $0.queueID == current.queueID } ?? -1
+            return items[(now + 1)...].compactMap { item in
+                manifest.displayTrack(for: item.momentID ?? item.trackID).map { QueueEntry(track: $0, setID: withSets ? item.setID : nil) }
+            }
         }
-        // Remote: follow the schedule (moments included), as the Mac does. With sets, from the set that's playing.
-        let items = (withSets ? MixSchedule(manifest: manifest, setID: currentSetID) : MixSchedule(manifest: manifest)).items
+        // Remote: the night's planned order (moments included), the same list the Mac shows.
+let items = nightOrder(manifest)
         func entry(_ item: MixSchedule.Item) -> QueueEntry? {
             manifest.displayTrack(for: item.momentID ?? item.trackID).map { QueueEntry(track: $0, setID: withSets ? item.setID : nil) }
         }
-        guard let id = remoteNowID, let index = items.firstIndex(where: { ($0.momentID ?? $0.trackID) == id || $0.trackID == id }) else {
+        guard let id = remoteNowID, let index = nowIndex(in: items, id: id) else {
             return items.compactMap(entry)
         }
         return items[(index + 1)...].compactMap(entry)
@@ -473,22 +590,12 @@ final class PhoneModel {
     func startBrowsing() { remote.startBrowsing() }
 
     func connect(to mac: DiscoveredMac) {
-        engine.pause()
-        mode = .remote
-        connectedMacName = mac.name
-        remote.connect(to: mac.endpoint, deviceName: UIDevice.current.name, pairingCode: pairingCode.isEmpty ? nil : pairingCode)
+        begin(Attempt(macName: mac.name, endpoint: mac.endpoint, host: nil, codes: codes(for: mac.name), typed: false))
     }
 
     /// The manual fallback: "Connect by IP".
-    func connect(host: String, port: UInt16 = 52_100) {
-        engine.pause()
-        mode = .remote
-        connectedMacName = host
-        lastMacHost = host
-        let parts = host.split(separator: ":")
-        let address = String(parts.first ?? "")
-        let explicitPort = parts.count > 1 ? UInt16(parts[1]) ?? port : port
-        remote.connect(host: address, port: explicitPort, deviceName: UIDevice.current.name, pairingCode: pairingCode.isEmpty ? nil : pairingCode)
+    func connect(host: String) {
+        begin(Attempt(macName: host, endpoint: nil, host: host, codes: codes(for: host), typed: false))
     }
 
     private(set) var syncProgress: Double?
@@ -514,8 +621,16 @@ final class PhoneModel {
         wantsRemote = true
         mode = .remote
         startBrowsing()
-        if let mac = discoveredMacs.first { connect(to: mac) }
-        else if !lastMacHost.isEmpty { connect(host: lastMacHost) }
+        UserDefaults.standard.set(true, forKey: "remote.wanted")
+        if let mac = preferredMac(in: discoveredMacs) { connect(to: mac) }
+        else if lastMacName == nil, !lastMacHost.isEmpty { connect(host: lastMacHost) }
+    }
+
+    /// Opening the app or coming back to it: rejoin the Mac used last, without a tap.
+    func appBecameActive() {
+        guard UserDefaults.standard.bool(forKey: "remote.wanted"), connection != .connected, pairingRequest == nil else { return }
+        startBrowsing() // iOS stops browsing in the background
+        if connectedMacName == nil { chooseRemote() } else { remote.retryNow() }
     }
 
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
@@ -542,7 +657,9 @@ final class PhoneModel {
     }
 
     func disconnect() {
+        attempt = nil
         wantsRemote = false
+        UserDefaults.standard.set(false, forKey: "remote.wanted")
         remote.disconnect()
         mode = .local
         connectedMacName = nil

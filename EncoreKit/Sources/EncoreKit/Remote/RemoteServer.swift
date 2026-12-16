@@ -162,6 +162,7 @@ public final class RemoteServer: @unchecked Sendable {
         sessions[session.id] = session
 
         connection.stateUpdateHandler = { [weak self] state in
+            RemoteClient.log("server: \(state) from \(connection.endpoint)")
             guard let self else { return }
             switch state {
             case .failed, .cancelled:

@@ -90,21 +90,33 @@ struct StudioView: View {
                     studioBackground
                         .ignoresSafeArea()
 
-                    HStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 20) {
-                            if manifest.hasSets { setPickerRow(manifest: manifest) }
-                            deckHeaderRow
-                            dualWaveformSection
-                            timelineSection(manifest: manifest, schedule: schedule)
-                        }
-                        .padding(.leading, 28)
-                        .padding(.vertical, 20)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    GeometryReader { geo in
+                        let sidebar = StudioLayout.sidebar(for: geo.size.width)
+                        HStack(spacing: 16) {
+                            ScrollView(.vertical) {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    if manifest.hasSets { setPickerRow(manifest: manifest) }
+                                    deckHeaderRow
+                                    dualWaveformSection
+                                    timelineSection(manifest: manifest, schedule: schedule)
+                                }
+                                .padding(.leading, sidebar == nil ? 16 : 28)
+                                .padding(.trailing, sidebar == nil ? 16 : 0)
+                                .padding(.top, 20)
+                                // Room to scroll everything clear of the floating transition card.
+                                .padding(.bottom, StudioLayout.cardRoom)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .scrollIndicators(.automatic)
 
-                        upNextSidebar(schedule: schedule)
-                            .frame(width: 340)
-                            .padding(.vertical, 12)
-                            .padding(.trailing, 12)
+                            if let sidebar {
+                                upNextSidebar(schedule: schedule)
+                                    .frame(width: sidebar)
+                                    .padding(.vertical, 12)
+                                    .padding(.trailing, 12)
+                            }
+                        }
                     }
                 }
                 .task(id: "\(activeTrack?.id ?? "")-\(nextTrack?.id ?? "")") {
@@ -838,6 +850,15 @@ private struct SongDraggable: ViewModifier {
             content
         }
     }
+}
+
+/// Studio's sizes, worked out from the window (shared with the cards StudioEditor floats over it).
+enum StudioLayout {
+    static let cardRoom: CGFloat = 270
+    /// The song list's width; nil when the window is too narrow to keep it beside the timeline.
+    static func sidebar(for width: CGFloat) -> CGFloat? { width >= 900 ? min(380, max(260, width * 0.26)) : nil }
+    /// Space the floating cards leave on the right.
+    static func cardTrailing(for width: CGFloat) -> CGFloat { sidebar(for: width).map { $0 + 36 } ?? 16 }
 }
 
 private struct DualWaveformCanvas: View {
