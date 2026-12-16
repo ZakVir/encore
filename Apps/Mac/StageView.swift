@@ -177,7 +177,18 @@ struct StageView: View {
                             onPrevious: { engine.previousTrack() },
                             transitionOptions: engine.changeableTransition == nil ? [] : PlaybackEngine.liveTechniques,
                             onChooseTransition: { engine.changeUpcomingTransition(to: $0) },
-                            onMoveMixStart: engine.changeableTransition == nil ? nil : { engine.moveUpcomingTransition(toTrackTime: $0) })
+                            onMoveMixStart: engine.changeableTransition == nil ? nil : { engine.moveUpcomingTransition(toTrackTime: $0) },
+                            playFromFraction: (engine.currentItem?.trackFrom ?? 0) / max(now.duration, 1),
+                            upNextEntry: engine.upcomingEntryTime,
+                            onMoveEntry: engine.changeableTransition == nil ? nil : { engine.moveUpcomingEntry(toTrackTime: $0) },
+                            moveWarning: { edge in
+                                guard let t = engine.changeableTransition else { return nil }
+                                return TransitionMove.warning(t, edge, outgoingTitle: manifest.tracks[t.from]?.title ?? "the playing song",
+                                                              incomingTitle: manifest.tracks[t.to]?.title ?? "the next song")
+                            },
+                            undoLabel: engine.changeableTransition != nil && engine.transitionUndo.last?.before.id == engine.changeableTransition?.id
+                                ? engine.transitionUndo.last?.label : nil,
+                            onUndo: { engine.undoTransitionEdit() })
     }
 
     private func queueView(manifest: Manifest, now: Track) -> some View {

@@ -30,6 +30,8 @@ struct StudioEditor: View {
     @State private var showSetInspector = false
     /// The playlist song open in the song editor.
     @State private var editingTrackID: String?
+    @State private var pendingMove: PendingMove?
+    private struct PendingMove: Identifiable { let id = UUID(); let transitionID: String; let edge: TransitionMove.Edge; let time: Double; let warning: String }
 
     @State private var droppedFiles: [URL]?
     private struct FileDrop: Identifiable { let id = UUID(); let urls: [URL] }
@@ -46,7 +48,8 @@ struct StudioEditor: View {
         StudioView(party: currentParty, onSelectTransition: { selectedTransitionID = $0 },
                    selectedSetID: $selectedSetID, onMoveSong: { moveSong($0, to: $1) },
                    onEditSong: { editingTrackID = $0 }, onReorderSong: { reorderSong($0, by: $1) },
-                   onPlaceSong: { placeSong($0, before: $1) }, onDropFiles: { droppedFiles = $0 })
+                   onPlaceSong: { placeSong($0, before: $1) }, onDropFiles: { droppedFiles = $0 },
+                   onMoveTransition: { requestTransitionMove($0, $1, $2) })
             .sheet(item: droppedBinding) { drop in
                 if let manifest {
                     AddFilesToSetSheet(files: drop.urls, manifest: manifest, preferredSetID: selectedSetIndex.map { manifest.sets[$0].id },
@@ -131,6 +134,13 @@ struct StudioEditor: View {
                 guard let request else { return }
                 handle(request)
                 model.studioRequest = nil
+            }
+            .alert("Move this transition?", isPresented: Binding(get: { pendingMove != nil }, set: { if !$0 { pendingMove = nil } }),
+                   presenting: pendingMove) { move in
+                Button("Move Anyway") { moveTransition(move.transitionID, move.edge, move.time) }
+                Button("Cancel", role: .cancel) {}
+            } message: { move in
+                Text(move.warning)
             }
             .alert(notice?.title ?? "Studio", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("OK") { notice = nil }
@@ -732,6 +742,39 @@ struct StudioEditor: View {
         guard !lines.isEmpty else { return }
         notice = StudioNotice(title: "Set Transition Cleared",
                               message: "These no longer connect the right songs, so they were cleared. Open Set Settings to make new ones.\n\n" + lines.joined(separator: "\n"))
+    }
+
+    /// A dragged mix start or entry: asks first if effects are baked into that song's audio, else moves it.
+    private func requestTransitionMove(_ id: String, _ edge: TransitionMove.Edge, _ time: Double) {
+        guard let manifest, let t = manifest.transition(id: id) else { return }
+        if let warning = TransitionMove.warning(t, edge, outgoingTitle: manifest.tracks[t.from]?.title ?? "the first song",
+                                                incomingTitle: manifest.tracks[t.to]?.title ?? "the next song") {
+            pendingMove = PendingMove(transitionID: id, edge: edge, time: time, warning: warning)
+        } else {
+            moveTransition(id, edge, time)
+        }
+    }
+
+    /// Snaps the edge to the nearest phrase (shortening the blend if needed) and commits it, so Undo puts it back.
+    private func moveTransition(_ id: String, _ edge: TransitionMove.Edge, _ time: Double) {
+        guard var updated = manifest, let index = updated.transitions.firstIndex(where: { $0.id == id }) else { return }
+        let t = updated.transitions[index]
+        guard !t.locked else { notice = lockedNotice; return }
+        guard let out = updated.tracks[t.from], let inc = updated.tracks[t.to] else { return }
+        // The song playing right now can't mix before the playhead.
+        var notBefore: Double?
+        if edge == .start, model.engine.package?.url == party.url, model.engine.currentItem?.trackID == t.from {
+            if let status = model.engine.transitionStatus, status.transition.id == id, status.progress > 0 { return }
+            notBefore = model.engine.trackPosition + 6
+        }
+        guard let result = TransitionMove.moved(t, edge, toTrackTime: time, outgoing: out, incoming: inc, notBefore: notBefore) else {
+            notice = StudioNotice(title: "Studio", message: "There's no phrase there where this mix fits.")
+            return
+        }
+        guard result.transition != t else { return }
+        updated.transitions[index] = result.transition
+        selectedTransitionID = id
+        commit(updated)
     }
 
     private func commit(_ updated: Manifest) {

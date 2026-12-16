@@ -211,9 +211,16 @@ public struct Transition: Codable, Sendable, Equatable, Identifiable {
     public var locked: Bool
     public var segmentID: String?
     public var dirty: Bool
+    /// Which tracks' rendered audio has this transition's effects baked in ("outgoing", "incoming"). Moving the
+    /// matching bar strands those effects, so the app warns first.
+    public var bakedInto: [String]?
+
+    public var bakedIntoOutgoing: Bool { bakedInto?.contains("outgoing") ?? false }
+    public var bakedIntoIncoming: Bool { bakedInto?.contains("incoming") ?? false }
 
     enum CodingKeys: String, CodingKey {
         case id, from, to, technique, automation, stems, reason, qc, locked, dirty
+        case bakedInto = "baked_into"
         case outBar = "out_bar"
         case inBar = "in_bar"
         case lengthBars = "length_bars"

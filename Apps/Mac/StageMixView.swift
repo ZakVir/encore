@@ -75,7 +75,39 @@ struct StageMixView: View {
     var onChooseTransition: (Technique) -> Void = { _ in }
     /// Dragging the yellow mix-start marker: a time in the song (seconds); nil when the mix can't move any more.
     var onMoveMixStart: ((Double) -> Void)?
+    /// Where the playing song started from (0…1 of its file); the part before it is dimmed (never played).
+    var playFromFraction: Double = 0
+    /// Where the next song comes in (seconds into its file), and moving it; nil when it can't move.
+    var upNextEntry: Double?
+    var onMoveEntry: ((Double) -> Void)?
+    /// A reason to confirm before moving the mix start or the entry (effects baked into the audio, a tease).
+    var moveWarning: (TransitionMove.Edge) -> String? = { _ in nil }
+    /// The last live transition edit that can be undone ("Mix Start", "Comes In", "Style").
+    var undoLabel: String?
+    var onUndo: () -> Void = {}
     @State private var markerDrag: Double?
+    @State private var entryDrag: Double?
+    @State private var pendingMove: PendingMove?
+
+    private struct PendingMove: Identifiable {
+        let id = UUID()
+        let edge: TransitionMove.Edge
+        let time: Double
+        let warning: String
+    }
+
+    /// Applies a dropped marker, asking first if moving it would strand baked-in effects.
+    private func requestMove(_ edge: TransitionMove.Edge, time: Double) {
+        if let warning = moveWarning(edge) {
+            pendingMove = PendingMove(edge: edge, time: time, warning: warning)
+        } else {
+            perform(edge, time: time)
+        }
+    }
+
+    private func perform(_ edge: TransitionMove.Edge, time: Double) {
+        if edge == .start { onMoveMixStart?(time) } else { onMoveEntry?(time) }
+    }
 
     private func artURL(_ track: Track?) -> URL? {
         guard let art = track?.art else { return nil }
@@ -107,6 +139,13 @@ struct StageMixView: View {
                     .padding(.vertical, 12)
                     .padding(.trailing, 12)
             }
+        }
+        .alert("Move this transition?", isPresented: Binding(get: { pendingMove != nil }, set: { if !$0 { pendingMove = nil } }),
+               presenting: pendingMove) { move in
+            Button("Move Anyway") { perform(move.edge, time: move.time) }
+            Button("Cancel", role: .cancel) {}
+        } message: { move in
+            Text(move.warning)
         }
         .toolbar {
             // The centre of the toolbar holds the Tonight · Now Playing · Studio switcher.
@@ -197,11 +236,14 @@ struct StageMixView: View {
                 }
 
                 if let upNext {
-                    deckView(
-                        heading: "Up Next",
-                        track: upNext,
-                        style: .upNext
-                    )
+                    VStack(spacing: 10) {
+                        deckView(
+                            heading: "Up Next",
+                            track: upNext,
+                            style: .upNext
+                        )
+                        if let upNextEntry { entryStrip(upNext, entry: upNextEntry) }
+                    }
                 }
             }
 
@@ -280,6 +322,55 @@ struct StageMixView: View {
     private enum DeckArtStyle {
         case nowPlaying
         case upNext
+    }
+
+    /// The next song's length with a marker where it comes in; drag the marker to change it (snaps to a phrase).
+    private func entryStrip(_ track: Track, entry: Double) -> some View {
+        let duration = max(track.duration, 1)
+        let fraction = entryDrag ?? min(max(entry / duration, 0), 1)
+        return VStack(spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.primary.opacity(0.25)).frame(height: 5)
+                    Capsule().fill(.black.opacity(0.45)).frame(width: geo.size.width * fraction, height: 5)
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(.orange)
+                        .frame(width: entryDrag == nil ? 3 : 5, height: entryDrag == nil ? 13 : 18)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                        .offset(x: max(-6, geo.size.width * fraction - 1.5 - 6))
+                        .gesture(onMoveEntry == nil ? nil : DragGesture(minimumDistance: 6)
+                            .onChanged { value in
+                                entryDrag = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                            }
+                            .onEnded { value in
+                                if let f = entryDrag, abs(value.translation.width) >= 8 {
+                                    requestMove(.entry, time: f * duration)
+                                }
+                                entryDrag = nil
+                            })
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(width: 260, height: 18)
+            .help(onMoveEntry == nil ? "Where \(track.title) comes in"
+                  : "Where \(track.title) comes in. Drag to change it; it snaps to the nearest phrase.")
+            .accessibilityLabel("\(track.title) comes in at \((fraction * duration).clockString)")
+
+            HStack(spacing: 8) {
+                Text("Comes in at \((fraction * duration).clockString)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let undoLabel {
+                    Button("Undo \(undoLabel)", action: onUndo)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .help("Put the coming transition back the way it was")
+                }
+            }
+        }
     }
 
     private func deckView(heading: String, track: Track, style: DeckArtStyle) -> some View {
@@ -500,6 +591,13 @@ struct StageMixView: View {
                             .fill(.primary.opacity(0.25))
                             .frame(height: 5)
 
+                        if playFromFraction > 0.002 {
+                            Capsule()
+                                .fill(.black.opacity(0.45))
+                                .frame(width: geo.size.width * min(playFromFraction, 1), height: 5)
+                                .help("Not played: this song comes in at \((playFromFraction * nowPlaying.duration).clockString)")
+                        }
+
                         Capsule()
                             .fill(.primary)
                             .frame(width: geo.size.width * fraction, height: 5)
@@ -511,12 +609,15 @@ struct StageMixView: View {
                             .padding(.horizontal, 6)
                             .contentShape(Rectangle())
                             .offset(x: max(-6, geo.size.width * markerFraction - 1.5 - 6))
-                            .highPriorityGesture(onMoveMixStart == nil ? nil : DragGesture(minimumDistance: 1)
+                            .highPriorityGesture(onMoveMixStart == nil ? nil : DragGesture(minimumDistance: 6)
                                 .onChanged { value in
                                     markerDrag = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
                                 }
-                                .onEnded { _ in
-                                    if let f = markerDrag { onMoveMixStart?(f * nowPlaying.duration) }
+                                .onEnded { value in
+                                    // A nudge of a few points is a slip, not a move.
+                                    if let f = markerDrag, abs(value.translation.width) >= 8 {
+                                        requestMove(.start, time: f * nowPlaying.duration)
+                                    }
                                     markerDrag = nil
                                 })
                             .help(onMoveMixStart == nil ? "Mix starts" : "Mix starts here. Drag to move it; it snaps to the nearest phrase.")

@@ -17,12 +17,16 @@ struct StudioView: View {
     var onPlaceSong: (String, String) -> Void = { _, _ in }
     /// Audio files dropped on Studio.
     var onDropFiles: ([URL]) -> Void = { _ in }
+    /// Dragging the mix start (top lane) or where the next song comes in (bottom lane): transition id, edge, seconds.
+    var onMoveTransition: (String, TransitionMove.Edge, Double) -> Void = { _, _, _ in }
 
     static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "caf", "alac", "mp4"]
 
     @State private var selectedIndex: Int = 0
     /// The playhead in the selected song when the engine isn't playing it (seconds into the file).
     @State private var studioCursor: Double = 0
+    @State private var handleDrag: CGFloat?
+    @State private var entryDragX: CGFloat?
     @State private var dropTargetSetID: String?
     @Environment(AppModel.self) private var model
     @State private var outgoingWaveform: WaveformFile?
@@ -320,6 +324,8 @@ struct StudioView: View {
                             studioCursor = time
                             if selectedIsEngineCurrent { model.engine.seek(toTrackPosition: time) }
                         })
+                    .overlay(alignment: .topLeading) { transitionHandles(width: geo.size.width, height: geo.size.height, duration: duration) }
+                    .coordinateSpace(name: "studioWave")
                 }
                 .frame(height: 96)
                 .help("Click or drag to move the playhead")
@@ -334,6 +340,49 @@ struct StudioView: View {
                 .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Handles on the waveforms: the mix start in the selected song (top) and where the next song comes in (bottom).
+    /// Dragging one moves it; the editor snaps it to a phrase and saves (Undo puts it back).
+    @ViewBuilder
+    private func transitionHandles(width: CGFloat, height: CGFloat, duration: Double) -> some View {
+        if let t = activeTransition, !t.locked, let out = activeTrack, let next = nextTrack,
+           let start = out.time(ofBar: t.outBar), let entry = next.time(ofBar: t.inBar) {
+            let nextDuration = max(next.duration, 1)
+            ZStack(alignment: .topLeading) {
+                handle(x: width * min(start / duration, 1), y: 0, height: height * 0.48,
+                       drag: $handleDrag, edge: .start, width: width, scale: duration, id: t.id,
+                       help: "Mix starts at bar \(t.outBar). Drag to move it; it snaps to a phrase.")
+                // The part of the next song before it comes in never plays.
+                Rectangle()
+                    .fill(.black.opacity(0.25))
+                    .frame(width: width * min((entryDragX.map { $0 / width } ?? entry / nextDuration), 1), height: height * 0.46)
+                    .offset(y: height * 0.52)
+                    .allowsHitTesting(false)
+                handle(x: width * min(entry / nextDuration, 1), y: height * 0.52, height: height * 0.46,
+                       drag: $entryDragX, edge: .entry, width: width, scale: nextDuration, id: t.id,
+                       help: "\(next.title) comes in at bar \(t.inBar). Drag to change it; it snaps to a phrase.")
+            }
+        }
+    }
+
+    private func handle(x: CGFloat, y: CGFloat, height: CGFloat, drag: Binding<CGFloat?>, edge: TransitionMove.Edge,
+                        width: CGFloat, scale: Double, id: String, help: String) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(edge == .start ? Color.yellow : Color.cyan)
+            .frame(width: drag.wrappedValue == nil ? 4 : 6, height: height)
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+            .offset(x: (drag.wrappedValue ?? x) - 8, y: y)
+            .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("studioWave"))
+                .onChanged { drag.wrappedValue = min(max($0.location.x, 0), width) }
+                .onEnded { value in
+                    if let x = drag.wrappedValue, abs(value.translation.width) >= 8 {
+                        onMoveTransition(id, edge, Double(x / max(width, 1)) * scale)
+                    }
+                    drag.wrappedValue = nil
+                })
+            .help(help)
     }
 
     /// Plays or pauses. On another song (or another party), plays the selected song from the playhead.

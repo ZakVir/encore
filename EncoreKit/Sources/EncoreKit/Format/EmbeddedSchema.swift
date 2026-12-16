@@ -961,6 +961,12 @@ enum EmbeddedSchema {
           "type": "string",
           "description": "Optional pre-rendered segment id."
         },
+        "baked_into": {
+          "type": "array",
+          "items": { "enum": ["outgoing", "incoming"] },
+          "uniqueItems": true,
+          "description": "Tracks whose audio files already contain this transition's effects. Moving out_bar (outgoing) or in_bar (incoming) strands them, so the app warns before a move."
+        },
         "dirty": {
           "type": "boolean",
           "description": "True if the transition needs to be re-rendered."

@@ -374,25 +374,53 @@ public final class PlaybackEngine {
         return transition
     }
 
+    /// Live edits to the upcoming transition, newest last, each holding the transition as it was before. Undone with
+    /// `undoTransitionEdit()` while that transition hasn't started mixing.
+    public private(set) var transitionUndo: [(label: String, before: Transition)] = []
+
+    /// Replaces one transition, saves the file and replans live, remembering the old version for undo.
+    private func applyLiveEdit(_ edited: Transition, label: String) -> Bool {
+        guard let package, let index = package.manifest.transitions.firstIndex(where: { $0.id == edited.id }) else { return false }
+        let before = package.manifest.transitions[index]
+        guard before != edited else { return true }
+        var manifest = package.manifest
+        manifest.transitions[index] = edited
+        do { try EncorePackage(url: package.url, manifest: manifest).save() } catch { return false }
+        transitionUndo.append((label, before))
+        if transitionUndo.count > 20 { transitionUndo.removeFirst() }
+        update(manifest: manifest)
+        return true
+    }
+
+    /// Puts back the transition as it was before the last live edit. False if it's already mixing or can't be saved.
+    @discardableResult
+    public func undoTransitionEdit() -> Bool {
+        guard let package, let last = transitionUndo.last else { return false }
+        if let status = transitionStatus, status.transition.id == last.before.id, status.progress > 0 { return false }
+        guard let index = package.manifest.transitions.firstIndex(where: { $0.id == last.before.id }) else {
+            transitionUndo.removeLast(); return false
+        }
+        var manifest = package.manifest
+        manifest.transitions[index] = last.before
+        do { try EncorePackage(url: package.url, manifest: manifest).save() } catch { return false }
+        transitionUndo.removeLast()
+        update(manifest: manifest)
+        return true
+    }
+
     /// Swaps the style of the upcoming transition live: saves the file, re-renders the playing song's ending and
     /// hands it over with no gap. Returns false if it can't change any more (the mix started) or the save failed.
     @discardableResult
     public func changeUpcomingTransition(to technique: Technique) -> Bool {
-        guard let package, var transition = changeableTransition else { return false }
+        guard var transition = changeableTransition else { return false }
         guard transition.technique != technique else { return true }
-        var manifest = package.manifest
-        guard let index = manifest.transitions.firstIndex(where: { $0.id == transition.id }) else { return false }
         transition.technique = technique
         transition.automation = Curves.standard(for: technique)
         if technique == .cut { transition.lengthBars = 1 }
         else if transition.lengthBars < 2 { transition.lengthBars = 4 }
         transition.dirty = true
         transition.reason = "Changed live to \(technique.displayName)"
-        manifest.transitions[index] = transition
-        let updated = EncorePackage(url: package.url, manifest: manifest)
-        do { try updated.save() } catch { return false }
-        update(manifest: manifest)
-        return true
+        return applyLiveEdit(transition, label: "Style")
     }
 
     /// Moves the upcoming mix to the phrase start nearest `trackTime` (seconds into the playing song's file) that
@@ -400,30 +428,37 @@ public final class PlaybackEngine {
     /// shorter (16, 8, 4, 2, 1 bars). Saves and replans live. Returns the new start time in the song, or nil.
     @discardableResult
     public func moveUpcomingTransition(toTrackTime trackTime: Double) -> Double? {
-        guard let package, var transition = changeableTransition, let item = currentItem,
-              let track = package.manifest.tracks[item.trackID] else { return nil }
-        let notBefore = item.trackPosition(atMixTime: currentMixTime()) + 6
-        let starts = Set(track.phrases.map(\.startBar)).sorted()
-        var best: (bar: Int, length: Int, time: Double)?
-        for bar in starts {
-            guard let time = track.time(ofBar: bar), time >= notBefore else { continue }
-            let length = ([transition.lengthBars] + [16, 8, 4, 2, 1].filter { $0 < transition.lengthBars })
-                .first { bar + $0 <= track.barCount + 1 } ?? 0
-            guard length > 0 || transition.technique == .cut else { continue }
-            if best == nil || abs(time - trackTime) < abs(best!.time - trackTime) { best = (bar, max(length, 1), time) }
-        }
-        guard let best else { return nil }
-        guard best.bar != transition.outBar || best.length != transition.lengthBars else { return best.time }
-        var manifest = package.manifest
-        guard let index = manifest.transitions.firstIndex(where: { $0.id == transition.id }) else { return nil }
-        transition.outBar = best.bar
-        transition.lengthBars = best.length
-        transition.dirty = true
-        manifest.transitions[index] = transition
-        let updated = EncorePackage(url: package.url, manifest: manifest)
-        do { try updated.save() } catch { return nil }
-        update(manifest: manifest)
-        return best.time
+        moveUpcoming(.start, toTrackTime: trackTime)
+    }
+
+    /// Moves where the next song comes in (its `in_bar`) to the phrase start nearest `trackTime` (seconds into the
+    /// next song's file). Shortens the blend if it no longer fits. Saves and replans live. Returns the new time, or nil.
+    @discardableResult
+    public func moveUpcomingEntry(toTrackTime trackTime: Double) -> Double? {
+        moveUpcoming(.entry, toTrackTime: trackTime)
+    }
+
+    private func moveUpcoming(_ edge: TransitionMove.Edge, toTrackTime trackTime: Double) -> Double? {
+        guard let package, let transition = changeableTransition, let item = currentItem,
+              let outgoing = package.manifest.tracks[transition.from],
+              let incoming = package.manifest.tracks[transition.to] else { return nil }
+        let notBefore = edge == .start ? item.trackPosition(atMixTime: currentMixTime()) + 6 : nil
+        guard let result = TransitionMove.moved(transition, edge, toTrackTime: trackTime, outgoing: outgoing,
+                                                incoming: incoming, notBefore: notBefore) else { return nil }
+        guard applyLiveEdit(result.transition, label: edge == .start ? "Mix Start" : "Comes In") else { return nil }
+        return result.time
+    }
+
+    /// Where the next song comes in, in seconds into its file (nil if there's no planned transition to it).
+    public var upcomingEntryTime: Double? {
+        guard let manifest, let transition = changeableTransition ?? upcomingTransitionAny,
+              let incoming = manifest.tracks[transition.to] else { return nil }
+        return incoming.time(ofBar: transition.inBar)
+    }
+
+    private var upcomingTransitionAny: Transition? {
+        guard let manifest, let now = currentItem, let next = nextItem else { return nil }
+        return manifest.transitions.first { $0.from == now.trackID && $0.to == next.trackID }
     }
 
     public func stop() {
