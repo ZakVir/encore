@@ -87,3 +87,20 @@ import Testing
         #expect(!Validator().validate(manifest).issues.contains { $0.code.hasPrefix("E") || $0.code == "W312_PLAYLIST_ONLY" })
     }
 }
+
+
+struct PlaylistValidationTests {
+    /// Songs side by side in one block: a playlist set needs no transitions, a mix set still does.
+    @Test @MainActor func onlyMixSetsNeedTransitions() throws {
+        let package = try SetEngineTests().makePackage()
+        func missing(_ style: MixSet.Style) throws -> Int {
+            var manifest = package.manifest
+            let i = try #require(manifest.sets.firstIndex { $0.id == "dance" })
+            manifest.transitions.removeAll { $0.from == "c" && $0.to == "d" }
+            manifest.sets[i].style = style
+            return Validator(packageURL: package.url).validate(manifest).issues.filter { $0.code == "E309_MISSING_TRANSITION" }.count
+        }
+        #expect(try missing(.playlist) == 0)
+        #expect(try missing(.mix) == 1)
+    }
+}

@@ -231,7 +231,8 @@ public struct Validator: Sendable {
                         error("E308_TRANSITION_PLACEMENT", "\(path).transition_ids", "transition “\(transitionID)” starts from a track that isn’t in this block")
                     }
                 }
-                if block.kind == .main, block.entries.count > 1 {
+                // Playlist sets play their songs one after another: no transitions needed.
+                if block.kind == .main, block.entries.count > 1, !set.isPlaylist {
                     let ids = block.entries.map(\.trackID)
                     for pair in zip(ids, ids.dropFirst()) where !manifest.transitions.contains(where: { $0.from == pair.0 && $0.to == pair.1 }) {
                         error("E309_MISSING_TRANSITION", path, "no transition from “\(pair.0)” to “\(pair.1)”")
