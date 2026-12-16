@@ -17,8 +17,14 @@ struct EncoreWidgetsBundle: WidgetBundle {
 
 struct EncoreLiveActivity: Widget {
     var body: some WidgetConfiguration {
+        liveActivity
+            // Apple Watch shows it in the Smart Stack with the small layout.
+            .supplementalActivityFamilies([.small])
+    }
+
+    private var liveActivity: some WidgetConfiguration {
         ActivityConfiguration(for: EncoreActivityAttributes.self) { context in
-            LockScreenLiveActivityView(state: context.state)
+            FamilyAwareLiveActivityView(state: context.state)
                 .activityBackgroundTint(.black.opacity(0.6))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -318,5 +324,60 @@ struct NextMomentWidget: Widget {
         .configurationDisplayName("Next Moment")
         .description("Shows the next scheduled moment and hold point for tonight's party.")
         .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+
+/// The Lock Screen layout on iPhone; a compact one on Apple Watch's Smart Stack (and CarPlay).
+struct FamilyAwareLiveActivityView: View {
+    let state: EncoreActivityAttributes.ContentState
+    @Environment(\.activityFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .small: WatchLiveActivityView(state: state)
+        default: LockScreenLiveActivityView(state: state)
+        }
+    }
+}
+
+/// Smart Stack on Apple Watch: the song, "Echo Out in 0:42 · Set", Pause and a Mic button.
+struct WatchLiveActivityView: View {
+    let state: EncoreActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(state.nowTitle).font(.headline).lineLimit(1)
+                Group {
+                    if state.micOn {
+                        Text("Mic on · music paused").foregroundStyle(.red)
+                    } else if state.mixAt > .now {
+                        (Text("\(state.transitionStyle) in ") + Text(timerInterval: Date.now...state.mixAt, countsDown: true)
+                            + Text(state.setName.map { " · \($0)" } ?? ""))
+                    } else {
+                        Text(state.setName ?? "Next: \(state.nextTitle)")
+                    }
+                }
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            HStack(spacing: 6) {
+                Button(intent: TogglePlaybackIntent()) {
+                    Image(systemName: "pause.fill").frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .background(Circle().fill(.white.opacity(0.18)))
+                .accessibilityLabel("Play or pause")
+                Button(intent: ToggleMicIntent(on: !state.micOn)) {
+                    Label(state.micOn ? "Resume" : "Mic", systemImage: "mic.fill")
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .buttonStyle(.plain)
+                .background(Capsule().fill(state.micOn ? Color.red : .white.opacity(0.18)))
+                .accessibilityLabel(state.micOn ? "Resume music" : "Mic on")
+            }
+        }
+        .padding(10)
     }
 }

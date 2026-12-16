@@ -48,3 +48,17 @@ A countdown appears. Press **Esc** to cancel before it starts. After the skip, t
 ## After the party
 
 Press **Space** to stop, turn down the venue mixer before unplugging, and turn Focus off. Your `.encore` file stays in `~/Music/Encore/Mixes/`.
+
+## Apple Watch
+
+Encore on your Watch is a remote for the iPhone (which passes everything on to the Mac). Keep the iPhone nearby with
+Encore open.
+
+- **Now Playing:** Mic, Play/Pause and Skip. Turn the Crown for volume. Double tap = Mic.
+- **Mic on:** a big red **Resume Music** (or double tap).
+- **Hold point:** **Start <moment>** (or double tap) when you've finished talking.
+- **Sets** (layers icon): tap a set, pick Next bar / End of phrase / Now, then **Go to <set>**. Cancel while it counts down.
+- **Up Next** (··· or Skip): swipe a song for **Skip Here**.
+- **Complications and Smart Stack:** the next mix, the next moment, and a Mic button. Add the **Encore Mic** control
+  to Control Center or the Action button.
+- If it says **Open Encore on your iPhone**, open the app on the iPhone and tap Try Again.

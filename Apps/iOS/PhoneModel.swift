@@ -62,6 +62,9 @@ final class PhoneModel {
 
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     @ObservationIgnored private var system: PhoneSystemIntegration?
+    @ObservationIgnored private var watch: WatchBridge?
+    /// Master volume as last set (the slider, the Watch's Crown).
+    private(set) var volume: Double = 0.68
 
     init() {
         KeychainStore.migrate(defaultsKey: "remote.pairingCode", to: "phone-pairing-code")
@@ -69,6 +72,7 @@ final class PhoneModel {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         system = PhoneSystemIntegration(model: self)
+        watch = WatchBridge(model: self)
         listeners.append(Task { [weak self] in
             guard let self else { return }
             for await macs in remote.discoveredMacs {
@@ -345,7 +349,18 @@ final class PhoneModel {
 
     func cancelSkip() { mode == .remote ? remote.send(.cancelSkip) : engine.cancelSkip() }
 
+    /// A queued skip: the song it goes to and seconds until it starts (when known).
+    var pendingSkipInfo: (name: String, seconds: Double?)? {
+        if mode == .remote {
+            guard let plan = remoteSkipPlan else { return nil }
+            return (manifest?.tracks[plan.toTrackID]?.title ?? plan.toTrackID, nil)
+        }
+        guard let plan = engine.pendingSkip else { return nil }
+        return (manifest?.tracks[plan.toTrackID]?.title ?? plan.toTrackID, engine.secondsUntilSkip)
+    }
+
     func setVolume(_ volume: Double) {
+        self.volume = volume
         if mode == .remote { remote.send(.setVolume(volume)) } else { engine.volume = Float(volume) }
     }
 

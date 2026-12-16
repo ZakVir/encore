@@ -62,6 +62,14 @@ encore skiptest demo-out/Demo.encore
 - [x] **M8 — Live Activity, widgets and icon:** Live Activity, Dynamic Island, Lock Screen, widget, Control Center Mic control, layered Liquid Glass app icon, and `.encore` document icon.
 - [~] **M9 — Polish & hardening (see TODO.md for what remains):** Apple doc audit (`docs/apple/REVIEW.md`), XCUITest screenshot comparisons (`design/final/`), 4-hour soak test, network-drop/corrupt-file/unplugged-output tests, accessibility audit, and TestFlight/device archive.
 
+## Apple Watch
+
+Encore has a Watch companion for the iPhone app: Now Playing with Mic · Play/Pause · Skip, the mix animation, Mic on
+and hold-point screens (double tap presses the big button), Sets and Up Next with Skip Here, the Crown for volume,
+complications, a Smart Stack widget and a Mic control for Control Center / the Action button. It never plays audio
+and talks only to the iPhone, which relays to the Mac. It installs with the iPhone app: on the iPhone open
+**Watch › My Watch › Available Apps › Encore › Install**. Details: `docs/WATCH_PLAN.md`.
+
 ## Docs
 
 - [Apple Documentation Index](docs/apple/INDEX.md) — Liquid Glass, Landmarks sample, HIG, WWDC25 notes, and SwiftUI API cheat sheet.

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Go to a set — pick the timing</title>
+<script>/* Minimal standalone renderer for Encore design screens (.dc.html).
+   It expands {{holes}}, <sc-for> and <sc-if> using the screen's own Component.renderVals(),
+   so each screen opens in any browser without the design-canvas runtime. */
+(function () {
+  function get(scope, path) {
+    path = path.trim();
+    if (path === 'true') return true;
+    if (path === 'false') return false;
+    if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, scope);
+  }
+  function fill(str, scope) {
+    return str.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (_, p) {
+      var v = get(scope, p);
+      return v == null ? '' : String(v);
+    });
+  }
+  function renderInto(parent, src, scope) {
+    src.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) { parent.appendChild(document.createTextNode(fill(n.nodeValue, scope))); return; }
+      if (n.nodeType !== 1) return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'sc-for') {
+        var m = (n.getAttribute('list') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        var list = m ? get(scope, m[1]) : [];
+        var as = n.getAttribute('as') || 'item';
+        (list || []).forEach(function (item, i) {
+          var s = Object.create(scope); s[as] = item; s.$index = i;
+          renderInto(parent, n, s);
+        });
+        return;
+      }
+      if (tag === 'sc-if') {
+        var mv = (n.getAttribute('value') || '').match(/\{\{\s*([^}]+?)\s*\}\}/);
+        if (mv && get(scope, mv[1])) renderInto(parent, n, scope);
+        return;
+      }
+      var el = n.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS(n.namespaceURI, n.tagName) : document.createElement(n.tagName);
+      for (var a = 0; a < n.attributes.length; a++) {
+        var at = n.attributes[a];
+        if (/^on/i.test(at.name) || /^hint-/.test(at.name)) continue;
+        el.setAttribute(at.name, fill(at.value, scope));
+      }
+      if (tag === 'textarea') { el.textContent = fill(n.value || n.textContent, scope); parent.appendChild(el); return; }
+      renderInto(el, n, scope);
+      parent.appendChild(el);
+    });
+  }
+  function boot() {
+    var host = document.querySelector('x-dc');
+    if (!host) return;
+    var helmet = host.querySelector('helmet');
+    if (helmet) { Array.prototype.slice.call(helmet.children).forEach(function (c) { document.head.appendChild(c); }); helmet.remove(); }
+    var vals = {};
+    var sc = document.querySelector('script[data-dc-script]');
+    if (sc) {
+      var props = {};
+      try {
+        var decl = JSON.parse(sc.getAttribute('data-props') || '{}');
+        Object.keys(decl).forEach(function (k) { if (decl[k] && 'default' in decl[k]) props[k] = decl[k].default; });
+      } catch (e) {}
+      var DCLogic = function (p) { this.props = p || {}; this.state = {}; };
+      DCLogic.prototype.setState = function () {}; DCLogic.prototype.forceUpdate = function () {};
+      try {
+        var Comp = new Function('DCLogic', sc.textContent + '\nreturn Component;')(DCLogic);
+        var inst = new Comp(props); vals = inst.renderVals() || {};
+      } catch (e) { console.error(e); }
+    }
+    var out = document.createElement('div');
+    out.setAttribute('data-rendered', 'encore');
+    renderInto(out, host, vals);
+    host.replaceWith(out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff}a:hover{color:#fff}
+button{font-family:inherit;cursor:pointer;color:#fff}
+button.g{background:transparent}
+.g,.gt{position:relative;isolation:isolate;overflow:hidden}
+.g::before,.gt::before{content:"";position:absolute;inset:0;z-index:-2;border-radius:inherit;-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
+.g::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(120,120,128,0.24);box-shadow:inset 0 0.5px 0 rgba(255,255,255,0.45),inset 0 -0.5px 0 rgba(255,255,255,0.12),0 8px 24px rgba(0,0,0,0.18)}
+.gt::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:rgba(255,255,255,0.86);box-shadow:inset 0 0.5px 0 #fff,0 8px 24px rgba(0,0,0,0.18)}
+@keyframes lit{0%,100%{opacity:1}50%{opacity:0.45}}
+</style>
+</helmet>
+<div style="width:416px;height:496px;position:relative;overflow:hidden;border-radius:104px;font-family:Inter,-apple-system,'SF Pro Display','SF Pro Text',system-ui,sans-serif;color:#fff;background:#000;-webkit-font-smoothing:antialiased">
+<div style="position:absolute;left:30px;right:34px;top:22px;height:56px;display:flex;align-items:center;gap:14px"><div style="width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,0.14);box-shadow:inset 0 1.5px 1px rgba(255,255,255,0.45),inset 0 -1px 1px rgba(255,255,255,0.12),0 4px 14px rgba(0,0,0,0.35);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg></div><div style="flex:1;font-size:32px;font-weight:600;color:#FF375F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Cake</div><div style="font-size:32px;font-weight:600;font-variant-numeric:tabular-nums">9:12</div></div><div style="position:absolute;left:22px;right:22px;top:92px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-radius:24px;background:rgba(255,255,255,0.14);box-shadow:inset 0 1.5px 1px rgba(255,255,255,0.45),inset 0 -1px 1px rgba(255,255,255,0.12),0 4px 14px rgba(0,0,0,0.35);backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);"><div><div style="font-size:27px;font-weight:600">Next bar</div><div style="font-size:21px;color:rgba(235,235,245,0.62)">Filter sweep · 2 bars</div></div><svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FF375F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></div><div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-radius:24px;background:rgba(255,255,255,0.07);"><div><div style="font-size:27px;font-weight:600">End of phrase</div><div style="font-size:21px;color:rgba(235,235,245,0.62)">Smoothest · in 0:09</div></div></div><div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-radius:24px;background:rgba(255,255,255,0.07);"><div><div style="font-size:27px;font-weight:600">Now</div><div style="font-size:21px;color:rgba(235,235,245,0.62)">Quick fade</div></div></div></div><button style="position:absolute;left:30px;right:30px;bottom:24px;height:80px;border:0;border-radius:40px;background:#FF375F;color:#fff;font-size:30px;font-weight:600">Go to Cake</button></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":416,"height":496}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
