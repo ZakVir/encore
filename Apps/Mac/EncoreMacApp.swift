@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct EncoreMacApp: App {
+    @NSApplicationDelegateAdaptor(EncoreAppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
 
@@ -41,6 +42,7 @@ struct EncoreMacApp: App {
             }
             .environment(library)
             .environment(model)
+            .onAppear { appDelegate.model = model }
         }
         .commands { EncoreCommands(model: model) }
 
@@ -124,6 +126,15 @@ struct EncoreCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(model.engine.benchTracks.isEmpty)
             Divider()
+            Button("Save") { model.saveDocument() }
+                .keyboardShortcut("s")
+                .disabled(!model.documentEdited)
+            Button("Save As…") { model.saveDocumentAs() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(model.documentURL == nil)
+            Button("Revert to Saved") { model.revertDocument() }
+                .disabled(!model.documentEdited)
+            Divider()
             Button("Show Library Folder") { NSWorkspace.shared.open(model.library.root) }
             Button("Copy Mixing Prompt") {
                 NSPasteboard.general.clearContents()
@@ -204,7 +215,7 @@ struct EncoreCommands: Commands {
     private func renderBackup() {
         guard let party = model.stageParty ?? model.library.parties.first else { return }
         Task.detached {
-            guard let package = try? EncorePackage.load(from: party.url),
+            guard let package = try? EncorePackage.loadWorking(from: party.url),
                   let output = try? MixRenderer().renderMix(package: package) else { return }
             try? AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: package.resolve("backup/full_mix.m4a"))
         }
@@ -254,7 +265,7 @@ struct EncoreCommands: Commands {
     }
 
     private var exportableSets: [MixSet] {
-        guard let party = model.stageParty, let package = try? EncorePackage.load(from: party.url) else { return [] }
+        guard let party = model.stageParty, let package = try? EncorePackage.loadWorking(from: party.url) else { return [] }
         return package.manifest.sets
     }
 
@@ -267,7 +278,7 @@ struct EncoreCommands: Commands {
         let setID = set.id, name = set.name
         Task.detached(priority: .userInitiated) {
             do {
-                let package = try EncorePackage.load(from: party.url)
+                let package = try EncorePackage.loadWorking(from: party.url)
                 let output = try MixRenderer().renderSet(package: package, setID: setID)
                 try? FileManager.default.removeItem(at: url)
                 try AudioIO.writeAAC(output.channels, sampleRate: output.sampleRate, to: url)
@@ -608,5 +619,19 @@ struct ShoppingRow: Identifiable {
     init(_ pair: (String, Recommendation)) {
         party = pair.0
         item = pair.1
+    }
+}
+
+/// Asks to save unsaved mix edits before quitting.
+final class EncoreAppDelegate: NSObject, NSApplicationDelegate {
+    var model: AppModel?
+
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model else { return .terminateNow }
+        for url in Drafts.shared.edited where model.library.parties.contains(where: { $0.url.standardizedFileURL == url }) {
+            guard model.resolveUnsavedChanges(of: url, action: "quitting") else { return .terminateCancel }
+        }
+        return .terminateNow
     }
 }

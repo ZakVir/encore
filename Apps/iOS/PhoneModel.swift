@@ -107,7 +107,7 @@ final class PhoneModel {
     var manifest: Manifest? { party?.manifest }
 
     func ensureLoaded() {
-        guard mode == .local, engine.package == nil, let party, let package = try? EncorePackage.load(from: party.url) else { return }
+        guard mode == .local, engine.package == nil, let party, let package = try? EncorePackage.loadWorking(from: party.url) else { return }
         engine.load(package)
     }
 

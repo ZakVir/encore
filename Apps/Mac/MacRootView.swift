@@ -24,6 +24,18 @@ struct MacRootView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                if model.documentEdited {
+                    Button { model.saveDocument() } label: {
+                        Label("Edited — Save", systemImage: "circle.fill")
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .tint(.orange)
+                    .help("This mix has unsaved changes. Save (⌘S) writes them into the file; File › Revert to Saved throws them away.")
+                    .accessibilityLabel("Unsaved changes. Save")
+                }
+            }
             ToolbarItem(placement: .principal) {
                 Picker("Mode", selection: $model.mode) {
                     ForEach(MacMode.allCases) { Text($0.rawValue).tag($0) }
@@ -58,7 +70,8 @@ struct MacRootView: View {
             if model.stagePartyURL == nil, let first = parties.first { model.openStage(first) }
             // The open party was rewritten on disk by another tool (e.g. swapped into place after validation):
             // keep the song playing and its position, and take the new plan for everything after it.
-            if let url = model.stagePartyURL, let party = parties.first(where: { $0.url == url }),
+            // Not while there are unsaved edits: they win until saved or reverted.
+            if let url = model.stagePartyURL, !Drafts.shared.isEdited(url), let party = parties.first(where: { $0.url == url }),
                let manifest = party.manifest, party.loadError == nil, manifest != model.engine.manifest {
                 model.engine.reloadFromDisk(manifest)
             }

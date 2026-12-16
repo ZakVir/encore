@@ -129,6 +129,12 @@ struct StudioEditor: View {
                 }
             }
             .task(id: party.url) { load() }
+            .onChange(of: model.documentRevision) { _, _ in
+                loadedURL = nil
+                undoStack = []
+                redoStack = []
+                load()
+            }
             .onChange(of: selectedSetID) { _, _ in keepTransitionSelectionInSet() }
             .onChange(of: model.studioRequest) { _, request in
                 guard let request else { return }
@@ -231,7 +237,7 @@ struct StudioEditor: View {
     /// "Reset to Original Plan" still works after this view is recreated or the app restarts.
     private func load() {
         guard loadedURL != party.url else { return }
-        guard let package = try? EncorePackage.load(from: party.url) else { return }
+        guard let package = try? EncorePackage.loadWorking(from: party.url) else { return }
         loadedURL = party.url
         // The saved original is only valid for the same set of songs in the same order; otherwise rewrite it.
         var saved = (try? Data(contentsOf: originalURL)).flatMap { try? EncorePackage.decodeManifest($0) }
@@ -798,11 +804,11 @@ struct StudioEditor: View {
         save()
     }
 
-    /// Writes the edit into the `.encore` (atomic, with a rolling backup) and hot-swaps it into the engine.
+    /// Keeps the edit as unsaved changes (File › Save writes them into the `.encore`) and hot-swaps it into the engine.
     private func save() {
         guard let manifest else { return }
         do {
-            try EncorePackage(url: party.url, manifest: manifest).save()
+            try EncorePackage(url: party.url, manifest: manifest).saveDraft()
             if model.engine.package?.url == party.url { model.engine.update(manifest: manifest) }
         } catch {
             notice = StudioNotice(title: "Couldn’t Save", message: error.localizedDescription)

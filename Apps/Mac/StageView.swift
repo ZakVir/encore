@@ -49,9 +49,105 @@ final class AppModel {
 
     var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
 
+    /// Bumped when the open mix is reloaded from disk (Revert, Save As), so Studio reloads too.
+    var documentRevision = 0
+
+    /// The mix File › Save acts on: the one on stage (Studio shows the same one).
+    var documentURL: URL? { stageParty?.url ?? library.parties.first?.url }
+    var documentEdited: Bool { documentURL.map { Drafts.shared.isEdited($0) } ?? false }
+
+    /// File › Save: writes the unsaved edits into the mix.
+    func saveDocument() {
+        guard let url = documentURL, Drafts.shared.isEdited(url) else { return }
+        do {
+            try Drafts.shared.save(url)
+            toast = "Saved"
+        } catch {
+            alert("Couldn’t Save", error.localizedDescription)
+        }
+    }
+
+    /// File › Revert to Saved: throws the edits away and goes back to the mix as last saved, live.
+    func revertDocument() {
+        guard let url = documentURL, Drafts.shared.isEdited(url) else { return }
+        let confirm = NSAlert()
+        confirm.messageText = "Revert to the last saved version?"
+        confirm.informativeText = "Your unsaved changes to this mix will be lost."
+        confirm.addButton(withTitle: "Revert")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        Drafts.shared.discard(url)
+        if engine.package?.url == url, let saved = try? EncorePackage.load(from: url) { engine.update(manifest: saved.manifest) }
+        documentRevision += 1
+        toast = "Reverted to saved"
+    }
+
+    /// File › Save As…: writes the mix with its edits as a new `.encore` (audio included) and switches to it.
+    /// The original keeps what it last saved.
+    func saveDocumentAs() {
+        guard let url = documentURL, let working = try? EncorePackage.loadWorking(from: url) else { return }
+        let panel = NSSavePanel()
+        panel.directoryURL = url.deletingLastPathComponent()
+        panel.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + " copy.encore"
+        panel.allowedContentTypes = [.init(exportedAs: EncorePackage.utiIdentifier)]
+        guard panel.runModal() == .OK, var target = panel.url else { return }
+        if target.pathExtension != EncorePackage.fileExtension { target.appendPathExtension(EncorePackage.fileExtension) }
+        do {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: target.path) { try fm.trashItem(at: target, resultingItemURL: nil) }
+            try fm.copyItem(at: url, to: target)
+            try? fm.removeItem(at: target.appending(path: ".backups"))
+            try EncorePackage(url: target, manifest: working.manifest).save(backupCount: 0)
+            Drafts.shared.discard(url)
+            Task {
+                await library.rescan()
+                if let party = library.parties.first(where: { $0.url.standardizedFileURL == target.standardizedFileURL }) {
+                    switchStage(to: party)
+                    documentRevision += 1
+                }
+                toast = "Saved as \(target.deletingPathExtension().lastPathComponent)"
+            }
+        } catch {
+            alert("Couldn’t Save", error.localizedDescription)
+        }
+    }
+
+    /// Before leaving a mix with unsaved edits: Save, Don't Save (discard) or Cancel. True to go ahead.
+    func resolveUnsavedChanges(of url: URL?, action: String) -> Bool {
+        guard let url, Drafts.shared.isEdited(url) else { return true }
+        let name = library.parties.first { $0.url == url }?.name ?? url.deletingPathExtension().lastPathComponent
+        let prompt = NSAlert()
+        prompt.messageText = "Save changes to “\(name)” before \(action)?"
+        prompt.informativeText = "If you don’t save, your changes will be lost."
+        prompt.addButton(withTitle: "Save")
+        prompt.addButton(withTitle: "Don’t Save")
+        prompt.addButton(withTitle: "Cancel")
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn:
+            do { try Drafts.shared.save(url); return true } catch { alert("Couldn’t Save", error.localizedDescription); return false }
+        case .alertSecondButtonReturn:
+            Drafts.shared.discard(url)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func alert(_ title: String, _ message: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = message
+        a.runModal()
+    }
+
     func openStage(_ party: PartyItem) {
         guard party.url != stagePartyURL || engine.package == nil else { return }
-        guard let package = try? EncorePackage.load(from: party.url) else { return }
+        guard resolveUnsavedChanges(of: stagePartyURL, action: "opening another mix") else { return }
+        switchStage(to: party)
+    }
+
+    private func switchStage(to party: PartyItem) {
+        guard let package = try? EncorePackage.loadWorking(from: party.url) else { return }
         stagePartyURL = party.url
         engine.load(package)
         remote.start(engine: engine)

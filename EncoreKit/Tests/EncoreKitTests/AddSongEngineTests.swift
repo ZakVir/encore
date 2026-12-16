@@ -44,8 +44,9 @@ import Testing
         #expect(b.start > x.start && b.start < x.end)      // b enters from x
         #expect(x.start > engine.mixTime + PlaybackEngine.liveLead - 0.5)
 
-        // The file on disk has the song and stays valid.
-        let saved = try EncorePackage.load(from: package.url)
+        // Unsaved: the mix file is untouched; the working copy has the song (audio copied) and stays valid.
+        #expect(try EncorePackage.load(from: package.url).manifest.tracks["x"] == nil)
+        let saved = try EncorePackage.loadWorking(from: package.url)
         #expect(saved.manifest.tracks["x"]?.file == "tracks/x.flac")
         #expect(saved.manifest.sets[0].playOrder == ["a", "x", "b"])
         #expect(FileManager.default.fileExists(atPath: package.url.appending(path: "tracks/x.flac").path))

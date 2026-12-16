@@ -65,12 +65,15 @@ import Testing
         #expect(abs(time - inc.time(ofBar: target)!) < 0.01)
         #expect(engine.manifest?.transitions.first { $0.id == t.id }?.inBar == target)
         #expect(engine.nextItem.map { abs($0.trackFrom - (inc.time(ofBar: target)! - 0)) < 40 } ?? false)
-        let saved = try EncorePackage.load(from: package.url)
-        #expect(saved.manifest.transitions.first { $0.id == t.id }?.inBar == target)
+        // Unsaved: the mix file keeps its old value, the working copy has the move.
+        #expect(try EncorePackage.load(from: package.url).manifest.transitions.first { $0.id == t.id }?.inBar == t.inBar)
+        #expect(try EncorePackage.loadWorking(from: package.url).manifest.transitions.first { $0.id == t.id }?.inBar == target)
+        #expect(Drafts.shared.isEdited(package.url))
         #expect(engine.transitionUndo.last?.label == "Comes In")
         #expect(engine.undoTransitionEdit())
         #expect(engine.manifest?.transitions.first { $0.id == t.id }?.inBar == t.inBar)
-        #expect(try EncorePackage.load(from: package.url).manifest.transitions.first { $0.id == t.id }?.inBar == t.inBar)
+        #expect(try EncorePackage.loadWorking(from: package.url).manifest.transitions.first { $0.id == t.id }?.inBar == t.inBar)
+        Drafts.shared.discard(package.url)
         engine.stop()
     }
 }

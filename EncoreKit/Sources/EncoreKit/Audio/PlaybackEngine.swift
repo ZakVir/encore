@@ -385,7 +385,7 @@ public final class PlaybackEngine {
         guard before != edited else { return true }
         var manifest = package.manifest
         manifest.transitions[index] = edited
-        do { try EncorePackage(url: package.url, manifest: manifest).save() } catch { return false }
+        do { try EncorePackage(url: package.url, manifest: manifest).saveDraft() } catch { return false }
         transitionUndo.append((label, before))
         if transitionUndo.count > 20 { transitionUndo.removeFirst() }
         update(manifest: manifest)
@@ -402,7 +402,7 @@ public final class PlaybackEngine {
         }
         var manifest = package.manifest
         manifest.transitions[index] = last.before
-        do { try EncorePackage(url: package.url, manifest: manifest).save() } catch { return false }
+        do { try EncorePackage(url: package.url, manifest: manifest).saveDraft() } catch { return false }
         transitionUndo.removeLast()
         update(manifest: manifest)
         return true
@@ -766,7 +766,7 @@ public final class PlaybackEngine {
         let result = try SongInsertion.insert(copied, into: package.manifest, placement: placement, notBefore: notBefore(for: placement),
                                               incomingChoice: incomingChoice, outgoingChoice: outgoingChoice)
         let updated = EncorePackage(url: package.url, manifest: result.manifest)
-        try updated.save()
+        try updated.saveDraft()
         // Switch to the new plan first: re-rendering and loop passes read it.
         self.package = updated
         applyLiveInsertion(result, placement: placement, manifest: updated.manifest)
@@ -820,7 +820,7 @@ public final class PlaybackEngine {
                                               notBefore: notBefore(for: placement), incomingChoice: incomingChoice,
                                               outgoingChoice: outgoingChoice)
         let updated = EncorePackage(url: package.url, manifest: result.manifest)
-        try updated.save()
+        try updated.saveDraft()
         self.package = updated
         applyLiveInsertion(result, placement: placement, manifest: updated.manifest)
         return result
