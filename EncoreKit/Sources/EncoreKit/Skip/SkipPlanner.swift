@@ -85,18 +85,21 @@ public struct SkipPlanner: Sendable {
     }
 
     public func plan(manifest: Manifest, from fromID: String, at position: Double, to toID: String,
-                     timing: SkipTiming) throws -> SkipPlan {
+                     timing: SkipTiming, landing: EntryCue? = nil) throws -> SkipPlan {
         guard let from = manifest.tracks[fromID] else { throw SkipPlannerError.unknownTrack(fromID) }
         guard let to = manifest.tracks[toID] else { throw SkipPlannerError.unknownTrack(toID) }
         let targetMoment = manifest.moments.first { $0.audio.contains { $0.trackID == toID } && $0.kind == .performance }
         let sourceMoment = manifest.moments.first { $0.audio.contains { $0.trackID == fromID } && $0.kind == .performance }
         return try plan(from: from, at: position, to: to, timing: timing,
-                        intoPerformance: targetMoment != nil, outOfPerformance: sourceMoment != nil)
+                        intoPerformance: targetMoment != nil, outOfPerformance: sourceMoment != nil, landing: landing)
     }
 
     // swiftlint:disable:next function_body_length
     public func plan(from: Track, at position: Double, to: Track, timing: SkipTiming,
-                     intoPerformance: Bool = false, outOfPerformance: Bool = false) throws -> SkipPlan {
+                     intoPerformance: Bool = false, outOfPerformance: Bool = false,
+                     landing planned: EntryCue? = nil) throws -> SkipPlan {
+        /// Where the song comes in: its planned start in the set when there is one, else its best entry cue.
+        func cue(_ preferVocalFree: Bool) -> EntryCue? { planned ?? bestCue(in: to, preferVocalFree: preferVocalFree) }
         guard !from.beatgrid.beats.isEmpty else { throw SkipPlannerError.noBeatgrid(from.id) }
         guard !to.beatgrid.downbeats.isEmpty else { throw SkipPlannerError.noBeatgrid(to.id) }
 
@@ -110,7 +113,7 @@ public struct SkipPlanner: Sendable {
 
         // Performances: clean fade out, then the performance plays from its start exactly as cut.
         if intoPerformance || outOfPerformance {
-            guard let landing = intoPerformance ? performanceStart(to) : bestCue(in: to, preferVocalFree: true) else {
+            guard let landing = intoPerformance ? performanceStart(to) : cue(true) else {
                 throw SkipPlannerError.noEntryCue(to.id)
             }
             let bars = 2 / barDuration(from)
@@ -123,16 +126,17 @@ public struct SkipPlanner: Sendable {
 
         // "Right now": a 1-beat fade/cut on the beat, unless the tracks are close enough to blend fast.
         if timing == .nextBeat && !(tempoClose && keysCompatible) {
-            guard let landing = bestCue(in: to, preferVocalFree: false) else { throw SkipPlannerError.noEntryCue(to.id) }
-            let technique: Technique = style == .backspin ? .backspin : style == .brake ? .brake : .cut
+            guard let landing = cue(false) else { throw SkipPlannerError.noEntryCue(to.id) }
+            // Never a hard cut: a quick one-bar fade, then the new song comes in on its downbeat.
+            let technique: Technique = style == .backspin ? .backspin : style == .brake ? .brake : .fade
             return SkipPlan(fromTrackID: from.id, toTrackID: to.id, timing: timing, technique: technique,
-                            startTime: start, lengthBars: 1 / Double(from.beatgrid.beatsPerBar), landing: landing,
+                            startTime: start, lengthBars: 1, landing: landing,
                             incomingRate: 1, rampBackBars: 0, outgoingToInstrumental: false, echoBeats: nil,
-                            echoFeedback: nil, reason: "Cuts on the next beat, landing on a downbeat.")
+                            echoFeedback: nil, reason: "A quick one-bar fade on the next beat, then the new song on its downbeat.")
         }
 
         if tempoClose && keysCompatible {
-            guard let landing = bestCue(in: to, preferVocalFree: outgoingVocals) else { throw SkipPlannerError.noEntryCue(to.id) }
+            guard let landing = cue(outgoingVocals) else { throw SkipPlannerError.noEntryCue(to.id) }
             let bars: Double = timing == .phraseEnd ? 4 : 2
             return SkipPlan(fromTrackID: from.id, toTrackID: to.id, timing: timing, technique: .quickBlend,
                             startTime: start, lengthBars: bars, landing: landing, incomingRate: from.bpm / to.bpm,
@@ -143,7 +147,7 @@ public struct SkipPlanner: Sendable {
         }
 
         if tempoClose {
-            guard let landing = bestCue(in: to, preferVocalFree: true) else { throw SkipPlannerError.noEntryCue(to.id) }
+            guard let landing = cue(true) else { throw SkipPlannerError.noEntryCue(to.id) }
             let bars: Double = timing == .phraseEnd ? 2 : 1
             return SkipPlan(fromTrackID: from.id, toTrackID: to.id, timing: timing, technique: .filterSweep,
                             startTime: start, lengthBars: bars, landing: landing, incomingRate: 1, rampBackBars: 0,
@@ -152,7 +156,7 @@ public struct SkipPlanner: Sendable {
         }
 
         // Big tempo gap or genre jump: BPM-synced echo out, incoming enters cleanly after the tail.
-        guard let landing = bestCue(in: to, preferVocalFree: true) else { throw SkipPlannerError.noEntryCue(to.id) }
+        guard let landing = cue(true) else { throw SkipPlannerError.noEntryCue(to.id) }
         let technique: Technique = style == .backspin ? .backspin : style == .brake ? .brake : .echoOut
         let halfDouble = halfDoubleGap <= Self.maxTempoMatchPercent
         return SkipPlan(fromTrackID: from.id, toTrackID: to.id, timing: timing, technique: technique,

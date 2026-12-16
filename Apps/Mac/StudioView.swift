@@ -396,8 +396,22 @@ struct StudioView: View {
             return
         }
         guard let track = activeTrack, scheduledTracks.indices.contains(selectedIndex) else { return }
+        let setID = scheduledTracks[selectedIndex].item.setID
+        // Another song of this party is playing: blend into this one at its planned start, like the queue does.
+        if blendIn(track.id, setID: setID) { return }
         if engine.package?.url != party.url { model.openStage(party) }
-        engine.jump(to: track.id, setID: scheduledTracks[selectedIndex].item.setID, at: studioCursor)
+        engine.jump(to: track.id, setID: setID, at: studioCursor)
+    }
+
+    /// While this party plays another song: mixes into `trackID` at its planned start (beat-matched when it can,
+    /// else an echo or fade, never a hard cut) and carries on with the set from there. False if nothing is playing.
+    @discardableResult
+    private func blendIn(_ trackID: String, setID: String?) -> Bool {
+        let engine = model.engine
+        guard engine.package?.url == party.url, engine.isPlaying, let current = engine.currentItem,
+              current.trackID != trackID, let plan = engine.planSkip(to: trackID, timing: .nextBar) else { return false }
+        engine.confirmSkip(plan)
+        return true
     }
 
     // MARK: - Full-Night Timeline
@@ -506,7 +520,7 @@ struct StudioView: View {
                             .buttonStyle(.plain)
                             .modifier(SongDraggable(trackID: entry.item.trackID, enabled: canMove(entry.item)))
                             .contextMenu { songMenu(for: entry.item, index: index) }
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } })
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } else { blendIn(entry.item.trackID, setID: entry.item.setID) } })
                             .offset(x: x, y: laneY)
                         }
 
@@ -630,7 +644,7 @@ struct StudioView: View {
                             onPlaceSong(moving, entry.item.trackID)
                             return true
                         }
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } })
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { if selectedSet?.isPlaylist == true { onEditSong(entry.item.trackID) } else { blendIn(entry.item.trackID, setID: entry.item.setID) } })
                     }
                 }
                 .padding(.horizontal, 8)

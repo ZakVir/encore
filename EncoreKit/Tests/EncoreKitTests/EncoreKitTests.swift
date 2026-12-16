@@ -92,10 +92,11 @@ func makeManifest(_ tracks: [Track]) -> Manifest {
         #expect(phraseStarts.contains(plan.startTime))
     }
 
-    @Test func rightNowWithBigGapCutsOnTheBeat() throws {
+    @Test func rightNowWithBigGapFadesFromTheBeat() throws {
         let a = makeTrack("a", bpm: 128, camelot: "8A"), b = makeTrack("b", bpm: 96, camelot: "2B")
         let plan = try planner.plan(from: a, at: 7.3, to: b, timing: .nextBeat)
-        #expect(plan.technique == .cut)
+        #expect(plan.technique == .fade) // never a hard cut
+        #expect(plan.lengthBars == 1)
         #expect(a.beatgrid.beats.contains(plan.startTime))
     }
 
