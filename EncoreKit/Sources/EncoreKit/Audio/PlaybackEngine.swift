@@ -305,7 +305,19 @@ public final class PlaybackEngine {
     /// Jumps within the song playing now to a position in its audio file (seconds). A position inside a cut lands
     /// where the cut ends. Keeps playing if it was; the songs after it keep their plan. Not while the mic is on.
     public func seek(toTrackPosition position: Double) {
-        guard let item = currentItem, item.momentID == nil, !mic.isOn else { return }
+        guard var item = currentItem, item.momentID == nil, !mic.isOn else { return }
+        // Before where the song is planned to come in: play it from there for this playback only (the item starts
+        // earlier; nothing in the mix changes). The later items shift with it.
+        if position < item.trackFrom - 0.05, isPlaying, hasStarted, let index = timeline.firstIndex(where: { $0.id == item.id }) {
+            let from = max(0, position)
+            let extra = item.trackFrom - from
+            item.trackFrom = from
+            item.start -= extra
+            item.stretch = nil
+            timeline[index] = item
+            seamlessRestart(from: index, at: item.start)
+            return
+        }
         var p = max(item.trackFrom, position)
         if let cut = item.cuts.first(where: { p > $0.from && p < $0.to }) { p = cut.to }
         guard let time = item.mixTime(ofTrackPosition: p) else { return }
@@ -418,7 +430,7 @@ public final class PlaybackEngine {
 
     /// Live edits to the upcoming transition, newest last, each holding the transition as it was before. Undone with
     /// `undoTransitionEdit()` while that transition hasn't started mixing.
-    public private(set) var transitionUndo: [(label: String, before: Transition)] = []
+    public private(set) var transitionUndo: [(label: String, before: Transition?, sets: [MixSet]?)] = []
 
     /// Replaces one transition, saves the file and replans live, remembering the old version for undo.
     private func applyLiveEdit(_ edited: Transition, label: String) -> Bool {
@@ -428,7 +440,7 @@ public final class PlaybackEngine {
         var manifest = package.manifest
         manifest.transitions[index] = edited
         do { try EncorePackage(url: package.url, manifest: manifest).saveDraft() } catch { return false }
-        transitionUndo.append((label, before))
+        transitionUndo.append((label, before, nil))
         if transitionUndo.count > 20 { transitionUndo.removeFirst() }
         update(manifest: manifest)
         return true
@@ -438,16 +450,60 @@ public final class PlaybackEngine {
     @discardableResult
     public func undoTransitionEdit() -> Bool {
         guard let package, let last = transitionUndo.last else { return false }
-        if let status = transitionStatus, status.transition.id == last.before.id, status.progress > 0 { return false }
-        guard let index = package.manifest.transitions.firstIndex(where: { $0.id == last.before.id }) else {
-            transitionUndo.removeLast(); return false
-        }
         var manifest = package.manifest
-        manifest.transitions[index] = last.before
+        if let before = last.before {
+            if let status = transitionStatus, status.transition.id == before.id, status.progress > 0 { return false }
+            guard let index = manifest.transitions.firstIndex(where: { $0.id == before.id }) else {
+                transitionUndo.removeLast(); return false
+            }
+            manifest.transitions[index] = before
+        }
+        if let sets = last.sets { manifest.sets = sets }
         do { try EncorePackage(url: package.url, manifest: manifest).saveDraft() } catch { return false }
         transitionUndo.removeLast()
         update(manifest: manifest)
         return true
+    }
+
+    /// "Start Here": makes the playing song come in at the phrase nearest the playhead from now on (earlier or later
+    /// than before): the in_bar of the transition into it, or its play_from as the first song of its set. An unsaved
+    /// edit with undo. Returns the new start (seconds into the song), or nil.
+    @discardableResult
+    public func setPlayingSongStart() -> Double? {
+        guard let manifest, let item = currentItem, item.momentID == nil,
+              let track = manifest.tracks[item.trackID] else { return nil }
+        let position = item.trackPosition(atMixTime: currentMixTime())
+        if let t = transitionIntoPlayingSong(), let out = manifest.tracks[t.from] {
+            guard let moved = TransitionMove.moved(t, .entry, toTrackTime: position, outgoing: out, incoming: track) else { return nil }
+            return applyLiveEdit(moved.transition, label: "Start") ? moved.time : nil
+        }
+        // First song of its set (or a playlist song): play_from, snapped to the nearest phrase start.
+        let phrases = Set(track.phrases.map(\.startBar)).compactMap { track.time(ofBar: $0) }
+        let time = phrases.min { abs($0 - position) < abs($1 - position) } ?? position
+        var edited = manifest
+        var found = false
+        for s in edited.sets.indices where s == edited.sets.firstIndex(where: { $0.id == item.setID }) {
+            for b in edited.sets[s].timeline.indices {
+                for e in edited.sets[s].timeline[b].entries.indices where edited.sets[s].timeline[b].entries[e].trackID == item.trackID {
+                    edited.sets[s].timeline[b].entries[e].playFrom = time > 0.01 ? time : nil
+                    found = true
+                }
+            }
+        }
+        guard found, edited != manifest, let package else { return found ? time : nil }
+        do { try EncorePackage(url: package.url, manifest: edited).saveDraft() } catch { return nil }
+        transitionUndo.append(("Start", nil, manifest.sets))
+        if transitionUndo.count > 20 { transitionUndo.removeFirst() }
+        update(manifest: edited)
+        return time
+    }
+
+    /// The planned transition into the playing song from the song before it in its set, if there is one.
+    public func transitionIntoPlayingSong() -> Transition? {
+        guard let manifest, let item = currentItem, !item.standalone else { return nil }
+        let base = MixSchedule(manifest: manifest, setID: item.setID, chain: false).items.filter { $0.momentID == nil }
+        guard let i = base.firstIndex(where: { $0.trackID == item.trackID }), i > 0 else { return nil }
+        return manifest.transitions.first { $0.from == base[i - 1].trackID && $0.to == item.trackID }
     }
 
     /// Swaps the style of the upcoming transition live: saves the file, re-renders the playing song's ending and

@@ -20,6 +20,11 @@ public final class Drafts {
 
     /// Keeps `manifest` as the unsaved working copy of `package`.
     public func write(_ manifest: Manifest, for package: URL) throws {
+        // Back to exactly what's saved (e.g. after undo): nothing is unsaved any more.
+        if let saved = try? EncorePackage.load(from: package).manifest, saved == manifest {
+            discard(package)
+            return
+        }
         try Self.writeDraft(manifest, for: package)
         edited.insert(package.standardizedFileURL)
     }

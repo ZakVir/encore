@@ -24,6 +24,16 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: Drafts.draftURL(for: url).path))
     }
 
+    @Test func writingTheSavedVersionClearsTheDraft() throws {
+        let package = try SetEngineTests().makePackage()
+        var edited = package.manifest
+        edited.transitions[0].reason = "temp"
+        try EncorePackage(url: package.url, manifest: edited).saveDraft()
+        #expect(Drafts.shared.isEdited(package.url))
+        try EncorePackage(url: package.url, manifest: package.manifest).saveDraft() // undo back to saved
+        #expect(!Drafts.shared.isEdited(package.url))
+    }
+
     @Test func discardKeepsTheSavedMix() throws {
         let package = try SetEngineTests().makePackage()
         let url = package.url

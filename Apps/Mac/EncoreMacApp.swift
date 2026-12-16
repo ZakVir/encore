@@ -178,6 +178,9 @@ struct EncoreCommands: Commands {
             Button("Cancel Skip") { model.engine.cancelSkip() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(model.engine.pendingSkip == nil)
+            Button("Undo \(model.engine.transitionUndo.last?.label ?? "Live Change")") { model.engine.undoTransitionEdit() }
+                .disabled(model.engine.transitionUndo.isEmpty)
+            Divider()
             Menu("Review Speed") {
                 ForEach(PlaybackEngine.reviewSpeeds, id: \.self) { speed in
                     Button(ReviewSpeedControl.label(speed) + (model.engine.reviewSpeed == speed ? "  ✓" : "")) {

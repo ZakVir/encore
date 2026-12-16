@@ -282,9 +282,10 @@ struct StageView: View {
                                 return TransitionMove.warning(t, edge, outgoingTitle: manifest.tracks[t.from]?.title ?? "the playing song",
                                                               incomingTitle: manifest.tracks[t.to]?.title ?? "the next song")
                             },
-                            undoLabel: engine.changeableTransition != nil && engine.transitionUndo.last?.before.id == engine.changeableTransition?.id
+                            undoLabel: engine.changeableTransition != nil && engine.transitionUndo.last?.before?.id == engine.changeableTransition?.id
                                 ? engine.transitionUndo.last?.label : nil,
                             onUndo: { engine.undoTransitionEdit() },
+                            onStartHere: engine.currentItem?.momentID == nil && !engine.mic.isOn ? { startHere(manifest) } : nil,
                             reviewControls: AnyView(ReviewSpeedControl(engine: engine)))
     }
 
@@ -346,6 +347,25 @@ struct StageView: View {
     }
 
     // MARK: Mapping engine → views
+
+    /// "Start Here" with a warning first when the transition into this song has effects baked into its audio.
+    private func startHere(_ manifest: Manifest) {
+        if let t = engine.transitionIntoPlayingSong(),
+           let warning = TransitionMove.warning(t, .entry, outgoingTitle: manifest.tracks[t.from]?.title ?? "the song before",
+                                                incomingTitle: manifest.tracks[t.to]?.title ?? "this song") {
+            let alert = NSAlert()
+            alert.messageText = "Change where this song starts?"
+            alert.informativeText = warning
+            alert.addButton(withTitle: "Change Anyway")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        if let time = engine.setPlayingSongStart() {
+            model.toast = "This song now starts at \(time.clockString) · Playback › Undo Start puts it back"
+        } else {
+            model.toast = "Couldn’t move the start here"
+        }
+    }
 
     private func skip(to id: String) {
         // A queue row id is a timeline item id, and a moment's id is not a track id: resolve to a track.

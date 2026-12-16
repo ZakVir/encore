@@ -85,9 +85,13 @@ struct StageMixView: View {
     /// The last live transition edit that can be undone ("Mix Start", "Comes In", "Style").
     var undoLabel: String?
     var onUndo: () -> Void = {}
+    /// "Start Here": make the playing song come in at the playhead's phrase from now on (nil when it can't).
+    var onStartHere: (() -> Void)?
     /// Review speed and "Next Mix −10s" (Now Playing passes these in).
     var reviewControls: AnyView?
     @State private var markerDrag: Double?
+    /// Mix points are locked unless this is on, so dragging on the bar always seeks.
+    @State private var editMixPoints = false
     @State private var entryDrag: Double?
     @State private var pendingMove: PendingMove?
 
@@ -341,7 +345,7 @@ struct StageMixView: View {
                         .padding(.horizontal, 6)
                         .contentShape(Rectangle())
                         .offset(x: max(-6, geo.size.width * fraction - 1.5 - 6))
-                        .gesture(onMoveEntry == nil ? nil : DragGesture(minimumDistance: 6)
+                        .gesture(onMoveEntry == nil || !editMixPoints ? nil : DragGesture(minimumDistance: 6)
                             .onChanged { value in
                                 entryDrag = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
                             }
@@ -580,6 +584,29 @@ struct StageMixView: View {
                     .buttonStyle(.pressable)
                     .buttonBorderShape(.circle)
                     .help("Skip To… (Command-Right Arrow)")
+
+                    if let onStartHere {
+                        Button(action: onStartHere) {
+                            Image(systemName: "flag.fill")
+                                .frame(width: 22, height: 22)
+                                .accessibilityLabel("Start Here")
+                        }
+                        .buttonStyle(.pressable)
+                        .buttonBorderShape(.circle)
+                        .help("Start Here: from now on this song comes in at the phrase nearest the playhead (an unsaved edit; Playback › Undo puts it back)")
+                    }
+
+                    if onMoveMixStart != nil || onMoveEntry != nil || editMixPoints {
+                        Button { editMixPoints.toggle() } label: {
+                            Image(systemName: editMixPoints ? "pencil.circle.fill" : "pencil")
+                                .frame(width: 22, height: 22)
+                                .foregroundStyle(editMixPoints ? Color.orange : Color.primary)
+                                .accessibilityLabel(editMixPoints ? "Done editing mix points" : "Edit mix points")
+                        }
+                        .buttonStyle(.pressable)
+                        .buttonBorderShape(.circle)
+                        .help(editMixPoints ? "Done: lock the mix points again" : "Edit Mix Points: unlock the yellow mix-start marker and where the next song comes in, to drag them")
+                    }
                 }
             }
 
@@ -609,11 +636,11 @@ struct StageMixView: View {
                         let markerFraction = markerDrag ?? min(max(mixStartFraction, 0), 1)
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(.orange)
-                            .frame(width: markerDrag == nil ? 3 : 5, height: markerDrag == nil ? 13 : 18)
+                            .frame(width: markerDrag == nil ? (editMixPoints ? 5 : 3) : 6, height: markerDrag == nil ? (editMixPoints ? 16 : 13) : 18)
                             .padding(.horizontal, 6)
                             .contentShape(Rectangle())
                             .offset(x: max(-6, geo.size.width * markerFraction - 1.5 - 6))
-                            .highPriorityGesture(onMoveMixStart == nil ? nil : DragGesture(minimumDistance: 6)
+                            .highPriorityGesture(onMoveMixStart == nil || !editMixPoints ? nil : DragGesture(minimumDistance: 6)
                                 .onChanged { value in
                                     markerDrag = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
                                 }
@@ -624,7 +651,7 @@ struct StageMixView: View {
                                     }
                                     markerDrag = nil
                                 })
-                            .help(onMoveMixStart == nil ? "Mix starts" : "Mix starts here. Drag to move it; it snaps to the nearest phrase.")
+                            .help(onMoveMixStart == nil ? "Mix starts" : editMixPoints ? "Mix starts here. Drag to move it; it snaps to the nearest phrase." : "Mix starts here. Turn on Edit Mix Points (pencil) to move it.")
                     }
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
