@@ -208,10 +208,12 @@ struct QueueView: View {
                             .accessibilityLabel("Playing now")
                     }
 
-                    Image(systemName: "line.3.horizontal")
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
-                        .accessibilityLabel("Reorder \(item.track.title)")
+                    if onMove != nil {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.body)
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("Reorder \(item.track.title)")
+                    }
                 }
                 .contentShape(Rectangle())
             }

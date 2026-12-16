@@ -1298,12 +1298,7 @@ public final class PlaybackEngine {
     /// Where `trackID` is planned to come in, in its set (the transition's in_bar, or play_from for a set's first
     /// song; unsaved edits included), as an entry cue. Nil if the song isn't in a set.
     public func plannedEntry(for trackID: String, preferring setID: String?) -> EntryCue? {
-        guard let manifest, let track = manifest.tracks[trackID],
-              let set = manifest.setID(forTrack: trackID, preferring: setID) else { return nil }
-        let base = MixSchedule(manifest: manifest, setID: set, chain: false).items
-        guard let item = base.first(where: { $0.trackID == trackID && $0.momentID == nil }) else { return nil }
-        let time = item.trackFrom
-        return EntryCue(rank: 0, bar: track.beatgrid.bar(at: time + 0.001), time: time, label: "Planned start", vocalFree: false)
+        manifest.flatMap { MixSchedule.plannedEntry($0, for: trackID, preferring: setID) }
     }
 
     /// When a skip planned at a spot in the playing song happens on the mix clock: sections cut out of the song don't

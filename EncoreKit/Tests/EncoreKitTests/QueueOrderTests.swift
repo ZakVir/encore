@@ -67,4 +67,25 @@ import Testing
         #expect((engine.secondsUntilSkip ?? 99) < 3)
         engine.stop()
     }
+
+    @Test func countdownsSkipOverCutSections() throws {
+        var item = try #require(MixSchedule(manifest: try SetEngineTests().makePackage().manifest).items.first)
+        item.cuts = [.init(from: 10, to: 25)]
+        #expect(item.playedSeconds(from: 5, to: 30) == 10)
+        #expect(item.playedSeconds(from: 12, to: 30) == 5)
+        #expect(item.playedSeconds(from: 26, to: 30) == 4)
+        #expect(item.playedSeconds(from: 30, to: 5) == 0)
+    }
+
+    /// A phone's skip sheet and the Mac agree on where the song comes in.
+    @Test func plannedEntryIsTheSameEverywhere() throws {
+        let engine = PlaybackEngine()
+        var package = try SetEngineTests().makePackage(startSet: "dance")
+        let t = try #require(package.manifest.transitions.firstIndex { $0.from == "c" && $0.to == "d" })
+        package.manifest.transitions[t].inBar = 9
+        engine.load(package)
+        let cue = try #require(MixSchedule.plannedEntry(package.manifest, for: "d", preferring: "dance"))
+        #expect(cue == engine.plannedEntry(for: "d", preferring: "dance"))
+        #expect(cue.time > 5)
+    }
 }

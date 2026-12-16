@@ -46,6 +46,7 @@ struct StageQueueView: View {
     let onOpenSkipPicker: () -> Void
     let onSkipTo: (String) -> Void
     let onSeek: (Double) -> Void
+    @State private var scrub: Double?
 
     var body: some View {
         // Same structure as Mix: content on the left, a floating glass Play Queue on the right.
@@ -169,8 +170,20 @@ struct StageQueueView: View {
                     Text(Self.formatTime(currentTime))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                    // Position only: the night is planned (jumping is Emergency Skip's job).
-                    ProgressView(value: min(currentTime, max(duration, 1)), total: max(duration, 1))
+                    GeometryReader { geo in
+                        let fraction = scrub ?? min(max(currentTime / max(duration, 1), 0), 1)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.primary.opacity(0.25)).frame(height: 5)
+                            Capsule().fill(.primary).frame(width: geo.size.width * fraction, height: 5)
+                        }
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { scrub = min(max($0.location.x / max(geo.size.width, 1), 0), 1) }
+                            .onEnded { _ in if let scrub { onSeek(scrub * duration) }; scrub = nil })
+                    }
+                    .frame(height: 14)
+                    .help("Click or drag to jump in the song")
                     .accessibilityLabel("Playback Position")
                     Text(Self.formatTime(duration))
                         .font(.caption.monospacedDigit())

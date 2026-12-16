@@ -150,7 +150,8 @@ final class PhoneModel {
     @ObservationIgnored private var system: PhoneSystemIntegration?
     @ObservationIgnored private var watch: WatchBridge?
     /// Master volume as last set (the slider, the Watch's Crown).
-    private(set) var volume: Double = 0.68
+    private(set) var volume: Double = 1
+    @ObservationIgnored private var volumeSetAt = Date.distantPast
 
     init() {
         KeychainStore.migrate(defaultsKey: "remote.pairingCode", to: "phone-pairing-code")
@@ -269,6 +270,11 @@ final class PhoneModel {
     }
 
     /// Scrubbing: `elapsed` is the time shown (playlist songs skip trims and cuts); sent as a file position.
+    /// A spot in the song's own file (a lyric line).
+    func seek(toTrack time: Double) {
+        if mode == .remote { remote.send(.seek(time)); remotePosition = time; remotePositionAt = .now } else { engine.seek(toTrackPosition: time) }
+    }
+
     func seek(toElapsed elapsed: Double) {
         guard let now = nowTrack else { return }
         var position = elapsed
@@ -448,12 +454,21 @@ let items = nightOrder(manifest)
         guard let manifest, let now = nowTrack else { return [:] }
         let planner = SkipPlanner()
         let nowIsMoment = manifest.tracks[now.id] == nil
+        let landing = MixSchedule.plannedEntry(manifest, for: target.id, preferring: currentSetID) // where the Mac will bring it in
         return Dictionary(uniqueKeysWithValues: SkipTiming.allCases.compactMap { timing in
-            var plan = try? planner.plan(manifest: manifest, from: now.id, at: position, to: target.id, timing: timing)
+            var plan = try? planner.plan(manifest: manifest, from: now.id, at: position, to: target.id, timing: timing, landing: landing)
             // A moment is current: it isn't a manifest track, so plan from its stand-in track (same beat grid as its source).
             if plan == nil, nowIsMoment { plan = try? planner.plan(from: now, at: position, to: target, timing: timing, outOfPerformance: manifest.moment(id: now.id)?.kind == .performance) }
             return plan.map { (timing, $0) }
         })
+    }
+
+    /// Seconds until a spot in the playing song is reached (sections cut out of it don't count).
+    func secondsUntil(_ time: Double) -> Double {
+        guard let manifest, let now = nowTrack else { return max(0, time - position) }
+        let items = nightOrder(manifest)
+        guard let index = nowIndex(in: items, id: now.id) else { return max(0, time - position) }
+        return items[index].playedSeconds(from: position, to: time)
     }
 
     func skip(to target: Track, timing: SkipTiming) {
@@ -477,7 +492,9 @@ let items = nightOrder(manifest)
     }
 
     func setVolume(_ volume: Double) {
+        guard abs(volume - self.volume) > 0.004 else { return } // only a change the person made
         self.volume = volume
+        volumeSetAt = .now
         if mode == .remote { remote.send(.setVolume(volume)) } else { engine.volume = Float(volume) }
     }
 
@@ -662,6 +679,8 @@ let items = nightOrder(manifest)
         UserDefaults.standard.set(false, forKey: "remote.wanted")
         remote.disconnect()
         mode = .local
+        volume = Double(engine.volume)
+        remoteSkipPlan = nil
         connectedMacName = nil
         remoteParty = nil
         remoteSetPlan = []
@@ -670,7 +689,9 @@ let items = nightOrder(manifest)
 
     private func handle(_ message: ServerMessage) {
         switch message {
-        case let .state(nowTrackID, nextTrackID, position, _, _, isPlaying, _, _):
+        case let .state(nowTrackID, nextTrackID, position, _, _, isPlaying, macVolume, _):
+            // Follow the Mac's volume, but not an echo from before the finger moved the slider here.
+            if Date.now.timeIntervalSince(volumeSetAt) > 1, abs(macVolume - volume) > 0.004 { volume = macVolume }
             // A new song is playing: any mix display from before is over.
             if nowTrackID != remoteNowID { remoteTransition = nil }
             remoteNowID = nowTrackID

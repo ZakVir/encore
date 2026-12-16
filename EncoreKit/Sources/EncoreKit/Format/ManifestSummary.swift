@@ -68,6 +68,11 @@ public struct MixSchedule: Sendable {
 
         public var id: String { "\(blockID)/\(trackID)/\(Int(start * 1000))" }
         public var duration: Double { end - start }
+        /// Seconds of playing between two spots in the song: sections cut out of it don't count.
+        public func playedSeconds(from a: Double, to b: Double) -> Double {
+            guard b > a else { return 0 }
+            return max(0, (b - a) - cuts.reduce(0) { $0 + max(0, min(b, $1.to) - max(a, $1.from)) })
+        }
         /// Which entry of the night this is, whatever its time: the set and the song or moment.
         public var queueID: String { "\(setID)/\(momentID ?? trackID)" }
         /// Track position at a mix time inside this item.
@@ -149,6 +154,15 @@ public struct MixSchedule: Sendable {
         }
         self.items = builder.items
         self.totalDuration = builder.items.map(\.end).max() ?? 0
+    }
+
+    /// Where `trackID` is planned to come in, in its set (the transition's in_bar, or play_from for a set's first
+    /// song), as an entry cue. Nil if the song isn't in a set.
+    public static func plannedEntry(_ manifest: Manifest, for trackID: String, preferring setID: String?) -> EntryCue? {
+        guard let track = manifest.tracks[trackID], let set = manifest.setID(forTrack: trackID, preferring: setID) else { return nil }
+        let base = MixSchedule(manifest: manifest, setID: set, chain: false).items
+        guard let item = base.first(where: { $0.trackID == trackID && $0.momentID == nil }) else { return nil }
+        return EntryCue(rank: 0, bar: track.beatgrid.bar(at: item.trackFrom + 0.001), time: item.trackFrom, label: "Planned start", vocalFree: false)
     }
 
     /// Every song and moment of the night once, in planned order: each set in turn (its own layout, not its clock).

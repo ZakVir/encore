@@ -67,7 +67,7 @@ struct RootTabView: View {
     @State private var nowPlayingMode: NowPlayingMode = .player
     @State private var skipTarget: Track?
     @State private var didApplyLaunchScreen = false
-    @State private var volume = 0.68
+    @State private var volume = 1.0
     @State private var showMore = false
     @State private var addSongRequested = false
     @State private var addFromBenchRequested = false
@@ -153,6 +153,7 @@ struct RootTabView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: micOn)
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.appBecameActive() } }
         .onChange(of: volume) { _, value in model.setVolume(value) }
+        .onChange(of: model.volume, initial: true) { _, value in if abs(value - volume) > 0.004 { volume = value } }
         .onChange(of: model.nowPlayingRequested) { _, requested in
             guard requested else { return }
             model.nowPlayingRequested = false
@@ -255,7 +256,7 @@ struct RootTabView: View {
                     lyrics: loadLyrics(party: party, track: now),
                     currentTime: playbackPosition,
                     blurProfanity: manifest.rules.lyricBlur,
-                    onSeek: { _ in },
+                    onSeek: { model.seek(toTrack: $0) },
                     onCloseLyrics: { nowPlayingMode = .player },
                     onAirPlay: { RoutePicker.show() },
                     onQueue: { nowPlayingMode = .queue },
@@ -289,9 +290,8 @@ struct RootTabView: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $skipTarget) { target in
-            let pos = playbackPosition
             let plans = model.skipPlans(to: target)
-            let secondsUntil: [SkipTiming: Double] = plans.mapValues { max(0, $0.startTime - pos) }
+            let secondsUntil: [SkipTiming: Double] = plans.mapValues { model.secondsUntil($0.startTime) }
 
             SkipSheet(
                 target: target,

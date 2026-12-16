@@ -20,6 +20,7 @@ final class RemoteHost {
     @ObservationIgnored private var broadcastTask: Task<Void, Never>?
     @ObservationIgnored private weak var engine: PlaybackEngine?
     @ObservationIgnored private var lastMic: MicState?
+    @ObservationIgnored private var lastSkip: SkipPlan?
     @ObservationIgnored private var lastSetState: SetState?
     @ObservationIgnored private var lastSetPlan: [SetSummary]?
     @ObservationIgnored private var lastManifest: Manifest?
@@ -163,6 +164,12 @@ final class RemoteHost {
             server.broadcast(.mic(engine.mic))
         }
         broadcastSets()
+        // A skip queued here or on a phone, and when it's done or cancelled (so no remote keeps saying "Skipping…").
+        let skip = engine.pendingSetID == nil ? engine.pendingSkip : nil
+        if skip != lastSkip {
+            if let skip { server.broadcast(.skipPlan(skip)) } else if let lastSkip { server.broadcast(.skipFinished(targetTrackID: lastSkip.toTrackID)) }
+            lastSkip = skip
+        }
         // A mix finished, or was cut short (skip, hold point): tell the phone so it leaves the mixing display.
         if let last = lastTransitionBar,
            engine.transitionStatus == nil || engine.transitionStatus?.transition.id != last.id || (engine.transitionStatus?.progress ?? 0) >= 1 {

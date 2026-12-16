@@ -90,7 +90,7 @@ struct SkipSheet: View {
     private var headerSubtitle: String {
         var parts = [target.artist, "\(Int(target.bpm.rounded())) BPM"]
         if let label = plans[selectedTiming]?.landing.label, !label.isEmpty {
-            parts.append("enters at the \(label)")
+            parts.append(label == "Planned start" ? "starts where planned" : "enters at the \(label)")
         }
         return parts.joined(separator: " · ")
     }

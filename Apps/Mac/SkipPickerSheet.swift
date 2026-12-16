@@ -6,6 +6,8 @@ import SwiftUI
 struct SkipPickerSheet: View {
     let currentTrack: Track
     let currentPosition: Double
+    /// Time until a spot in the playing song, not counting sections cut out of it.
+    var secondsUntil: ((Double) -> Double)?
     let tracks: [Track]
     /// Builds the plan for a target and timing. The engine supplies this so a skip out of a moment also works.
     let planFor: (String, SkipTiming) -> SkipPlan?
@@ -20,6 +22,7 @@ struct SkipPickerSheet: View {
     init(
         currentTrack: Track,
         currentPosition: Double,
+        secondsUntil: ((Double) -> Double)? = nil,
         tracks: [Track],
         planFor: @escaping (String, SkipTiming) -> SkipPlan?,
         initialTargetID: String? = nil,
@@ -28,6 +31,7 @@ struct SkipPickerSheet: View {
     ) {
         self.currentTrack = currentTrack
         self.currentPosition = currentPosition
+        self.secondsUntil = secondsUntil
         self.tracks = tracks
         self.planFor = planFor
         self.onConfirm = onConfirm
@@ -138,7 +142,7 @@ struct SkipPickerSheet: View {
                                 Text(Self.timingTitle(timing))
                                     .font(.body.weight(.semibold))
                                 if let timingPlan {
-                                    Text("· \(Self.timingDetail(timingPlan, timing: timing, currentPosition: currentPosition))")
+                                    Text("· \(Self.timingDetail(timingPlan, timing: timing, seconds: secondsUntil?(timingPlan.startTime) ?? max(0, timingPlan.startTime - currentPosition)))")
                                         .font(.callout)
                                         .foregroundStyle(.secondary)
                                 }
@@ -172,8 +176,8 @@ struct SkipPickerSheet: View {
         return "\(plan.technique.displayName) · \(bars) \(bars == 1 ? "bar" : "bars")"
     }
 
-    private static func timingDetail(_ plan: SkipPlan, timing: SkipTiming, currentPosition: Double) -> String {
-        let delta = max(0, Int((plan.startTime - currentPosition).rounded()))
+    private static func timingDetail(_ plan: SkipPlan, timing: SkipTiming, seconds: Double) -> String {
+        let delta = max(0, Int(seconds.rounded()))
         let countdown = String(format: "%d:%02d", delta / 60, delta % 60)
         switch timing {
         case .nextBar:

@@ -273,7 +273,7 @@ struct MixTransitionView: View {
                     beatFraction: beatFraction
                 )
 
-                Text(phase == .stepBack ? "Starting on the next bar" : "\(outgoingTitle) fades out")
+                Text(phase == .stepBack ? (timeRemainingSeconds > 2 ? "Starts in \(timeRemainingSeconds) seconds" : "Starting now") : "\(outgoingTitle) fades out")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)

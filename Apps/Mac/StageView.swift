@@ -180,6 +180,9 @@ struct StageView: View {
         .sheet(isPresented: $model.showSkipPicker) {
             if let manifest = engine.manifest, let now = engine.currentTrack {
                 SkipPickerSheet(currentTrack: now, currentPosition: engine.trackPosition,
+                                secondsUntil: { time in
+                                    engine.currentItem?.playedSeconds(from: engine.trackPosition, to: time) ?? max(0, time - engine.trackPosition)
+                                },
                                 tracks: manifest.playOrder.compactMap { manifest.tracks[$0] },
                                 planFor: { engine.planSkip(to: $0, timing: $1) },
                                 onConfirm: { plan in engine.confirmSkip(plan); model.showSkipPicker = false },
@@ -298,7 +301,7 @@ struct StageView: View {
                               duration: now.duration, isPlaying: engine.isPlaying, isMicOn: engine.mic.isOn,
                               queue: rows, holdSetName: holdSet?.name, onStartSet: onStart,
                               onTogglePlay: engine.togglePlayPause, onToggleMic: model.toggleMic,
-                              onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { _ in })
+                              onOpenSkipPicker: { model.showSkipPicker = true }, onSkipTo: { skip(to: $0) }, onSeek: { engine.seek(toTrackPosition: $0) })
             .background { StageBackground(artURL: background) }
             .environment(\.colorScheme, .dark)
             .toolbar { modePicker }
