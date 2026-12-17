@@ -59,6 +59,7 @@
 		92569D04A61A6E4D736748E8 /* PartyBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695802C79B30B630D61F78 /* PartyBrief.swift */; };
 		928259F45C5D149E1ADD5F9E /* PartyClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F2040D533912C902EA1160 /* PartyClock.swift */; };
 		95D259886BE5C6DE8DE47635 /* EncoreThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EA328DEAD21D42F5CE89B907 /* EncoreThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		98B6AB9750F59CC1EB54EE04 /* WatchDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B6F9F70206D1E193808F88 /* WatchDemo.swift */; };
 		99E434AAB040D87468BEFAA2 /* EncoreQuickLook.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B69D5EF9A8AB3A75ABC72BDB /* EncoreQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A2B224D96407285C159AD830 /* StageMixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D362F42D46504E6DA264FE90 /* StageMixView.swift */; };
 		A383797E1A9A6CB4BB9372DA /* ArtPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8CB1A948AB9CC1B68CDF1CC /* ArtPalette.swift */; };
@@ -243,6 +244,7 @@
 		8D09FB491F6D1B0599E79428 /* MenuBarMiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMiniPlayer.swift; sourceTree = "<group>"; };
 		8F8544E05FDA359D73609681 /* AddFilesToSetSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFilesToSetSheet.swift; sourceTree = "<group>"; };
 		93B382605237B011B62D707F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		93B6F9F70206D1E193808F88 /* WatchDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDemo.swift; sourceTree = "<group>"; };
 		99C1142933AAC774F0DE5AA7 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		A02B40B2B39EAF1ECEAD45C4 /* SetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetViews.swift; sourceTree = "<group>"; };
 		A82FB2A20DBAC583A65645F1 /* ShoppingListScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoppingListScreen.swift; sourceTree = "<group>"; };
@@ -453,6 +455,7 @@
 				7E051469466D234B2E169008 /* EncoreWatchApp.swift */,
 				BDAB3E5806E2E4E003EFABCE /* Watch.entitlements */,
 				327576FF0DB8892978231E95 /* WatchComponents.swift */,
+				93B6F9F70206D1E193808F88 /* WatchDemo.swift */,
 				61AF185E2BBC7B174E8B46EF /* WatchMicIntent.swift */,
 				55556954C311F2A9B892AB36 /* WatchScreens.swift */,
 				459299E1F034B039B6178EB4 /* WatchSnapshot.swift */,
@@ -852,6 +855,7 @@
 				F40751CA870557D80C9B4547 /* EncoreTint.swift in Sources */,
 				5269F73BF8BD02608DECEE5B /* EncoreWatchApp.swift in Sources */,
 				BAF7AE52A5FAE12ED0757143 /* WatchComponents.swift in Sources */,
+				98B6AB9750F59CC1EB54EE04 /* WatchDemo.swift in Sources */,
 				AC70D3F8D853FA563F490C78 /* WatchMicIntent.swift in Sources */,
 				D6CF89D72FBD28054D5C6BA8 /* WatchProtocol.swift in Sources */,
 				74B93BD19901B209548A2247 /* WatchScreens.swift in Sources */,

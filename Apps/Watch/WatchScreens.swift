@@ -4,28 +4,60 @@ import WatchKit
 // MARK: - Root
 
 struct WatchRootView: View {
+    /// One screen at a time, each with its own title beside the clock (as in the designs).
+    enum Page: Equatable { case now, queue, sets, goToSet(String), skip(String) }
+
     @State private var store = WatchStore.shared
+    @State private var page: Page = .now
     @Environment(\.isLuminanceReduced) private var alwaysOn
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: alwaysOn ? 60 : 0.5)) { context in
-            let date = context.date
-            ZStack {
-                if let state = store.state {
-                    screen(for: state, at: date)
-                        .opacity(store.showsConnect(at: date) ? 0.25 : 1)
-                        .allowsHitTesting(!store.showsConnect(at: date))
-                }
-                if store.showsConnect(at: date) {
-                    ConnectScreen { store.refresh() }
+        GeometryReader { geo in
+            let inset = geo.safeAreaInsets
+            let full = CGSize(width: geo.size.width + inset.leading + inset.trailing, height: geo.size.height + inset.top + inset.bottom)
+            TimelineView(.periodic(from: .now, by: alwaysOn ? 60 : 0.5)) { context in
+                let date = context.date
+                ZStack {
+                    Color.black
+                    if let state = store.state {
+                        screen(for: state, at: date)
+                            .opacity(store.showsConnect(at: date) ? 0.2 : 1)
+                            .allowsHitTesting(!store.showsConnect(at: date))
+                    }
+                    if store.showsConnect(at: date) {
+                        ConnectScreen { store.refresh() }
+                    }
                 }
             }
+            // Exactly the whole screen, so nothing can end up below its edge.
+            .frame(width: full.width, height: full.height)
+            .offset(x: -inset.leading, y: -inset.top)
+            // Everything is drawn at the designs' 208 × 248 pt and scaled to this Watch.
+            .environment(\.watchScale, min(full.width / 208, full.height / 248))
+            .environment(\.clockInset, inset.top)
         }
-        .onAppear { store.refresh(); store.handlePendingMic() }
+        .onAppear {
+            store.refresh(); store.handlePendingMic()
+            #if DEBUG
+            switch WatchDemo.requested {
+            case "queue", "queue2": page = .queue
+            case "sets", "sets2": page = .sets
+            case "gotoset": page = .goToSet("cake")
+            case "skip": page = .skip("dd")
+            default: break
+            }
+            #endif
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.handlePendingMic() }
         }
+        // Mic on and hold points always come to the front.
+        .onChange(of: store.state?.micOn) { _, on in if on == true { page = .now } }
+    }
+
+    private func go(_ tab: WatchTab) {
+        switch tab { case .now: page = .now; case .queue: page = .queue; case .sets: page = .sets }
     }
 
     @ViewBuilder
@@ -37,7 +69,17 @@ struct WatchRootView: View {
         } else if state.micOn {
             MicScreen(since: state.micSince, date: date) { store.send(.mic(on: false)) }
         } else {
-            NowPlayingScreen(state: state, date: date)
+            switch page {
+            case .now: NowPlayingScreen(state: state, date: date, go: go)
+            case .queue: QueueScreen(state: state, go: go, skip: { page = .skip($0) })
+            case .sets: SetsScreen(state: state, go: go, open: { page = .goToSet($0) })
+            case .goToSet(let id):
+                if let set = state.sets.first(where: { $0.id == id }) { GoToSetScreen(set: set) { page = .sets } }
+                else { SetsScreen(state: state, go: go, open: { page = .goToSet($0) }) }
+            case .skip(let id):
+                if let row = state.queue.first(where: { $0.song.id == id }) { SkipTimingScreen(row: row) { page = $0 ? .now : .queue } }
+                else { NowPlayingScreen(state: state, date: date, go: go) }
+            }
         }
     }
 }
@@ -47,73 +89,87 @@ struct WatchRootView: View {
 struct NowPlayingScreen: View {
     let state: WatchState
     let date: Date
+    let go: (WatchTab) -> Void
     @State private var store = WatchStore.shared
-    @State private var showQueue = false
-    @State private var showSets = false
     @State private var crown = 0.68
+    @State private var crownReady = false
     @State private var volumeShownUntil = Date.distantPast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.watchScale) private var k
 
     private var mixing: Double? { state.transitionProgress(at: date) }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                WatchWash(tint: CoverTint.color(for: (mixing != nil ? state.transition?.next?.art : nil) ?? state.now?.art))
-                VStack(spacing: 6) {
-                    if let mixing, let t = state.transition {
-                        MixingTop(state: state, transition: t, progress: mixing, reduceMotion: reduceMotion)
-                    } else {
-                        playingTop
-                    }
-                    Spacer(minLength: 4)
-                    controls
-                    bottomRow
+        WatchPage(title: mixing != nil ? "Mixing" : "Now Playing", tab: .now, go: go) {
+            WatchWash(tint: CoverTint.color(for: (mixing != nil ? state.transition?.next?.art : nil) ?? state.now?.art))
+        } content: {
+            VStack(spacing: 0) {
+                if let mixing, let t = state.transition {
+                    MixingTop(state: state, transition: t, progress: mixing)
+                } else {
+                    playingTop
                 }
-                .padding(.horizontal, 4)
-                if date < volumeShownUntil { volumeBadge }
+                Spacer(minLength: 2 * k)
+                controls
+                Spacer(minLength: 2 * k)
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(mixing != nil ? "Mixing" : "Now Playing")
-                        .font(.headline).foregroundStyle(Color.encorePink)
-                }
-            }
-            .sheet(isPresented: $showQueue) { QueueScreen(state: state) }
-            .sheet(isPresented: $showSets) { SetsScreen(state: state) }
         }
+        .overlay(alignment: .top) { if date < volumeShownUntil { volumeBadge } }
         .focusable()
         .digitalCrownRotation($crown, from: 0, through: 1, by: 0.05, sensitivity: .low,
                               isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: crown) { _, value in
+            // Setting the Crown to the Mac's volume when the screen opens isn't a turn of the Crown.
+            guard crownReady, abs(value - state.volume) > 0.001 else { return }
             volumeShownUntil = .now.addingTimeInterval(1.5)
             store.send(.setVolume(value))
         }
-        .onAppear { crown = state.volume }
+        .onAppear {
+            crown = state.volume
+            Task { @MainActor in try? await Task.sleep(for: .milliseconds(300)); crownReady = true }
+        }
     }
 
     private var playingTop: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                WatchCover(data: state.now?.art, size: 48)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9 * k) {
+                WatchCover(data: state.now?.art, size: 48 * k, corner: 9 * k)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(state.now?.title ?? "Nothing playing").font(.headline).lineLimit(1)
-                    Text(state.now?.artist ?? state.partyName ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(state.now?.title ?? "Nothing playing").watchFont(16, .semibold).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(state.now?.artist ?? state.partyName ?? "").watchFont(14).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .accessibilityElement(children: .combine)
-            ProgressView(value: state.progress(at: date))
-                .progressViewStyle(.linear).tint(.white)
-            HStack {
-                Text(state.elapsed(at: date).watchClock).foregroundStyle(.secondary)
-                Spacer()
-                if let line = transitionLine { Text(line).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7) }
-                Spacer()
-                Text("-" + max(0, state.duration - state.elapsed(at: date)).watchClock).foregroundStyle(.secondary)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.22))
+                    Capsule().fill(.white).frame(width: geo.size.width * state.progress(at: date))
+                }
             }
-            .font(.caption2.monospacedDigit())
+            .frame(height: 4 * k)
+            .padding(.top, 12 * k)
+            .accessibilityLabel("Progress")
+            ZStack {
+                HStack {
+                    Text(state.elapsed(at: date).watchClock)
+                    Spacer()
+                    Text("-" + max(0, state.duration - state.elapsed(at: date)).watchClock)
+                }
+                .foregroundStyle(.secondary)
+                // A warning or a coming skip gets the whole line.
+                .opacity(warning == nil && state.pending == nil ? 1 : 0)
+                if let warning {
+                    Text(warning).foregroundStyle(.orange).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.65)
+                } else if let line = transitionLine {
+                    Text(line).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, state.pending == nil ? 32 * k : 0)
+                }
+            }
+            .watchFont(11.5)
+            .monospacedDigit()
+            .padding(.top, 5 * k)
         }
     }
+
+    private var warning: String? { store.problem ?? (state.macMissing ? "Mac not connected" : nil) }
 
     private var transitionLine: String? {
         if let p = state.pending {
@@ -125,47 +181,24 @@ struct NowPlayingScreen: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 6) {
-            GlassCircleButton(systemImage: "mic.fill", size: 40, label: "Mic") { store.send(.mic(on: true)) }
+        HStack(spacing: 11 * k) {
+            GlassCircleButton(systemImage: "mic.fill", size: 48 * k, label: "Mic") { store.send(.mic(on: true)) }
                 .handGestureShortcut(.primaryAction)
-            GlassCircleButton(systemImage: state.isPlaying ? "pause.fill" : "play.fill", size: 50,
+            GlassCircleButton(systemImage: state.isPlaying ? "pause.fill" : "play.fill", size: 56 * k,
                               label: state.isPlaying ? "Pause" : "Play") {
                 store.send(state.isPlaying ? .pause : .play)
             }
-            GlassCircleButton(systemImage: "forward.fill", size: 40, tint: .encorePink, label: "Skip, opens Up Next") { showQueue = true }
-        }
-    }
-
-    private var bottomRow: some View {
-        HStack {
-            Button { showQueue = true } label: { Image(systemName: "ellipsis") }
-                .buttonStyle(.plain).accessibilityLabel("Up Next")
-            Spacer()
-            Label(state.macMissing ? "Mac not connected" : state.route, systemImage: "iphone")
-                .font(.caption2).foregroundStyle(state.macMissing ? Color.orange : .secondary).lineLimit(1)
-            Spacer()
-            Button { showSets = true } label: { Image(systemName: "square.3.layers.3d") }
-                .buttonStyle(.plain).accessibilityLabel("Sets")
-                .opacity(state.sets.count > 1 ? 1 : 0.3).disabled(state.sets.count < 2)
-        }
-        .font(.body)
-        .overlay(alignment: .top) {
-            if let problem = store.problem {
-                Text(problem).font(.caption2).foregroundStyle(.orange).offset(y: -16)
-            }
+            GlassCircleButton(systemImage: "forward.fill", size: 48 * k, label: "Skip, opens Up Next") { go(.queue) }
         }
     }
 
     private var volumeBadge: some View {
-        VStack {
-            Label("\(Int((crown * 100).rounded()))%", systemImage: crown == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .glassEffect(.regular, in: .capsule)
-            Spacer()
-        }
-        .padding(.top, 2)
-        .accessibilityLabel("Volume \(Int((crown * 100).rounded())) percent")
+        Label("\(Int((crown * 100).rounded()))%", systemImage: crown == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            .watchFont(13, .semibold)
+            .padding(.horizontal, 12 * k).padding(.vertical, 6 * k)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.top, 44 * k)
+            .accessibilityLabel("Volume \(Int((crown * 100).rounded())) percent")
     }
 }
 
@@ -174,22 +207,24 @@ struct MixingTop: View {
     let state: WatchState
     let transition: WatchState.Transition
     let progress: Double
-    let reduceMotion: Bool
+    @Environment(\.watchScale) private var k
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9 * k) {
             ZStack(alignment: .topLeading) {
-                WatchCover(data: state.now?.art, size: 46, corner: 10)
+                WatchCover(data: state.now?.art, size: 46 * k, corner: 9 * k)
                     .opacity(reduceMotion ? 1 - progress : 1 - progress * 0.5)
-                WatchCover(data: transition.next?.art, size: 56, corner: 12)
-                    .offset(x: reduceMotion ? 0 : 38 - progress * 6, y: reduceMotion ? 0 : 20 - progress * 4)
+                WatchCover(data: transition.next?.art, size: 55 * k, corner: 9 * k)
+                    .shadow(radius: 5 * k)
                     .opacity(reduceMotion ? progress : 1)
-                    .shadow(radius: 6)
-                card.offset(x: 90, y: 10)
+                    .offset(x: (reduceMotion ? 39 : 39 - progress * 5) * k, y: (reduceMotion ? 19 : 19 - progress * 4) * k)
+                card.offset(x: 87 * k, y: 10 * k)
             }
-            .frame(height: 82, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: 75 * k, alignment: .topLeading)
             (Text("into ").foregroundStyle(.secondary) + Text(transition.next?.title ?? "next song").fontWeight(.semibold))
-                .font(.subheadline).lineLimit(1)
+                .watchFont(13.5).lineLimit(1).minimumScaleFactor(0.75)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(transition.technique), \(Int(left)) seconds left, into \(transition.next?.title ?? "the next song")")
@@ -198,25 +233,24 @@ struct MixingTop: View {
     private var left: Double { max(0, (1 - progress) * transition.length) }
 
     private var card: some View {
-        let bars = max(1, min(transition.lengthBars, 16))
+        // At most eight segments, so long blends still fit the card.
+        let bars = max(1, min(transition.lengthBars, 8))
         let done = progress * Double(bars)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(transition.technique).font(.footnote.weight(.semibold)).lineLimit(1)
-            Text("\(left.watchClock) left").font(.caption2).foregroundStyle(.secondary)
-            HStack(spacing: 2) {
+        return VStack(alignment: .leading, spacing: 1 * k) {
+            Text(transition.technique).watchFont(12, .semibold).lineLimit(1).minimumScaleFactor(0.7)
+            Text("\(left.watchClock) left").watchFont(11).foregroundStyle(.secondary).monospacedDigit()
+            HStack(spacing: 2 * k) {
                 ForEach(0..<bars, id: \.self) { i in
                     Capsule()
-                        .fill(Double(i) < done.rounded(.down) ? Color.white : Double(i) < done ? Color.white.opacity(0.6) : Color.white.opacity(0.22))
-                        .frame(width: 7, height: 5)
-                        .phaseAnimator([1.0, 0.45]) { view, phase in
-                            view.opacity(Int(done) == i ? phase : 1)
-                        } animation: { _ in .easeInOut(duration: 0.4) }
+                        .fill(Color.white.opacity(Double(i + 1) <= done ? 1 : Double(i) < done ? 0.6 : 0.22))
+                        .frame(height: 5 * k)
                 }
             }
+            .padding(.top, 3 * k)
         }
-        .padding(7)
-        .frame(width: 96, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        .padding(.horizontal, 7 * k).padding(.vertical, 6 * k)
+        .frame(width: 88 * k, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 11 * k))
     }
 }
 
@@ -226,30 +260,31 @@ struct MicScreen: View {
     let since: Date?
     let date: Date
     let onResume: () -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        ZStack {
+        WatchPage(title: "Encore") {
             ZStack {
                 Color.black
-                RadialGradient(colors: [Color.micRed.opacity(0.45), .clear], center: .init(x: 0.5, y: 0.3), startRadius: 0, endRadius: 170)
-            }.ignoresSafeArea()
-            VStack(spacing: 6) {
-                WatchHeader(title: "Encore")
+                RadialGradient(colors: [Color.micRed.opacity(0.5), .clear], center: .init(x: 0.5, y: 0.3), startRadius: 0, endRadius: 150 * k)
+            }
+        } content: {
+            VStack(spacing: 0) {
                 ZStack {
-                    Circle().fill(Color.micRed.opacity(0.25)).frame(width: 74, height: 74)
-                    Circle().fill(Color.micRed).frame(width: 60, height: 60)
-                    Image(systemName: "mic.fill").font(.title2.weight(.semibold))
+                    Circle().fill(Color.micRed.opacity(0.3)).frame(width: 72 * k)
+                    Circle().fill(Color.micRed).frame(width: 59 * k)
+                    Image(systemName: "mic.fill").font(.system(size: 26 * k, weight: .semibold))
                 }
+                .frame(height: 72 * k)
                 .accessibilityHidden(true)
-                Text("Mic on").font(.title3.weight(.bold))
+                Text("Mic on").watchFont(20, .bold).padding(.top, 4 * k)
                 Text("Music paused · \(date.timeIntervalSince(since ?? date).watchClock)")
-                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                Spacer(minLength: 2)
+                    .watchFont(13.5).monospacedDigit().foregroundStyle(.secondary)
+                Spacer(minLength: 4 * k)
                 WatchPillButton(title: "Resume Music", color: .micRed, action: onResume)
                     .handGestureShortcut(.primaryAction)
-                Text("or double tap").font(.caption2).foregroundStyle(.tertiary)
+                DoubleTapHint()
             }
-            .padding(.horizontal, 4)
         }
     }
 }
@@ -260,27 +295,29 @@ struct HoldScreen: View {
     let name: String
     let art: Data?
     let onStart: () -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        ZStack {
+        WatchPage(title: "Hold Point") {
             WatchWash(tint: Color(red: 0.2, green: 0.25, blue: 0.6))
-            VStack(alignment: .leading, spacing: 8) {
-                WatchHeader(title: "Hold Point")
-                HStack(alignment: .top, spacing: 8) {
-                    WatchCover(data: art, size: 44)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8 * k) {
+                    WatchCover(data: art, size: 42 * k, corner: 8 * k)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Up next").font(.footnote).foregroundStyle(.secondary)
-                        Text(name).font(.headline).lineLimit(2)
+                        Text("Up next").watchFont(12).foregroundStyle(.secondary)
+                        Text(name).watchFont(15, .semibold).lineLimit(2).minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Text("Music faded out as planned. Talk, then start it.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 2)
+                    .watchFont(12.5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10 * k)
+                Spacer(minLength: 4 * k)
                 WatchPillButton(title: "Start \(Self.short(name))", systemImage: "play.fill", action: onStart)
                     .handGestureShortcut(.primaryAction)
-                Text("or double tap").font(.caption2).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
+                DoubleTapHint()
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -301,7 +338,7 @@ struct AlwaysOnScreen: View {
             Text(state.micOn ? "Mic on" : "Encore").font(.headline).foregroundStyle(state.micOn ? Color.micRed : Color.encorePink.opacity(0.7))
             Text(state.now?.title ?? "—").font(.title3.weight(.semibold)).lineLimit(1)
             if let t = state.transition, let s = state.secondsUntilTransition(at: date) {
-                Text("\(t.technique) in ~\(Int((s / 60).rounded(.up))) min").font(.footnote).foregroundStyle(.secondary)
+                Text("\(t.technique) in ~\(Int((min(s, 86_400) / 60).rounded(.up))) min").font(.footnote).foregroundStyle(.secondary)
             }
             if let hold = state.holdName { Text("Waiting: \(hold)").font(.footnote).foregroundStyle(.secondary) }
         }
@@ -314,21 +351,19 @@ struct AlwaysOnScreen: View {
 
 struct SetsScreen: View {
     let state: WatchState
-    @Environment(\.dismiss) private var dismiss
+    let go: (WatchTab) -> Void
+    let open: (String) -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(state.sets) { set in
-                    NavigationLink {
-                        GoToSetScreen(set: set, state: state) { dismiss() }
-                    } label: {
-                        SetRowView(set: set, art: set.id == state.currentSetID ? state.now?.art : nil)
-                    }
-                    .disabled(set.status == .playing)
+        WatchPage(title: "Tonight", edge: 11, tab: .sets, go: go) { Color.black } content: {
+            WatchPager(items: state.sets, perPage: 4, spacing: 4, start: state.sets.firstIndex { $0.id == state.currentSetID }) { set in
+                Button { open(set.id) } label: {
+                    SetRowView(set: set, art: set.art ?? (set.id == state.currentSetID ? state.now?.art : nil))
                 }
+                .buttonStyle(.plain)
+                .allowsHitTesting(set.status != .playing)
             }
-            .navigationTitle { Text("Tonight").foregroundStyle(Color.encorePink) }
         }
     }
 }
@@ -336,69 +371,82 @@ struct SetsScreen: View {
 struct SetRowView: View {
     let set: WatchState.SetRow
     let art: Data?
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        HStack(spacing: 8) {
-            WatchCover(data: art, size: 34, corner: 8)
+        HStack(spacing: 7 * k) {
+            WatchCover(data: art, size: 28 * k, corner: 5 * k)
             VStack(alignment: .leading, spacing: 0) {
-                Text(set.name).font(.headline).lineLimit(1)
-                Text(set.status == .later ? "Tap to start" : set.rule).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(set.name).watchFont(14, .semibold).lineLimit(1).minimumScaleFactor(0.75)
+                Text(set.status == .later ? "Tap to start" : set.rule).watchFont(11).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer(minLength: 2)
-            status
+            .frame(maxWidth: .infinity, alignment: .leading)
+            status.watchFont(11.5).lineLimit(1).fixedSize()
         }
-        .opacity(set.status == .done ? 0.5 : 1)
+        .padding(.horizontal, 8 * k)
+        .frame(minHeight: 30 * k, maxHeight: 38 * k)
+        .background(RoundedRectangle(cornerRadius: 13 * k, style: .continuous).fill(.white.opacity(set.status == .done ? 0.08 : 0.14)))
+        .opacity(set.status == .done ? 0.6 : 1)
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var status: some View {
         switch set.status {
-        case .done: Text("Done").font(.caption2).foregroundStyle(.secondary)
+        case .done: Text("Done").foregroundStyle(.secondary)
         case .playing:
-            HStack(spacing: 3) { Circle().fill(Color.encorePink).frame(width: 5); Text("Playing") }
-                .font(.caption2.weight(.semibold)).foregroundStyle(Color.encorePink)
-        case .starting: Text("Starting").font(.caption2).foregroundStyle(Color.encorePink)
-        case .upNext: Text("Up next").font(.caption2).foregroundStyle(.secondary)
-        case .later: EmptyView()
+            HStack(spacing: 3 * k) { Circle().frame(width: 5 * k); Text("Playing").fontWeight(.semibold) }.foregroundStyle(Color.encorePink)
+        case .starting: Text("Starting").foregroundStyle(Color.encorePink)
+        case .upNext: Text("Up next").foregroundStyle(.secondary)
+        case .later: Image(systemName: "chevron.right").foregroundStyle(.secondary)
         }
     }
 }
 
 struct GoToSetScreen: View {
     let set: WatchState.SetRow
-    let state: WatchState
-    let onDone: () -> Void
+    let back: () -> Void
     @State private var timing: WatchCommand.Timing = .nextBar
     @State private var store = WatchStore.shared
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                if let pending = store.state?.pending, pending.kind == .set {
-                    PendingCountdown(pending: pending) { store.send(.cancelSetChange) }
-                } else {
-                    TimingChoices(timing: $timing)
-                    WatchPillButton(title: "Go to \(set.name)") {
-                        store.send(.goToSet(id: set.id, timing: timing))
-                    }
-                    .handGestureShortcut(.primaryAction)
-                    .padding(.top, 4)
-                }
+        WatchPage(title: "Go to Set", back: back, edge: 11) { Color.black } content: {
+            if let pending = store.state?.pending, pending.kind == .set {
+                PendingCountdown(pending: pending) { store.send(.cancelSetChange) }
+            } else {
+                TimingPicker(art: set.art, title: set.name, detail: set.rule, timing: $timing, button: "Go to Set") { store.send(.goToSet(id: set.id, timing: timing)) }
             }
         }
-        .navigationTitle { Text(set.name).foregroundStyle(Color.encorePink) }
     }
 }
 
-/// Next bar / End of phrase / Now, each with what it means.
-struct TimingChoices: View {
+/// Next bar / End of phrase / Now, and the big button that does it.
+struct TimingPicker: View {
+    let art: Data?
+    let title, detail: String
     @Binding var timing: WatchCommand.Timing
+    let button: String
+    let go: () -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        VStack(spacing: 4) {
-            choice(.nextBar, "Next bar", "Quick blend · 2 bars")
+        VStack(spacing: 4 * k) {
+            HStack(spacing: 7 * k) {
+                WatchCover(data: art, size: 30 * k, corner: 6 * k)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).watchFont(13.5, .semibold).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(detail).watchFont(10.5).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4 * k)
+            choice(.nextBar, "Next bar", "Soonest clean moment")
             choice(.phraseEnd, "End of phrase", "Smoothest")
             choice(.now, "Now", "Quick fade")
+            Spacer(minLength: 2 * k)
+            WatchPillButton(title: button, height: 38, action: go)
+                .handGestureShortcut(.primaryAction)
+                .padding(.horizontal, 4 * k)
+                .padding(.bottom, 12 * k)
         }
     }
 
@@ -406,15 +454,15 @@ struct TimingChoices: View {
         Button { timing = value } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.caption2).foregroundStyle(.secondary)
+                    Text(title).watchFont(13.5, .semibold)
+                    Text(detail).watchFont(10.5).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if timing == value { Image(systemName: "checkmark").foregroundStyle(Color.encorePink).fontWeight(.bold) }
+                if timing == value { Image(systemName: "checkmark").watchFont(13, .bold).foregroundStyle(Color.encorePink) }
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(timing == value ? 0.16 : 0.08)))
+            .padding(.horizontal, 10 * k)
+            .frame(height: 33 * k)
+            .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill(.white.opacity(timing == value ? 0.16 : 0.08)))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(timing == value ? .isSelected : [])
@@ -425,16 +473,20 @@ struct TimingChoices: View {
 struct PendingCountdown: View {
     let pending: WatchState.Pending
     let onCancel: () -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            VStack(spacing: 8) {
-                Text(pending.kind == .set ? "Going to" : "Skipping to").font(.footnote).foregroundStyle(.secondary)
-                Text(pending.name).font(.headline).multilineTextAlignment(.center)
+            VStack(spacing: 5 * k) {
+                Spacer(minLength: 0)
+                Text(pending.kind == .set ? "Going to" : "Skipping to").watchFont(13).foregroundStyle(.secondary)
+                Text(pending.name).watchFont(17, .semibold).multilineTextAlignment(.center).lineLimit(2)
                 if let at = pending.at {
-                    Text(max(0, at.timeIntervalSince(context.date)).watchClock).font(.title.monospacedDigit().weight(.semibold))
+                    Text(max(0, at.timeIntervalSince(context.date)).watchClock).watchFont(34, .semibold).monospacedDigit()
                 }
-                Button("Cancel", role: .cancel, action: onCancel).buttonStyle(.bordered)
+                Spacer(minLength: 0)
+                WatchPillButton(title: "Cancel", color: .white.opacity(0.18), action: onCancel)
+                    .padding(.horizontal, 4 * k).padding(.bottom, 12 * k)
             }
             .frame(maxWidth: .infinity)
         }
@@ -445,86 +497,83 @@ struct PendingCountdown: View {
 
 struct QueueScreen: View {
     let state: WatchState
+    let go: (WatchTab) -> Void
+    let skip: (String) -> Void
     @State private var store = WatchStore.shared
-    @State private var skipTarget: WatchState.QueueRow?
+    @Environment(\.watchScale) private var k
 
-    private var groups: [(name: String?, rows: [WatchState.QueueRow])] {
-        let withSets = Set(state.queue.compactMap(\.setID)).count > 1
-        guard withSets else { return [(nil, state.queue)] }
-        var out: [(String?, [WatchState.QueueRow])] = []
-        for row in state.queue {
-            if out.last?.0 == row.setName { out[out.count - 1].1.append(row) } else { out.append((row.setName, [row])) }
+    var body: some View {
+        WatchPage(title: "Up Next", edge: 14, tab: .queue, go: go) { Color.black } content: {
+            if let pending = store.state?.pending, pending.kind == .skip {
+                PendingCountdown(pending: pending) { store.send(.cancelSkip) }
+            } else {
+                WatchPager(items: rows, perPage: 3, spacing: 7, start: nil) { item in
+                    Button { if let id = item.skipID { skip(id) } } label: {
+                        VStack(alignment: .leading, spacing: 3 * k) {
+                            if let note = item.note {
+                                Text(note).watchFont(10.5).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 36 * k)
+                            }
+                            row(item.title, item.detail, item.art, current: item.skipID == nil)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .allowsHitTesting(item.skipID != nil)
+                    .accessibilityHint(item.skipID == nil ? "" : "Skip here")
+                }
+            }
+        }
+    }
+
+    private struct Row: Identifiable {
+        let id: Int
+        let title, detail: String
+        let art: Data?
+        /// How the mix gets here, and the set's name where a new set starts.
+        let note: String?
+        /// Nil for the song playing now.
+        let skipID: String?
+    }
+
+    private var rows: [Row] {
+        var out: [Row] = []
+        if let now = state.now { out.append(Row(id: 0, title: now.title, detail: "Now playing", art: now.art, note: nil, skipID: nil)) }
+        var setName = state.currentSetName
+        for (i, item) in state.queue.enumerated() {
+            let newSet = item.setName != setName ? item.setName : nil
+            setName = item.setName
+            let note = [newSet, item.transitionLabel].compactMap { $0 }.joined(separator: " · ")
+            out.append(Row(id: i + 1, title: item.song.title, detail: item.song.artist, art: item.song.art,
+                           note: note.isEmpty ? nil : note, skipID: item.song.id))
         }
         return out
     }
 
-    var body: some View {
-        NavigationStack {
-            List {
-                if let pending = store.state?.pending, pending.kind == .skip {
-                    PendingCountdown(pending: pending) { store.send(.cancelSkip) }
-                }
-                if let now = state.now {
-                    HStack(spacing: 8) {
-                        WatchCover(data: now.art, size: 34, corner: 8)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(now.title).font(.headline).foregroundStyle(Color.encorePink).lineLimit(1)
-                            Text("Now playing").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                }
-                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                    Section {
-                        ForEach(group.rows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                if let label = row.transitionLabel {
-                                    Text(label).font(.caption2).foregroundStyle(.tertiary)
-                                }
-                                HStack(spacing: 8) {
-                                    WatchCover(data: row.song.art, size: 34, corner: 8)
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text(row.song.title).font(.headline).lineLimit(1)
-                                        Text(row.song.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                            }
-                            .listRowBackground(Color.clear)
-                            .swipeActions(edge: .trailing) {
-                                Button { skipTarget = row } label: { Label("Skip Here", systemImage: "forward.fill") }
-                                    .tint(.encorePink)
-                            }
-                            .accessibilityAction(named: "Skip Here") { skipTarget = row }
-                        }
-                    } header: {
-                        if let name = group.name { Text(name) }
-                    }
-                }
+    private func row(_ title: String, _ detail: String, _ art: Data?, current: Bool) -> some View {
+        HStack(spacing: 7 * k) {
+            WatchCover(data: art, size: 29 * k, corner: 5 * k)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).watchFont(13.5, .semibold).foregroundStyle(current ? Color.encorePink : .white).lineLimit(1)
+                Text(detail).watchFont(11).foregroundStyle(.secondary).lineLimit(1)
             }
-            .navigationTitle { Text("Up Next").foregroundStyle(Color.encorePink) }
-            .sheet(item: $skipTarget) { row in
-                SkipTimingScreen(row: row) { skipTarget = nil }
-            }
+            Spacer(minLength: 0)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct SkipTimingScreen: View {
     let row: WatchState.QueueRow
-    let onDone: () -> Void
+    /// True once the skip was asked for, false for back.
+    let done: (Bool) -> Void
     @State private var timing: WatchCommand.Timing = .nextBar
     @State private var store = WatchStore.shared
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                Text("Skip to \(row.song.title)").font(.headline).multilineTextAlignment(.center)
-                TimingChoices(timing: $timing)
-                WatchPillButton(title: "Skip Here", systemImage: "forward.fill") {
-                    store.send(.skip(to: row.song.id, timing: timing))
-                    onDone()
-                }
-                .handGestureShortcut(.primaryAction)
+        WatchPage(title: "Skip To", back: { done(false) }, edge: 11) { Color.black } content: {
+            TimingPicker(art: row.song.art, title: row.song.title, detail: row.song.artist, timing: $timing, button: "Skip Here") {
+                store.send(.skip(to: row.song.id, timing: timing))
+                done(true)
             }
         }
     }
@@ -534,36 +583,37 @@ struct SkipTimingScreen: View {
 
 struct ConnectScreen: View {
     let onRetry: () -> Void
+    @Environment(\.watchScale) private var k
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.85).ignoresSafeArea()
-            VStack(spacing: 6) {
-                WatchHeader(title: "Encore")
-                HStack(spacing: 8) {
+        WatchPage(title: "Encore") { Color.black.opacity(0.8) } content: {
+            VStack(spacing: 0) {
+                HStack(spacing: 9 * k) {
                     icon("iphone", bright: true)
                     PulsingDots()
                     icon("mic.fill", bright: false)
                 }
+                .padding(.top, 5 * k)
                 .accessibilityHidden(true)
-                Text("Open Encore on your iPhone").font(.headline).multilineTextAlignment(.center)
+                Text("Open Encore on your iPhone").watchFont(15, .semibold).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 10 * k)
                 Text("Encore on Watch works through your iPhone. Keep it nearby.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Try Again", action: onRetry)
-                    .buttonStyle(.glass).buttonBorderShape(.capsule)
+                    .watchFont(11.5).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 3 * k)
+                Spacer(minLength: 3 * k)
+                WatchPillButton(title: "Try Again", color: .white.opacity(0.18), height: 38, action: onRetry)
                     .handGestureShortcut(.primaryAction)
+                    .padding(.bottom, 12 * k)
             }
-            .padding(.horizontal, 4)
         }
     }
 
     private func icon(_ name: String, bright: Bool) -> some View {
         Image(systemName: name)
-            .font(.title3)
+            .font(.system(size: 20 * k, weight: .medium))
             .foregroundStyle(bright ? .white : .gray)
-            .frame(width: 44, height: 44)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(bright ? 0.16 : 0.07)))
+            .frame(width: 42 * k, height: 42 * k)
+            .background(RoundedRectangle(cornerRadius: 11 * k, style: .continuous).fill(.white.opacity(bright ? 0.16 : 0.06)))
     }
 }
 
@@ -571,7 +621,8 @@ struct PulsingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.35)) { context in
-            let step = Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 3
+            // Int is 32-bit on this Apple Watch: wrap the time first, or the number is too big and crashes.
+            let step = Int((context.date.timeIntervalSinceReferenceDate / 0.35).truncatingRemainder(dividingBy: 3))
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
                     Circle().fill(Color.encorePink.opacity(reduceMotion ? 0.8 : (i == step ? 1 : 0.35))).frame(width: 6, height: 6)

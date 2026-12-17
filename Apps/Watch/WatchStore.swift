@@ -21,6 +21,14 @@ final class WatchStore: NSObject {
 
     override init() {
         super.init()
+        #if DEBUG
+        if let demo = WatchDemo.requested {
+            state = WatchDemo.state(demo)
+            lastReceived = demo == "connect" ? nil : .distantFuture
+            reachable = demo != "connect"
+            return
+        }
+        #endif
         if let data = UserDefaults.standard.data(forKey: "lastState"), let saved = try? WatchState.decode(data) { state = saved }
         session?.delegate = self
         session?.activate()
@@ -89,19 +97,17 @@ final class WatchStore: NSObject {
     }
 
     func refresh() {
+        #if DEBUG
+        if WatchDemo.requested != nil { return }
+        #endif
         problem = nil
         session?.activate()
         send(.refresh)
     }
 
     fileprivate func receive(_ incoming: WatchState, keepArtFrom old: WatchState?) {
-        var merged = incoming
-        // Instant messages come without pictures: keep the ones we have for the same songs.
-        if merged.now?.art == nil, merged.now?.id == old?.now?.id { merged.now?.art = old?.now?.art }
-        if merged.transition?.next?.art == nil, merged.transition?.next?.id == old?.transition?.next?.id {
-            merged.transition?.next?.art = old?.transition?.next?.art
-        }
-        if merged.holdArt == nil, merged.holdName == old?.holdName { merged.holdArt = old?.holdArt }
+        // Instant messages come without pictures: keep the ones we have for the same songs and sets.
+        let merged = incoming.keepingArt(from: old)
         state = merged
         lastReceived = .now
         if let data = try? merged.encoded() { UserDefaults.standard.set(data, forKey: "lastState") }

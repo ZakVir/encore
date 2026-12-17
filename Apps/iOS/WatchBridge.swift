@@ -76,7 +76,7 @@ final class WatchBridge: NSObject {
         state.micOn = model.mic.isOn
         state.micSince = model.mic.since
         if let track = model.nowTrack {
-            state.now = song(track, withArt: true)
+            state.now = song(track)
             state.elapsed = model.nowElapsed
             state.duration = model.nowDuration
         }
@@ -93,12 +93,12 @@ final class WatchBridge: NSObject {
             }
             state.transition = .init(technique: upcoming.style, startsAt: startsAt, lengthBars: bars,
                                      length: upcoming.style == "Next Song" ? 0 : Double(bars) * bar,
-                                     next: model.nextTrack.map { song($0, withArt: true) })
+                                     next: model.nextTrack.map { song($0) })
         }
         // Hold points: a moment waiting behind the mic, or a set-end hold.
         if let held = model.holdingForSetID {
             state.holdName = model.setName(for: held)
-            state.holdArt = model.setArtURL(for: held).flatMap { thumbnail($0, key: "set:" + held) }
+            state.holdArt = model.setArtURL(for: held).flatMap { thumbnail($0, key: "holdset:" + held) }
         } else if model.mic.isOn, model.mic.reason == .holdPoint {
             state.holdName = model.mic.momentName ?? "the next moment"
             state.holdArt = model.nextTrack.flatMap { model.artURL(for: $0) }.flatMap { thumbnail($0, key: "hold") }
@@ -114,7 +114,8 @@ final class WatchBridge: NSObject {
                 case .done: .done
                 case .later: .later
                 }
-                return .init(id: s.id, name: s.name, kind: s.kind, rule: s.startDescription, status: status)
+                return .init(id: s.id, name: s.name, kind: s.kind, rule: s.startDescription, status: status,
+                             art: model.setArtURL(for: s.id).flatMap { thumbnail($0, key: "set:" + s.id, side: Self.rowSide) })
             }
         }
         // Up Next: the next ~10 songs with the transition into each.
@@ -126,7 +127,7 @@ final class WatchBridge: NSObject {
                 label = "\(t.technique.displayName) · \(t.lengthBars) bars"
             }
             previous = entry.track
-            return .init(song: song(entry.track, withArt: false), transitionLabel: label,
+            return .init(song: song(entry.track, side: Self.rowSide), transitionLabel: label,
                          setID: entry.setID, setName: entry.setID.flatMap { model.setName(for: $0) })
         }
         if let pendingSkip = model.pendingSkipInfo {
@@ -137,21 +138,28 @@ final class WatchBridge: NSObject {
         return state
     }
 
-    private func song(_ track: Track, withArt: Bool) -> WatchState.Song {
-        let art = withArt ? model?.artURL(for: track).flatMap { thumbnail($0, key: track.id) } : nil
+    /// Cover sizes in pixels: Now Playing and mixing, and the small list rows.
+    private static let coverSide: CGFloat = 128, rowSide: CGFloat = 64
+
+    private func song(_ track: Track, side: CGFloat = coverSide) -> WatchState.Song {
+        let art = model?.artURL(for: track).flatMap { thumbnail($0, key: track.id, side: side) }
         return .init(id: track.id, title: track.title, artist: track.artist, art: art)
     }
 
-    /// A ≤ 30 KB JPEG of a cover, cached per song.
-    private func thumbnail(_ url: URL, key: String) -> Data? {
+    /// A small square JPEG of a cover, cached per song and size.
+    private func thumbnail(_ url: URL, key: String, side: CGFloat = coverSide) -> Data? {
+        let key = "\(key)@\(Int(side))"
         if let cached = artCache[key] { return cached }
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        let side: CGFloat = 96
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
-        let small = renderer.image { _ in image.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }
-        var quality: CGFloat = 0.7
-        var data = small.jpegData(compressionQuality: quality)
-        while let d = data, d.count > 30_000, quality > 0.2 { quality -= 0.15; data = small.jpegData(compressionQuality: quality) }
+        guard let image = UIImage(contentsOfFile: url.path), image.size.width > 0, image.size.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1 // real pixels, not the iPhone's 3x
+        format.opaque = true
+        let fill = max(side / image.size.width, side / image.size.height)
+        let size = CGSize(width: image.size.width * fill, height: image.size.height * fill)
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+        }
+        let data = small.jpegData(compressionQuality: 0.7)
         artCache[key] = data
         return data
     }

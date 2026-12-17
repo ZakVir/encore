@@ -60,7 +60,7 @@ public struct WatchState: Codable, Sendable, Equatable {
         public var id: String
         public var title: String
         public var artist: String
-        /// Small JPEG (≤ 30 KB), only for the playing song and the next one.
+        /// Small JPEG: larger for the playing song and the next one, tiny for the queue.
         public var art: Data?
         public init(id: String, title: String, artist: String, art: Data? = nil) {
             self.id = id; self.title = title; self.artist = artist; self.art = art
@@ -88,8 +88,10 @@ public struct WatchState: Codable, Sendable, Equatable {
         /// "Loops · quiet", "Until 9:30", "After Dance Floor", "Tap to start".
         public var rule: String
         public var status: Status
-        public init(id: String, name: String, kind: String, rule: String, status: Status) {
-            self.id = id; self.name = name; self.kind = kind; self.rule = rule; self.status = status
+        /// Tiny JPEG.
+        public var art: Data?
+        public init(id: String, name: String, kind: String, rule: String, status: Status, art: Data? = nil) {
+            self.id = id; self.name = name; self.kind = kind; self.rule = rule; self.status = status; self.art = art
         }
     }
 
@@ -192,11 +194,15 @@ public struct WatchState: Codable, Sendable, Equatable {
 
     public func encodedForWire() -> Data {
         var copy = self
-        for step in 0..<4 {
+        for step in 0..<6 {
             if let data = try? copy.encoded(), data.count <= Self.maxMessageBytes { return data }
             switch step {
-            case 0: copy.holdArt = nil
-            case 1: copy.transition?.next?.art = nil
+            case 0: for i in copy.queue.indices.dropFirst(5) { copy.queue[i].song.art = nil }
+            case 1: copy.holdArt = nil
+            case 2:
+                for i in copy.queue.indices { copy.queue[i].song.art = nil }
+                for i in copy.sets.indices { copy.sets[i].art = nil }
+            case 3: copy.transition?.next?.art = nil
             default: copy = copy.withoutArt
             }
         }
@@ -216,6 +222,26 @@ public struct WatchState: Codable, Sendable, Equatable {
         copy.transition?.next?.art = nil
         copy.holdArt = nil
         copy.queue = copy.queue.map { var r = $0; r.song.art = nil; return r }
+        copy.sets = copy.sets.map { var r = $0; r.art = nil; return r }
+        return copy
+    }
+
+    /// Fills missing pictures from an earlier state, wherever the same song or set was shown.
+    public func keepingArt(from old: WatchState?) -> WatchState {
+        guard let old else { return self }
+        var copy = self
+        var small: [String: Data] = [:], large: [String: Data] = [:]
+        for row in old.queue { small[row.song.id] = row.song.art }
+        for song in [old.transition?.next, old.now].compactMap({ $0 }) { if let art = song.art { large[song.id] = art } }
+        func art(_ id: String) -> Data? { large[id] ?? small[id] }
+        if let now = copy.now, now.art == nil { copy.now?.art = art(now.id) }
+        if let next = copy.transition?.next, next.art == nil { copy.transition?.next?.art = art(next.id) }
+        for i in copy.queue.indices where copy.queue[i].song.art == nil {
+            copy.queue[i].song.art = small[copy.queue[i].song.id] ?? large[copy.queue[i].song.id]
+        }
+        let sets = Dictionary(old.sets.map { ($0.id, $0.art) }, uniquingKeysWith: { a, _ in a })
+        for i in copy.sets.indices where copy.sets[i].art == nil { copy.sets[i].art = sets[copy.sets[i].id] ?? nil }
+        if copy.holdArt == nil, copy.holdName == old.holdName { copy.holdArt = old.holdArt }
         return copy
     }
 }

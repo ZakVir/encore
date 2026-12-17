@@ -54,4 +54,30 @@ struct WatchProtocolTests {
         s.isPlaying = true; s.micOn = true
         #expect(s.elapsed(at: sent.addingTimeInterval(10)) == 100)                // mic on: music paused
     }
+
+    @Test func coversStayWhenAnInstantUpdateComesWithoutThem() {
+        let a = Data([1]), b = Data([2]), c = Data([3])
+        var old = WatchState(now: .init(id: "1", title: "One", artist: "", art: a))
+        old.queue = [.init(song: .init(id: "2", title: "Two", artist: "", art: b), transitionLabel: nil, setID: nil, setName: nil)]
+        old.sets = [.init(id: "s", name: "Set", kind: "dance", rule: "", status: .playing, art: c)]
+        let same = old.withoutArt
+        #expect(same.queue[0].song.art == nil && same.sets[0].art == nil)
+        #expect(same.keepingArt(from: old) == old)
+        // The next song becomes the playing one: it keeps its cover. A new song has none yet.
+        var moved = same
+        moved.now = .init(id: "2", title: "Two", artist: "")
+        moved.queue = [.init(song: .init(id: "9", title: "Nine", artist: ""), transitionLabel: nil, setID: nil, setName: nil)]
+        let kept = moved.keepingArt(from: old)
+        #expect(kept.now?.art == b)
+        #expect(kept.queue[0].song.art == nil)
+    }
+
+    @Test func tooManyCoversNeverPassTheSizeLimitAndTheLastQueueOnesGoFirst() throws {
+        var s = WatchState(now: .init(id: "n", title: "Now", artist: "", art: Data(count: 10_000)))
+        s.queue = (0..<10).map { .init(song: .init(id: "q\($0)", title: "Q", artist: "", art: Data(repeating: UInt8($0 + 1), count: 6_000)), transitionLabel: nil, setID: nil, setName: nil) }
+        let wire = s.encodedForWire()
+        #expect(wire.count <= WatchState.maxMessageBytes)
+        let sent = try WatchState.decode(wire)
+        #expect(sent.now?.art != nil && sent.queue[0].song.art != nil && sent.queue[9].song.art == nil)
+    }
 }
