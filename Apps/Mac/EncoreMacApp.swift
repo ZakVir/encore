@@ -266,7 +266,8 @@ struct EncoreCommands: Commands {
             return
         }
         let backup = party.url.appending(path: "backup/full_mix.m4a")
-        guard FileManager.default.fileExists(atPath: backup.path(percentEncoded: false)) else {
+        // With several sets the backup plays each song from its own file, so no recording is needed.
+        guard party.manifest?.hasSets == true || FileManager.default.fileExists(atPath: backup.path(percentEncoded: false)) else {
             showAlert(title: "No backup mix yet",
                       message: "Render one first: use Studio › Re-render, or File › Re-render Changes. Then Play Backup Mix will work.",
                       style: .warning)

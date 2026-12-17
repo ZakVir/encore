@@ -58,6 +58,11 @@ public final class PlaybackEngine {
         didSet { if volume != oldValue { glideOutputVolume() } }
     }
     @ObservationIgnored private var volumeGlide: Task<Void, Never>?
+    // Song-by-song backup (see `startSongBackup`).
+    @ObservationIgnored private var backupTick: Timer?
+    @ObservationIgnored private var backupAnchor: (date: Date, mix: Double)?
+    @ObservationIgnored private var backupItemID: String?
+    @ObservationIgnored private var backupMicPause: Task<Void, Never>?
     /// What the output is really at right now (for tests and diagnostics).
     var outputVolume: Float { engine.mainMixerNode.outputVolume }
 
@@ -276,6 +281,11 @@ public final class PlaybackEngine {
     public func play() {
         guard package != nil else { return }
         if mic.isOn { setMic(on: false); return }
+        if isUsingBackup {
+            // The one-set recording just carries on; otherwise the song-by-song backup.
+            if backupTick == nil, let recording = backupPlayer { recording.play(); isPlaying = true } else { resumeSongBackup() }
+            return
+        }
         // The night already played to the end (or was stopped there): start it again from the top,
         // rather than starting the clock past the last song and sitting silent.
         if !hasStarted, mixTime >= totalDuration - 0.25 {
@@ -288,7 +298,6 @@ public final class PlaybackEngine {
         do {
             if !engine.isRunning { try engine.start() }
             if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
-            if isUsingBackup { isUsingBackup = false }
             isPlaying = true
             beginActivity()
             startTicking()
@@ -299,6 +308,7 @@ public final class PlaybackEngine {
     }
 
     public func pause() {
+        if isUsingBackup { pauseSongBackup(); return }
         pauseNodes()
         isPlaying = false
         mixTime = currentMixTime()
@@ -631,6 +641,12 @@ public final class PlaybackEngine {
         engine.stop()
         hasStarted = false
         backupPlayer?.stop()
+        backupPlayer = nil
+        backupTick?.invalidate()
+        backupTick = nil
+        backupAnchor = nil
+        backupItemID = nil
+        backupMicPause?.cancel()
         isPlaying = false
         scheduled = []
         invalidateRenders(rendering)
@@ -1275,6 +1291,7 @@ public final class PlaybackEngine {
     /// Sets the desired mic state. Devices send the desired state, so two taps on two devices can't fight.
     public func setMic(on: Bool) {
         guard on != mic.isOn else { return }
+        if isUsingBackup { setBackupMic(on: on); return }
         let now = mixTime
         if on {
             mic = MicState(isOn: true, since: .now, reason: .button)
@@ -1717,43 +1734,170 @@ public final class PlaybackEngine {
 
     // MARK: Safety
 
-    /// Plays `backup/full_mix.m4a` (Playback › Play Backup Mix, or a failure in a one-set party).
+    /// Playback › Play Backup Mix, and what a failure falls back to. With several sets the night moves on whenever the
+    /// host changes set (Welcome and Dinner end by tap), so no fixed recording can match it: each song plays from its own
+    /// file instead (`startSongBackup`). A one-set party uses `backup/full_mix.m4a` when it has one.
     public func playBackupMix() {
         guard let package else { return }
+        let recording = package.resolve("backup/full_mix.m4a")
+        let useRecording = package.manifest.sets.count <= 1 && FileManager.default.fileExists(atPath: recording.path(percentEncoded: false))
         stop()
-        let url = package.resolve("backup/full_mix.m4a")
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = min(max(volume, 0), 1)
-            player.currentTime = Self.backupStart(mixTime: mixTime, backupLength: player.duration,
-                                                  setCount: package.manifest.sets.count)
-            player.play()
-            backupPlayer = player
-            isUsingBackup = true
-            isPlaying = true
-        } catch {
-            lastError = "No backup mix in this file. Run `encore render` to make one."
-        }
+        if useRecording, playRecording(recording) { return }
+        if !startSongBackup() { lastError = "The backup couldn’t start: no song files to play here." }
     }
 
-    /// Where the backup recording starts. It only lines up with the night when there is one set: with several, the
-    /// night moves on whenever the host changes set (Welcome and Dinner end by tap), so the recording plays from its
-    /// start. Never past its end.
+    private func playRecording(_ url: URL) -> Bool {
+        guard let package, let player = try? AVAudioPlayer(contentsOf: url) else { return false }
+        player.volume = min(max(volume, 0), 1)
+        player.currentTime = Self.backupStart(mixTime: mixTime, backupLength: player.duration, setCount: package.manifest.sets.count)
+        player.play()
+        backupPlayer = player
+        isUsingBackup = true
+        isPlaying = true
+        return true
+    }
+
+    /// Where the backup recording starts: with one set the recording follows the night; never past its end.
     nonisolated static func backupStart(mixTime: Double, backupLength: Double, setCount: Int) -> Double {
         guard setCount <= 1, mixTime >= 0, mixTime < backupLength - 1 else { return 0 }
         return mixTime
     }
 
     private func fail(_ message: String) {
-        // With several sets the recording can't match where the night is (it could play the dance party during
-        // Welcome), so stop here and say so; Play tries the engine again from the same point.
-        if let sets = manifest?.sets.count, sets > 1 {
-            stop()
-            lastError = "\(message) Press Play to try again, or play your backup music."
+        lastError = message + " Playing the backup."
+        playBackupMix()
+    }
+
+    // MARK: Song-by-song backup
+
+    /// Plays the night from where it is, one song file at a time, on a plain AVAudioPlayer (no engine): the playing
+    /// song from its spot, then the next ones with plain cuts, keeping cuts, explicit-word mutes, set levels, the
+    /// volume, holds, loops and set ends. The UI and remotes follow (it moves `mixTime`). False when nothing can play.
+    @discardableResult
+    func startSongBackup() -> Bool {
+        guard package != nil, !timeline.isEmpty, mixTime < totalDuration else { return false }
+        isUsingBackup = true
+        resumeSongBackup()
+        return true
+    }
+
+    private func resumeSongBackup() {
+        backupMicPause?.cancel()
+        if mic.isOn { mic = MicState() }
+        if !isUsingBackup { isUsingBackup = true }
+        backupAnchor = (.now, mixTime)
+        backupItemID = nil // re-opens and re-seeks the song at the right spot
+        isPlaying = true
+        beginActivity()
+        if backupTick == nil {
+            let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.songBackupStep() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            backupTick = timer
+        }
+        songBackupStep()
+    }
+
+    /// What the backup plays now: the file and the position in it (tests and diagnostics).
+    var backupNowPlaying: (file: URL, position: Double, playing: Bool)? {
+        backupPlayer.flatMap { p in p.url.map { ($0, p.currentTime, p.isPlaying) } }
+    }
+
+    private func pauseSongBackup() {
+        if let anchor = backupAnchor { mixTime = anchor.mix + Date.now.timeIntervalSince(anchor.date) }
+        backupAnchor = nil
+        backupPlayer?.pause()
+        isPlaying = false
+    }
+
+    private func setBackupMic(on: Bool) {
+        if on {
+            mic = MicState(isOn: true, since: .now, reason: .button)
+            backupPlayer?.setVolume(0, fadeDuration: fader.fadeOutSeconds)
+            let fade = fader.fadeOutSeconds
+            backupMicPause = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(fade))
+                guard !Task.isCancelled else { return }
+                self?.pauseSongBackup()
+            }
+        } else {
+            resumeSongBackup()
+        }
+    }
+
+    /// The song file an item plays (a moment's own file when it has no track).
+    private func backupFile(for item: MixSchedule.Item) -> URL? {
+        guard let package else { return nil }
+        if let file = package.manifest.tracks[item.trackID]?.file { return package.resolve(file) }
+        if let id = item.momentID, let file = package.manifest.moment(id: id)?.audio.first?.file { return package.resolve(file) }
+        return nil
+    }
+
+    /// Where in its file an item is at mix time `t` (inside a tempo-matched overlap it runs at the stretch rate).
+    nonisolated static func backupPosition(_ item: MixSchedule.Item, at t: Double) -> (position: Double, rate: Double) {
+        if let s = item.stretch, t < item.start + s.outputLength {
+            return (s.sourceFrom + (t - item.start) * s.rate, s.rate)
+        }
+        return (item.trackPosition(atMixTime: t), 1)
+    }
+
+    /// The item the backup plays at `t`: the newest one sounding (a planned blend becomes a cut where the next song
+    /// comes in).
+    nonisolated static func backupItem(at t: Double, in timeline: [MixSchedule.Item], skipped: Set<String>) -> MixSchedule.Item? {
+        timeline.filter { $0.start <= t + 0.001 && $0.end > t && !skipped.contains($0.id) }.max { $0.start < $1.start }
+    }
+
+    private func songBackupStep() {
+        guard isUsingBackup, let anchor = backupAnchor, let manifest else { return }
+        let t = anchor.mix + Date.now.timeIntervalSince(anchor.date)
+        mixTime = t
+        extendLoops()
+        // Hold points and set-end holds: wait there, like the engine ("Start <set>" / Resume Music carries on).
+        if let item = timeline.first(where: { $0.holdAt != nil && !handledHolds.contains($0.id) && t >= $0.holdAt! - 0.005 }) {
+            handledHolds.insert(item.id)
+            pauseSongBackup()
+            mixTime = max(t, item.holdAt!)
+            let hold = manifest.holdPoints.first { $0.id == item.holdPointID }
+            let nextSetName = item.holdNextSetID.flatMap { manifest.set(id: $0)?.name }
+            let momentName = nextSetName ?? hold?.momentID.flatMap { manifest.moment(id: $0)?.name } ?? hold?.label
+            mic = MicState(isOn: true, since: .now, reason: .holdPoint, momentName: momentName)
             return
         }
-        lastError = message
-        playBackupMix()
+        if t >= totalDuration {
+            let last = timeline.last
+            stop()
+            isUsingBackup = true // Play goes on in the backup (a following set, or the night again)
+            mixTime = t
+            if let last, manifest.hasSets, last.stopsAfter { endedSetID = last.setID }
+            return
+        }
+        guard let item = Self.backupItem(at: t, in: timeline, skipped: skippedItemIDs) else {
+            backupPlayer?.pause() // a gap in the plan: silence until the next item
+            return
+        }
+        let (position, rate) = Self.backupPosition(item, at: t)
+        if backupItemID != item.id || backupPlayer == nil {
+            backupPlayer?.stop()
+            backupPlayer = nil
+            backupItemID = item.id
+            guard let url = backupFile(for: item), let player = try? AVAudioPlayer(contentsOf: url) else {
+                lastError = "Backup: couldn’t open “\(manifest.tracks[item.trackID]?.title ?? item.trackID)”; carrying on with the next song."
+                return
+            }
+            player.enableRate = true
+            player.prepareToPlay()
+            player.currentTime = min(max(position, 0), player.duration)
+            backupPlayer = player
+            player.play()
+        }
+        guard let player = backupPlayer else { return }
+        if !player.isPlaying, position < player.duration { player.play() }
+        if abs(player.currentTime - position) > 0.3 { player.currentTime = min(max(position, 0), player.duration) } // cuts
+        if abs(Double(player.rate) - rate) > 0.001 { player.rate = Float(rate) }
+        let muted = item.mutes.contains { position >= $0.from && position < $0.to }
+        let level = muted ? 0 : min(max(volume, 0), 1) * SetGain.linear(manifest.set(id: item.setID)?.levelDB ?? 0)
+        if backupMicPause == nil || mic.isOn == false, abs(player.volume - level) > 0.001 { player.volume = level }
     }
 
     private func beginActivity() {
