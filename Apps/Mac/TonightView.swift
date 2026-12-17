@@ -66,6 +66,9 @@ struct TonightView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                VolumeControl(engine: engine, showsSlider: model.windowWidth >= 1024)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 micToolbarButton
             }
         }

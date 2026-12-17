@@ -25,6 +25,12 @@ Press **Resume Music** when you finish. The music picks up where it stopped and 
 
 You can use Mic from the Now Playing screen, **Playback › Mic On**, the menu bar player, or the iPhone (Now Playing, the Lock Screen, the Dynamic Island, Control Center).
 
+## Volume
+
+The volume slider is at the top right of **Tonight** and **Now Playing** (in a smaller window, click the speaker to open it). **⌘↑** and **⌘↓** change it in 5% steps. The iPhone slider and the Watch's Crown move the same volume.
+
+It turns orange whenever it isn't at 100%. It goes back to 100% each time Encore opens. It is separate from the Mac's own volume keys, and it never changes your mix or exports.
+
 ## Moments
 
 Special dances and ceremonies play when the mix reaches them. If a moment has a hold point, the music fades out and waits. The button reads **Start** followed by the moment's name. Press it when everyone is ready, and the mix continues afterward.

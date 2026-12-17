@@ -53,8 +53,29 @@ public final class PlaybackEngine {
     @ObservationIgnored private var handoverItemIDs: Set<String> = []
     /// Crossfade length for a handover (seconds); 30 ms when not set (seeks, live edits).
     @ObservationIgnored private var handoverFades: [String: Double] = [:]
+    /// Master volume, 0…1 (no boost). Live only: not part of the mix, never exported, 1 at launch.
     public var volume: Float = 1 {
-        didSet { engine.mainMixerNode.outputVolume = volume }
+        didSet { if volume != oldValue { glideOutputVolume() } }
+    }
+    @ObservationIgnored private var volumeGlide: Task<Void, Never>?
+    /// What the output is really at right now (for tests and diagnostics).
+    var outputVolume: Float { engine.mainMixerNode.outputVolume }
+
+    /// Moves the output to `volume` over about 80 ms, so a big change (a click on the slider, the iPhone) never jumps.
+    /// A newer change takes over from wherever the output is.
+    private func glideOutputVolume() {
+        volumeGlide?.cancel()
+        let target = min(max(volume, 0), 1)
+        backupPlayer?.setVolume(target, fadeDuration: 0.08)
+        guard engine.isRunning else { engine.mainMixerNode.outputVolume = target; return }
+        let start = engine.mainMixerNode.outputVolume
+        volumeGlide = Task { [weak self] in
+            for step in 1...10 {
+                try? await Task.sleep(for: .milliseconds(8))
+                guard !Task.isCancelled, let self else { return }
+                self.engine.mainMixerNode.outputVolume = step == 10 ? target : start + (target - start) * Float(step) / 10
+            }
+        }
     }
 
     // MARK: Engine graph
@@ -1702,6 +1723,7 @@ public final class PlaybackEngine {
         let url = package.resolve("backup/full_mix.m4a")
         do {
             let player = try AVAudioPlayer(contentsOf: url)
+            player.volume = min(max(volume, 0), 1)
             player.currentTime = mixTime
             player.play()
             backupPlayer = player

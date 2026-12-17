@@ -471,7 +471,8 @@ struct SetNameChip: View {
     let set: MixSet
 
     var body: some View {
-        Label(set.name, systemImage: SetsUI.kindSymbol(set.kind))
+        // Not the kind's symbol: a background set's is a speaker, which reads as a second volume button.
+        Label(set.name, systemImage: "rectangle.stack")
             .labelStyle(.titleAndIcon)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)

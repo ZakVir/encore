@@ -119,6 +119,7 @@ enum DebugSnapshot {
                             model.engine.goToSet(set)
                             model.engine.play()
                         }
+                        if let volume = value("-volume").flatMap(Float.init) { model.engine.volume = volume }
                         if screen == "MacMic" { model.engine.setMic(on: true) }
                         if screen == "MacSkip" { model.showSkipPicker = true }
                         if screen == "MacSets" { model.showSetsPopover = true }

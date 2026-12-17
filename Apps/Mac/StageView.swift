@@ -193,6 +193,9 @@ struct StageView: View {
         }
         .overlay(alignment: .top) { banners }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                VolumeControl(engine: engine, showsSlider: model.windowWidth >= 1280, showsNumber: model.windowWidth >= 760)
+            }
             setsToolbar
             if model.windowWidth >= 1040 {
                 ToolbarItem(placement: .primaryAction) { addSongButton }
@@ -250,7 +253,7 @@ struct StageView: View {
         if let manifest = engine.manifest, manifest.hasSets {
             ToolbarItem(placement: .primaryAction) {
                 Button { model.showSetsPopover.toggle() } label: {
-                    if model.windowWidth >= 1280, let set = engine.currentSet {
+                    if model.windowWidth >= 1440, let set = engine.currentSet {
                         SetNameChip(set: set).fixedSize()
                     } else {
                         Label("Sets", systemImage: "rectangle.stack")

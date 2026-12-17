@@ -187,6 +187,14 @@ struct EncoreCommands: Commands {
             Button("Undo \(model.engine.transitionUndo.last?.label ?? "Live Change")") { model.engine.undoTransitionEdit() }
                 .disabled(model.engine.transitionUndo.isEmpty)
             Divider()
+            // Encore's own volume. The keyboard's volume keys stay with the Mac.
+            Button("Volume Up") { model.engine.volume = VolumeControl.stepped(model.engine.volume, up: true) }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .disabled(model.engine.volume >= 1)
+            Button("Volume Down") { model.engine.volume = VolumeControl.stepped(model.engine.volume, up: false) }
+                .keyboardShortcut(.downArrow, modifiers: .command)
+                .disabled(model.engine.volume <= 0)
+            Divider()
             Menu("Review Speed") {
                 ForEach(PlaybackEngine.reviewSpeeds, id: \.self) { speed in
                     Button(ReviewSpeedControl.label(speed) + (model.engine.reviewSpeed == speed ? "  ✓" : "")) {
