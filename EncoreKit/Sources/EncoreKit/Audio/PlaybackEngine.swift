@@ -288,6 +288,7 @@ public final class PlaybackEngine {
         do {
             if !engine.isRunning { try engine.start() }
             if hasStarted { resumeNodes() } else { startClock(at: mixTime); hasStarted = true }
+            if isUsingBackup { isUsingBackup = false }
             isPlaying = true
             beginActivity()
             startTicking()
@@ -1716,7 +1717,7 @@ public final class PlaybackEngine {
 
     // MARK: Safety
 
-    /// Plays `backup/full_mix.m4a` from the current position if the engine fails. Never silence.
+    /// Plays `backup/full_mix.m4a` (Playback › Play Backup Mix, or a failure in a one-set party).
     public func playBackupMix() {
         guard let package else { return }
         stop()
@@ -1724,7 +1725,8 @@ public final class PlaybackEngine {
         do {
             let player = try AVAudioPlayer(contentsOf: url)
             player.volume = min(max(volume, 0), 1)
-            player.currentTime = mixTime
+            player.currentTime = Self.backupStart(mixTime: mixTime, backupLength: player.duration,
+                                                  setCount: package.manifest.sets.count)
             player.play()
             backupPlayer = player
             isUsingBackup = true
@@ -1734,7 +1736,22 @@ public final class PlaybackEngine {
         }
     }
 
+    /// Where the backup recording starts. It only lines up with the night when there is one set: with several, the
+    /// night moves on whenever the host changes set (Welcome and Dinner end by tap), so the recording plays from its
+    /// start. Never past its end.
+    nonisolated static func backupStart(mixTime: Double, backupLength: Double, setCount: Int) -> Double {
+        guard setCount <= 1, mixTime >= 0, mixTime < backupLength - 1 else { return 0 }
+        return mixTime
+    }
+
     private func fail(_ message: String) {
+        // With several sets the recording can't match where the night is (it could play the dance party during
+        // Welcome), so stop here and say so; Play tries the engine again from the same point.
+        if let sets = manifest?.sets.count, sets > 1 {
+            stop()
+            lastError = "\(message) Press Play to try again, or play your backup music."
+            return
+        }
         lastError = message
         playBackupMix()
     }
