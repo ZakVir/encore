@@ -28,7 +28,13 @@ enum DebugSnapshot {
 
     @MainActor
     static func view(for screen: String, model: AppModel) -> AnyView {
-        let demoURL = model.library.mixesFolder.appending(path: "Cousin's Party.encore")
+        // `-party <file.encore>` checks another party; `-set <id>` starts that set.
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        }
+        let demoURL = value("-party").map { URL(fileURLWithPath: $0) }
+            ?? model.library.mixesFolder.appending(path: "Cousin's Party.encore")
         let party: PartyItem
         if FileManager.default.fileExists(atPath: demoURL.path(percentEncoded: false)) {
             party = LibraryStore.load(demoURL)
@@ -108,6 +114,11 @@ enum DebugSnapshot {
                             model.engine.play()
                         }
                         try? await Task.sleep(for: .milliseconds(600))
+                        if let set = value("-set") {
+                            model.engine.stop()
+                            model.engine.goToSet(set)
+                            model.engine.play()
+                        }
                         if screen == "MacMic" { model.engine.setMic(on: true) }
                         if screen == "MacSkip" { model.showSkipPicker = true }
                         if screen == "MacSets" { model.showSetsPopover = true }
@@ -115,7 +126,8 @@ enum DebugSnapshot {
                     }
             )
 
-        case "Studio":
+        // Studio alone, for a `-party` outside the library (the window only opens library parties there).
+        case "StudioParty":
             return AnyView(
                 StudioEditor(party: party)
                     .environment(model)

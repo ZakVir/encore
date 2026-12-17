@@ -688,15 +688,15 @@ struct StudioView: View {
     /// One glass segment per set, in the order the night moves through them. Dropping a song on a segment moves it there.
     private func setPickerRow(manifest: Manifest) -> some View {
         let current = selectedSet
-        return HStack(spacing: 14) {
+        // Many sets wrap onto more rows, with the summary under them.
+        return VStack(alignment: .leading, spacing: 8) {
             GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
+                WrappingRow(spacing: 8) {
                     ForEach(manifest.orderedSets) { set in
                         setSegment(set, isSelected: set.id == current?.id)
                     }
                 }
             }
-            Spacer(minLength: 12)
             if let current {
                 Text(setSummary(current, in: manifest))
                     .font(.caption)
@@ -704,6 +704,7 @@ struct StudioView: View {
                     .lineLimit(1)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

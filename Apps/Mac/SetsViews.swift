@@ -115,6 +115,45 @@ private struct SetCardPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - Wrapping rows
+
+/// Lays its views out left to right and starts a new row when the width runs out, so nothing sits past the window's edge.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(in: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(in: bounds.width, subviews: subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(in width: CGFloat, subviews: Subviews) -> [CGRect] {
+        var result: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        for subview in subviews {
+            var size = subview.sizeThatFits(.unspecified)
+            // One view wider than the whole row: shrink it (its text truncates).
+            if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            // Half a point of slack: a row measured at its exact width must not wrap from rounding.
+            if x > 0, x + size.width > width + 0.5 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            result.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return result
+    }
+}
+
 // MARK: - Tonight: Sets shelf
 
 struct SetsShelf: View {
@@ -126,14 +165,17 @@ struct SetsShelf: View {
     let onGo: (String) -> Void
     @Environment(AppModel.self) private var model
 
+    /// What the Tonight page scrolls to.
+    static func cardID(_ setID: String) -> String { "set-card-\(setID)" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sets")
                 .font(.title2.bold())
                 .foregroundStyle(.primary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 16) {
+            // Every set is on the page (more rows, not a row running off the side): all the Go buttons stay reachable.
+            WrappingRow(spacing: 16) {
                     ForEach(manifest.orderedSets) { set in
                         SetCard(set: set, manifest: manifest, packageURL: packageURL,
                                 status: SetsUI.status(of: set, manifest: manifest, engine: model.engine),
@@ -141,9 +183,9 @@ struct SetsShelf: View {
                                 goTitle: SetsUI.goTitle(for: set, engine: model.engine),
                                 isHolding: model.engine.holdingForSetID == set.id,
                                 onSelect: { onSelect(set.id) }, onGo: { onGo(set.id) })
+                            // The scroll target reaches below the card, so it stops clear of the floating player.
+                            .background { Color.clear.padding(.bottom, -100).id(Self.cardID(set.id)) }
                     }
-                }
-                .padding(.vertical, 2)
             }
         }
     }
@@ -465,14 +507,22 @@ struct SetsPopover: View {
                 pendingRow(manifest)
                 scheduledRow(manifest)
 
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(manifest.orderedSets) { set in
-                            row(set, manifest: manifest)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(manifest.orderedSets) { set in
+                                row(set, manifest: manifest).id(set.id)
+                            }
                         }
                     }
+                    .scrollIndicators(.visible)
+                    .frame(maxHeight: 380)
+                    // Opens with the playing set at the top, so the next one shows right under it.
+                    .onAppear { if let id = engine.currentSetID { proxy.scrollTo(id, anchor: .top) } }
+                    .onChange(of: engine.currentSetID) { _, id in
+                        if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                    }
                 }
-                .frame(maxHeight: 380)
             }
             .padding(16)
             .frame(width: 380)

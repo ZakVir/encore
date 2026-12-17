@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Capture one Mac screen with the in-app snapshot harness, with exactly one app instance.
 # Usage: scripts/snapshot-mac.sh <Screen> <out.png> [build-dir]
+# Optional: SIZE=1280x800 PARTY=file.encore SET=set-id
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SCREEN="$1"; OUT="$2"; BUILD_DIR="${3:-build/dd}"
@@ -12,7 +13,7 @@ sleep 0.5
 pkill -9 -f "Encore.app/Contents/MacOS/Encore" 2>/dev/null || true
 rm -f "$OUT"
 
-"$BIN" -ApplePersistenceIgnoreState YES -snapshot "$SCREEN" -out "$OUT" ${SIZE:+-size "$SIZE"} >/dev/null 2>&1 &
+"$BIN" -ApplePersistenceIgnoreState YES -snapshot "$SCREEN" -out "$OUT" ${SIZE:+-size "$SIZE"} ${PARTY:+-party "$PARTY"} ${SET:+-set "$SET"} >/dev/null 2>&1 &
 PID=$!
 for _ in {1..250}; do            # up to 25 s
     [[ -s "$OUT" ]] && break

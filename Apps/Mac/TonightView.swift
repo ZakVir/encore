@@ -240,6 +240,22 @@ struct TonightView: View {
     // MARK: - Tonight Dashboard
 
     private var tonightDashboard: some View {
+        ScrollViewReader { proxy in
+            tonightPage
+                // Opening the page, or a new set starting: bring the next set, then the playing one, into view.
+                // Without an anchor this scrolls only as far as needed, and not at all when they already show.
+                .task(id: engine.currentSetID) {
+                    guard let current = engine.currentSetID else { return }
+                    try? await Task.sleep(for: .milliseconds(100)) // the cards are laid out
+                    if let next = engine.nextSetID { proxy.scrollTo(SetsShelf.cardID(next)) }
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !Task.isCancelled else { return }
+                    proxy.scrollTo(SetsShelf.cardID(current))
+                }
+        }
+    }
+
+    private var tonightPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 Text("Tonight")
@@ -500,8 +516,8 @@ struct TonightView: View {
                 .font(.title2.bold())
                 .foregroundStyle(.primary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+            Group {
+                WrappingRow(spacing: 16) {
                     ForEach(shelfBlocks) { block in
                         let span = blockSpan(block: block, items: items)
                         let isCurrent = block.id == activeBlockID
@@ -565,8 +581,8 @@ struct TonightView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
+                Group {
+                    WrappingRow(spacing: 14) {
                         ForEach(manifest.moments) { moment in
                             let start = momentStartTime(moment: moment, manifest: manifest, items: items)
 
