@@ -29,7 +29,7 @@ You can use Mic from the Now Playing screen, **Playback › Mic On**, the menu b
 
 The volume slider is at the top right of **Tonight** and **Now Playing** (in a smaller window, click the speaker to open it). **⌘↑** and **⌘↓** change it in 5% steps. The iPhone slider and the Watch's Crown move the same volume.
 
-It turns orange whenever it isn't at 100%. It goes back to 100% each time Encore opens. It is separate from the Mac's own volume keys, and it never changes your mix or exports.
+It turns orange whenever it isn't at 100% (a crossed-out speaker at 0%). Encore reopens at the last level you set, even after a crash. It is separate from the Mac's own volume keys, and it never changes your mix or exports.
 
 ## Moments
 

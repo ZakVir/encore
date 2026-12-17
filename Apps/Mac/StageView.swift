@@ -51,6 +51,29 @@ final class AppModel {
 
     var stageParty: PartyItem? { library.parties.first { $0.url == stagePartyURL } }
 
+    /// The master volume as last set on this Mac (the slider, the menu, the iPhone, the Watch). Kept in this Mac's
+    /// preferences, never in the mix, so a restart (even after a crash) opens at the same level.
+    static let volumeKey = "masterVolume"
+
+    init() {
+        // Before anything can play: the first sound is already at the saved level. Missing or invalid: 100%.
+        let saved = UserDefaults.standard.object(forKey: Self.volumeKey) as? Double
+        if let saved, saved.isFinite { engine.volume = Float(min(max(saved, 0), 1)) }
+        // Screenshots set their own volume: never save those.
+        guard DebugSnapshot.requested == nil else { return }
+        saveVolumeOnChange()
+    }
+
+    private func saveVolumeOnChange() {
+        withObservationTracking { _ = engine.volume } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                UserDefaults.standard.set(Double(min(max(self.engine.volume, 0), 1)), forKey: Self.volumeKey)
+                self.saveVolumeOnChange()
+            }
+        }
+    }
+
     /// Bumped when the open mix is reloaded from disk (Revert, Save As), so Studio reloads too.
     var documentRevision = 0
 
