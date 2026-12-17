@@ -42,10 +42,13 @@ struct MacRootView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 320)
+                .frame(width: model.windowWidth >= 860 ? 320 : 250)
                 .accessibilityLabel("Mode")
             }
         }
+        // Narrow: the party's name would push the buttons off the toolbar.
+        .toolbar(removing: model.windowWidth < 860 ? .title : nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.windowWidth = $0 }
         .tint(.encorePink)
         // Drop a song on the window to add it to the party; a .encore or .encorez still imports.
         .dropDestination(for: URL.self) { urls, _ in

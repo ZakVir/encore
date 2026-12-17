@@ -140,12 +140,12 @@ struct StageMixView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geo in
-                let m = StageMetrics(size: geo.size, hasMoments: !upcomingMoments.isEmpty, micOn: isMicOn)
+                let m = StageMetrics(size: geo.size, hasMoments: !upcomingMoments.isEmpty, micOn: isMicOn, hasEntry: upNextEntry != nil, editing: editMixPoints)
                 HStack(spacing: 16) {
                     ScrollView(.vertical) {
                         VStack(spacing: 14) {
                             // Upcoming moments sit quietly above the decks, clear of the transport and action row.
-                            if !upcomingMoments.isEmpty { momentsStrip }
+                            if m.showsMoments { momentsStrip }
                             stageCenterColumn(m)
                         }
                         .padding(.top, m.topPadding)
@@ -217,21 +217,21 @@ struct StageMixView: View {
     // MARK: - Center Stage
 
     private func stageCenterColumn(_ m: StageMetrics) -> some View {
-        VStack(spacing: m.compact ? 14 : 22) {
+        VStack(spacing: m.spacing) {
             if isMicOn {
                 micActiveBanner
             }
 
-            HStack(alignment: .top, spacing: m.deckSpacing) {
+            HStack(alignment: m.fullCard ? .top : .center, spacing: m.deckSpacing) {
                 deckView(
-                    heading: "Now Playing",
+                    heading: m.tight ? nil : "Now Playing",
                     track: nowPlaying,
                     style: .nowPlaying,
                     size: m.deck
                 )
 
                 if let transition {
-                    transitionCard(transition)
+                    transitionCard(transition, full: m.fullCard)
                         .contextMenu {
                             if !transitionOptions.isEmpty {
                                 Section("Change the transition") {
@@ -241,44 +241,29 @@ struct StageMixView: View {
                                 }
                             }
                         }
-                        .overlay(alignment: .bottom) {
-                            if !transitionOptions.isEmpty {
-                                Menu("Change") {
-                                    ForEach(transitionOptions, id: \.self) { t in
-                                        Button(t.displayName) { onChooseTransition(t) }
-                                    }
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.glass)
-                                .controlSize(.small)
-                                .fixedSize()
-                                .offset(y: 34)
-                                .help("Swap the style of the coming transition, live")
-                            }
-                        }
-                        .padding(.top, 28)
+                        .padding(.top, m.fullCard && !m.tight ? 28 : 0)
                         .opacity(isMicOn ? 0.6 : 1)
                 }
 
                 if let upNext {
                     VStack(spacing: 10) {
                         deckView(
-                            heading: "Up Next",
+                            heading: m.tight ? nil : "Up Next",
                             track: upNext,
                             style: .upNext,
                             size: m.deck
                         )
-                        if let upNextEntry { entryStrip(upNext, entry: upNextEntry, width: max(110, m.deck - 20)) }
+                        if m.showsEntry, let upNextEntry { entryStrip(upNext, entry: upNextEntry, width: max(110, m.deck - 20)) }
                     }
                 }
             }
 
             transportCapsule(width: m.transport)
 
-            actionRow
+            actionRow(tight: m.tight)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 20)
+        .padding(.horizontal, m.sidePadding)
+        .padding(.vertical, m.edge)
     }
 
     private var micActiveBanner: some View {
@@ -345,25 +330,46 @@ struct StageMixView: View {
         }
     }
 
-    /// Every size in this view, worked out from the window: decks grow and shrink, the queue steps aside when it's narrow.
+    /// Every size in this view, worked out from the window: the decks take the height the rest leaves, a short window
+    /// gets a compact card and one row of buttons, and the queue steps aside when it's narrow.
     struct StageMetrics {
         let queueWidth: CGFloat?
         let deck: CGFloat
         let deckSpacing: CGFloat
         let transport: CGFloat
         let topPadding: CGFloat
-        let compact: Bool
+        let spacing: CGFloat
+        let edge: CGFloat
+        let sidePadding: CGFloat
+        let tight: Bool
+        let fullCard: Bool
+        let showsMoments: Bool
+        let showsEntry: Bool
 
-        init(size: CGSize, hasMoments: Bool, micOn: Bool) {
-            queueWidth = size.width >= 960 ? min(380, max(260, size.width * 0.26)) : nil
-            compact = size.height < 720 || size.width < 960
-            let room = size.width - (queueWidth.map { $0 + 28 } ?? 0) - 48
-            deckSpacing = room < 720 ? 16 : 28
-            let free = size.height - 340 - (hasMoments ? 44 : 0) - (micOn ? 120 : 0)
-            deck = min(460, max(110, min((room - 210 - deckSpacing * 2) / 2, free - 16)))
+        init(size: CGSize, hasMoments: Bool, micOn: Bool, hasEntry: Bool, editing: Bool) {
+            tight = size.height < 680
+            spacing = tight ? 10 : 20
+            edge = tight ? 10 : 20
+            showsMoments = hasMoments && !(tight && micOn)
+            showsEntry = hasEntry && (!tight || editing)
+            queueWidth = size.width >= 960 ? min(420, max(260, size.width * 0.26)) : nil
+            sidePadding = size.width < 760 ? 14 : 24
+            let room = size.width - (queueWidth.map { $0 + 28 } ?? 0) - sidePadding * 2
+            deckSpacing = room < 720 ? 14 : 28
+
+            // Heights of everything that isn't the deck row.
+            let actions: CGFloat = tight ? 40 : (micOn ? 34 + 18 + 42 : 34)
+            var other = edge * 2 + spacing * 2 + 98 + actions
+            if showsMoments { other += 28 + 14 }
+            if micOn { other += 50 + spacing }
+            let row = size.height - other
+            fullCard = row >= 380
+            let card: CGFloat = fullCard ? 360 : 176
+            let extras: CGFloat = (tight ? 0 : 30) + 12 + 46 + (showsEntry ? 58 : 0)
+            deck = min(620, max(84, min((room - 210 - deckSpacing * 2) / 2, row - extras)))
             // Centred in a tall window, a touch above the middle.
-            topPadding = max(8, (free - deck) * 0.45)
-            transport = min(room, max(420, deck * 1.6))
+            topPadding = max(0, (row - max(card, deck + extras)) * 0.45)
+            transport = min(room, max(420, min(620, deck * 1.6)))
         }
     }
 
@@ -421,11 +427,13 @@ struct StageMixView: View {
         }
     }
 
-    private func deckView(heading: String, track: Track, style: DeckArtStyle, size: CGFloat) -> some View {
+    private func deckView(heading: String?, track: Track, style: DeckArtStyle, size: CGFloat) -> some View {
         VStack(spacing: 12) {
-            Text(heading)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            if let heading {
+                Text(heading)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
 
             artworkTile(style: style, track: track)
                 // Mic on: the decks step back (frame MacMic).
@@ -433,9 +441,10 @@ struct StageMixView: View {
                 .saturation(isMicOn ? 0.6 : 1)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isMicOn)
                 .frame(width: size, height: size)
+                .contentShape(Rectangle())
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
-                .accessibilityLabel("\(heading) album art for \(track.title)")
+                .accessibilityLabel("\(style == .nowPlaying ? "Now Playing" : "Up Next") album art for \(track.title)")
 
             VStack(spacing: 4) {
                 Text(track.title)
@@ -447,7 +456,8 @@ struct StageMixView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            .frame(width: size)
+            // Small covers still leave the title room to read.
+            .frame(width: max(size, 130))
         }
     }
 
@@ -508,8 +518,8 @@ struct StageMixView: View {
 
     // MARK: - Glass Transition Card
 
-    private func transitionCard(_ info: StageTransitionInfo) -> some View {
-        VStack(spacing: 12) {
+    private func transitionCard(_ info: StageTransitionInfo, full: Bool) -> some View {
+        VStack(spacing: full ? 12 : 8) {
             ZStack {
                 Circle()
                     .stroke(.primary.opacity(0.2), lineWidth: 5)
@@ -520,15 +530,15 @@ struct StageMixView: View {
 
                 VStack(spacing: 1) {
                     Text(info.countdownText)
-                        .font(.title2.bold())
+                        .font(full ? .title2.bold() : .headline)
                         .monospacedDigit()
                         .foregroundStyle(.primary)
                     Text(info.caption)
-                        .font(.caption2)
+                        .font(full ? .caption2 : .system(size: 8))
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 92, height: 92)
+            .frame(width: full ? 92 : 66, height: full ? 92 : 66)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(info.countdownText) \(info.caption)")
 
@@ -542,13 +552,26 @@ struct StageMixView: View {
                     .multilineTextAlignment(.center)
             }
 
-            if info.techniqueName != "Next Song" {
+            if full, info.techniqueName != "Next Song" {
                 CrossfadeCurveView()
                     .frame(width: 170, height: 40)
                     .accessibilityLabel("Crossfade curve: outgoing track fades out as incoming track enters")
             }
 
-            VStack(spacing: 6) {
+            if !transitionOptions.isEmpty {
+                Menu("Change") {
+                    ForEach(transitionOptions, id: \.self) { t in
+                        Button(t.displayName) { onChooseTransition(t) }
+                    }
+                }
+                .menuStyle(.button)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Swap the style of the coming transition, live")
+            }
+
+            if full { VStack(spacing: 6) {
                 HStack {
                     Text("Key")
                         .foregroundStyle(.secondary)
@@ -567,10 +590,10 @@ struct StageMixView: View {
                         .foregroundStyle(.primary)
                 }
             }
-            .font(.caption)
+            .font(.caption) }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 20)
+        .padding(.horizontal, full ? 18 : 12)
+        .padding(.vertical, full ? 20 : 12)
         .frame(width: 210)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
     }
@@ -722,9 +745,11 @@ struct StageMixView: View {
     // MARK: - Action Row
 
     /// Mic · Skip To row (frame Mix); with the mic on, a red "Resume Music  M" capsule appears below it (frame MacMic).
-    private var actionRow: some View {
+    /// A short window keeps one row: the mic and skip are already in the transport above.
+    private func actionRow(tight: Bool) -> some View {
         VStack(spacing: 18) {
-            HStack(spacing: 10) {
+            if !(tight && isMicOn) { HStack(spacing: 10) {
+                if !tight {
                 Button(action: onToggleMic) {
                     Label("Mic", systemImage: "mic.fill")
                         .font(.subheadline.weight(.semibold))
@@ -743,6 +768,7 @@ struct StageMixView: View {
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
                 .accessibilityLabel("Skip To")
+                }
 
                 if let reviewControls {
                     reviewControls
@@ -751,7 +777,7 @@ struct StageMixView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            }
+            } }
 
             if isMicOn, let holdSetName, let onStartSet {
                 StartSetButton(setName: holdSetName, action: onStartSet)

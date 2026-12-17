@@ -53,7 +53,7 @@ struct StageQueueView: View {
         GeometryReader { geo in
         let sidebar = min(420, max(250, geo.size.width * 0.3))
         HStack(spacing: 16) {
-            nowPlayingPane(art: min(460, max(110, min(geo.size.width - sidebar - 72, geo.size.height - 270))))
+            nowPlayingPane(tight: geo.size.height < 560)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             queueSidebar
@@ -68,12 +68,14 @@ struct StageQueueView: View {
 
     // MARK: - Left: Artwork + Transport
 
-    private func nowPlayingPane(art: CGFloat) -> some View {
-        VStack(spacing: 20) {
-            Spacer()
-
-            artwork
-                .frame(width: art, height: art)
+    /// Text, transport and buttons keep their natural height; the cover fills what's left, so the column always fits.
+    private func nowPlayingPane(tight: Bool) -> some View {
+        VStack(spacing: tight ? 12 : 20) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { artwork }
+                .frame(minWidth: 60, maxWidth: 640, minHeight: 60, maxHeight: 640)
+                .layoutPriority(-1)
                 .clipShape(.rect(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
                 .accessibilityLabel("Now playing album art for \(nowPlayingTitle)")
@@ -81,21 +83,23 @@ struct StageQueueView: View {
             VStack(spacing: 4) {
                 Text(nowPlayingTitle)
                     .font(.title2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(nowPlayingArtist)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             transportCapsule
-                .frame(maxWidth: 380)
+                .frame(maxWidth: 480)
 
             if isMicOn, let holdSetName, let onStartSet {
                 StartSetButton(setName: holdSetName, action: onStartSet)
             }
-
-            Spacer()
         }
-        .padding(32)
+        .padding(.horizontal, tight ? 16 : 28)
+        .padding(.vertical, tight ? 12 : 28)
     }
 
     @ViewBuilder

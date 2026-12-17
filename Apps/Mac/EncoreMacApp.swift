@@ -16,11 +16,17 @@ struct EncoreMacApp: App {
                 if let snapshot = DebugSnapshot.requested {
                     // Screen comparison harness (TODO.md › M9): render one screen, capture the window, quit.
                     DebugSnapshot.view(for: snapshot.screen, model: model)
-                        .frame(width: snapshot.size.width, height: snapshot.size.height)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .task {
+                            NSApp.windows.first?.setFrame(CGRect(origin: CGPoint(x: 0, y: 40), size: snapshot.size), display: true)
                             FileHandle.standardError.write(Data("[snap] task started\n".utf8))
                             await library.rescan()
                             try? await Task.sleep(for: .seconds(DebugSnapshot.settleSeconds(for: snapshot.screen)))
+                            if let w = NSApp.windows.first(where: { $0.frame.width > 300 && $0.toolbar != nil }) {
+                                FileHandle.standardError.write(Data("[snap] before \(w.frame.size) min \(w.minSize) contentMin \(w.contentMinSize)\n".utf8))
+                                w.setFrame(CGRect(origin: CGPoint(x: 0, y: 40), size: snapshot.size), display: true)
+                                try? await Task.sleep(for: .milliseconds(700))
+                            }
                             FileHandle.standardError.write(Data("[snap] windows: \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width))x\(Int($0.frame.height))" })\n".utf8))
                             if let window = NSApp.keyWindow ?? NSApp.windows.first { DebugSnapshot.capture(window: window, to: snapshot.out) }
                         }
@@ -37,7 +43,7 @@ struct EncoreMacApp: App {
                                 model.engine.play()
                             }
                         }
-                        .frame(minWidth: 680, minHeight: 480)
+                        .frame(minWidth: 640, minHeight: 440)
                 }
             }
             .environment(library)

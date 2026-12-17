@@ -153,32 +153,35 @@ struct WatchTabBar: View {
     }
 }
 
-/// A long list as whole pages that fit the screen. The Crown, a swipe up or down, or the arrows change page.
+/// A long list, always showing whole rows that fit the screen. The Crown moves it row by row; a swipe up or down or
+/// the arrows move it a screenful.
 struct WatchPager<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let perPage: Int
     let spacing: CGFloat
-    /// The item whose page shows first.
+    /// The item that must be visible at first.
     let start: Int?
     @ViewBuilder let row: (Item) -> Row
-    @State private var page = 0
+    /// The first row on screen.
+    @State private var top = 0
     @State private var crown = 0.0
     @Environment(\.watchScale) private var k
 
-    private var pages: Int { max(1, (items.count + perPage - 1) / perPage) }
-    private var shown: Int { min(page, pages - 1) }
+    private var lastTop: Int { max(0, items.count - perPage) }
+    private var shown: Int { min(top, lastTop) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 5 * k) {
             VStack(spacing: spacing * k) {
-                ForEach(items.dropFirst(shown * perPage).prefix(perPage)) { row($0) }
+                ForEach(items.dropFirst(shown).prefix(perPage)) { row($0) }
             }
             .frame(maxWidth: .infinity, alignment: .top)
-            if pages > 1 {
+            if lastTop > 0 {
                 VStack(spacing: 3 * k) {
-                    arrow("chevron.up", "Previous page", to: shown - 1)
-                    Text("\(shown + 1)/\(pages)").watchFont(10.5, .medium).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                    arrow("chevron.down", "Next page", to: shown + 1)
+                    arrow("chevron.up", "Up", by: -perPage)
+                    Text("\(min(shown + perPage, items.count))/\(items.count)").watchFont(10.5, .medium).monospacedDigit()
+                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    arrow("chevron.down", "Down", by: perPage)
                 }
                 .frame(width: 30 * k)
             }
@@ -187,38 +190,38 @@ struct WatchPager<Item: Identifiable, Row: View>: View {
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { drag in
             guard abs(drag.translation.height) > abs(drag.translation.width) else { return }
-            go(to: shown + (drag.translation.height < 0 ? 1 : -1))
+            go(to: shown + (drag.translation.height < 0 ? perPage : -perPage))
         })
-        .focusable(pages > 1)
-        .digitalCrownRotation($crown, from: 0, through: Double(max(1, pages - 1)), by: 1, sensitivity: .low,
+        .focusable(lastTop > 0)
+        .digitalCrownRotation($crown, from: 0, through: Double(max(1, lastTop)), by: 1, sensitivity: .low,
                               isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: crown) { _, value in
-            let target = min(max(0, Int(value.rounded())), pages - 1)
-            if target != page { page = target }
+            let target = min(max(0, Int(value.rounded())), lastTop)
+            if target != top { top = target }
         }
         .onAppear {
-            var first = (start ?? 0) / perPage
+            var first = start.map { $0 < perPage ? 0 : $0 } ?? 0
             #if DEBUG
-            if WatchDemo.requested?.hasSuffix("2") == true { first = 1 }
+            if WatchDemo.requested?.hasSuffix("2") == true { first = perPage }
             #endif
             go(to: first)
         }
     }
 
     private func go(to target: Int) {
-        page = min(max(0, target), pages - 1)
-        crown = Double(page)
+        top = min(max(0, target), lastTop)
+        crown = Double(top)
     }
 
-    private func arrow(_ name: String, _ label: String, to target: Int) -> some View {
-        Button { go(to: target) } label: {
+    private func arrow(_ name: String, _ label: String, by rows: Int) -> some View {
+        Button { go(to: shown + rows) } label: {
             Image(systemName: name).watchFont(13, .bold)
                 .frame(maxWidth: .infinity, maxHeight: 62 * k)
                 .background(RoundedRectangle(cornerRadius: 11 * k, style: .continuous).fill(.white.opacity(0.14)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!(0..<pages).contains(target))
+        .disabled(rows < 0 ? shown == 0 : shown == lastTop)
         .accessibilityLabel(label)
     }
 }

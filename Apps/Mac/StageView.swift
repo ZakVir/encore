@@ -44,6 +44,8 @@ final class AppModel {
     var studioRequest: StudioRequest?
     /// A song waiting in the Add Song sheet (dropped on the window, or chosen with File › Add Song…).
     var addSongRequest: AddSongRequest?
+    /// The main window's width, so toolbars can fold before macOS squashes them.
+    var windowWidth: CGFloat = 1200
     /// A short confirmation shown at the top of the window for a few seconds.
     var toast: String?
 
@@ -192,18 +194,22 @@ struct StageView: View {
         .overlay(alignment: .top) { banners }
         .toolbar {
             setsToolbar
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add Song", systemImage: "plus.circle") { model.chooseSongToAdd() }
-                    .help("Add a song to the party (⇧⌘A)")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Add from Bench", systemImage: "tray.full") { model.chooseFromBench() }
-                    .help("Place a song from the bench, one no set plays yet (⇧⌘B)")
-                    .disabled(model.engine.benchTracks.isEmpty)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
-                    showRemote.toggle()
+            if model.windowWidth >= 1040 {
+                ToolbarItem(placement: .primaryAction) { addSongButton }
+                ToolbarItem(placement: .primaryAction) { benchButton }
+                ToolbarItem(placement: .primaryAction) { remoteButton }
+            } else {
+                // Narrow window: the same buttons in one menu, instead of a squashed toolbar.
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        addSongButton
+                        benchButton
+                        remoteButton
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                    }
+                    .menuIndicator(.hidden)
+                    .help("Add Song, Add from Bench, iPhone Remote")
                 }
             }
         }
@@ -223,14 +229,33 @@ struct StageView: View {
         .navigationTitle(engine.manifest?.event.name ?? "Stage")
     }
 
-    /// The current set's name and the Sets button (only for events with more than one set).
+    private var addSongButton: some View {
+        Button("Add Song", systemImage: "plus.circle") { model.chooseSongToAdd() }
+            .help("Add a song to the party (⇧⌘A)")
+    }
+    private var benchButton: some View {
+        Button("Add from Bench", systemImage: "tray.full") { model.chooseFromBench() }
+            .help("Place a song from the bench, one no set plays yet (⇧⌘B)")
+            .disabled(model.engine.benchTracks.isEmpty)
+    }
+    private var remoteButton: some View {
+        Button("iPhone Remote", systemImage: model.remote.connectedDevices.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right") {
+            showRemote.toggle()
+        }
+        .help("Connect an iPhone as a remote")
+    }
+
+    /// The Sets button (only for events with more than one set); in a wide window it carries the current set's name.
     @ToolbarContentBuilder private var setsToolbar: some ToolbarContent {
         if let manifest = engine.manifest, manifest.hasSets {
             ToolbarItem(placement: .primaryAction) {
-                if let set = engine.currentSet { SetNameChip(set: set) }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Sets", systemImage: "rectangle.stack") { model.showSetsPopover.toggle() }
+                Button { model.showSetsPopover.toggle() } label: {
+                    if model.windowWidth >= 1280, let set = engine.currentSet {
+                        SetNameChip(set: set).fixedSize()
+                    } else {
+                        Label("Sets", systemImage: "rectangle.stack")
+                    }
+                }
                     .help("Move the night to another set (⇧⌘→ for the next one)")
                     .popover(isPresented: Binding { model.showSetsPopover } set: { model.showSetsPopover = $0 }, arrowEdge: .bottom) {
                         SetsPopover().environment(model)
@@ -468,16 +493,21 @@ struct StageLyricsView: View {
 
     var body: some View {
         GeometryReader { geo in
-        let art = min(420, max(120, min(geo.size.width * 0.3, geo.size.height - 250)))
+        let column = min(560, max(250, geo.size.width * 0.34))
+        let tight = geo.size.height < 560
         HStack(spacing: geo.size.width < 1000 ? 24 : 48) {
-            VStack(spacing: 20) {
-                CoverImage(url: track.art.flatMap { party?.url.appending(path: $0) })
-                    .frame(width: art, height: art)
+            // The cover fills what the text and buttons leave, so the column always fits.
+            VStack(spacing: tight ? 12 : 20) {
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { CoverImage(url: track.art.flatMap { party?.url.appending(path: $0) }) }
+                    .frame(minWidth: 60, maxWidth: .infinity, minHeight: 60, maxHeight: column)
+                    .layoutPriority(-1)
                     .clipShape(.rect(cornerRadius: 16))
                     .shadow(radius: 20, y: 10)
                 VStack(spacing: 4) {
-                    Text(track.title).font(.title2.bold())
-                    Text(track.artist).font(.title3).foregroundStyle(.secondary)
+                    Text(track.title).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(track.artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
                 }
                 GlassEffectContainer {
                     HStack(spacing: 16) {
@@ -491,10 +521,12 @@ struct StageLyricsView: View {
                             .labelStyle(.iconOnly)
                             .buttonStyle(.glass)
                     }
-                    .controlSize(.extraLarge)
+                    .controlSize(column < 330 ? .regular : .extraLarge)
+                    .fixedSize()
                 }
             }
-            .frame(width: max(230, art + 40))
+            .padding(.vertical, tight ? 12 : 28)
+            .frame(width: column)
 
             ScrollViewReader { proxy in
                 ScrollView {

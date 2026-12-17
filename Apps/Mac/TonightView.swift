@@ -27,6 +27,7 @@ struct TonightView: View {
     @State private var deleteError: String?
     /// The set the Night shelf shows (nil = follow the playing set).
     @State private var selectedSetID: String?
+    @State private var columns: NavigationSplitViewVisibility = .all
     /// Planned length of each set, for the hero timeline's bands (only with sets).
     @State private var setBands: [SetBand] = []
 
@@ -51,15 +52,13 @@ struct TonightView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebarContent
         } detail: {
-            ZStack {
-                tonightBackground
-                    .ignoresSafeArea()
-
-                detailContent
-            }
+            // Behind, not beside: the 560 pt glow must not decide how small the window can get.
+            detailContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(alignment: .top) { tonightBackground.ignoresSafeArea() }
             .safeAreaInset(edge: .bottom) {
                 floatingMiniPlayer
                     .padding(.bottom, 14)
@@ -72,6 +71,9 @@ struct TonightView: View {
         }
         .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
+        // A narrow window gives its room to the page; the sidebar button brings the list back.
+        .onAppear { columns = model.windowWidth < 820 ? .detailOnly : .all }
+        .onChange(of: model.windowWidth < 820) { _, narrow in withAnimation { columns = narrow ? .detailOnly : .all } }
         .onChange(of: selection) { _, newValue in
             selectedSetID = nil
             if case .party(let url) = newValue,
@@ -98,6 +100,8 @@ struct TonightView: View {
             )
             .frame(height: 560)
         }
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .clipped()
     }
 
     // MARK: - Sidebar
@@ -256,7 +260,7 @@ struct TonightView: View {
                     .frame(maxWidth: .infinity, minHeight: 340)
                 }
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, model.windowWidth < 820 ? 18 : 32)
             .padding(.top, 24)
             .padding(.bottom, 100)
         }

@@ -20,11 +20,11 @@ enum DebugSnapshot {
 
     /// Seconds to wait before capturing: the set-end hold needs a few seconds of real playback to be reached.
     static func settleSeconds(for screen: String) -> Double {
-        screen == "MacHold" ? 7 : screen == "AddSong" ? 3 : 2
+        screen == "MacHold" || screen == "QueueHold" ? 7 : screen == "AddSong" ? 3 : 2
     }
 
     /// Song-set screens need a party with more than one set.
-    private static func needsSets(_ screen: String) -> Bool { screen == "MacSets" || screen == "MacHold" }
+    private static func needsSets(_ screen: String) -> Bool { screen == "MacSets" || screen == "MacHold" || screen == "QueueHold" }
 
     @MainActor
     static func view(for screen: String, model: AppModel) -> AnyView {
@@ -77,7 +77,7 @@ enum DebugSnapshot {
             )
 
         // The three modes are captured from the real window and the live engine (no stand-ins).
-        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio", "MacSets", "MacHold", "AddSong":
+        case "Tonight", "Main", "Mix", "Lyrics", "Queue", "MacMic", "MacSkip", "Studio", "MacSets", "MacHold", "QueueHold", "AddSong":
             return AnyView(
                 MacRootView()
                     .environment(model)
@@ -98,9 +98,9 @@ enum DebugSnapshot {
                         case "Studio": model.mode = .studio
                         default:
                             model.mode = .nowPlaying
-                            model.stageMode = screen == "Queue" ? .queue : screen == "Lyrics" ? .lyrics : .mix
+                            model.stageMode = screen == "Queue" || screen == "QueueHold" ? .queue : screen == "Lyrics" ? .lyrics : .mix
                         }
-                        if screen == "MacHold" {
+                        if screen == "MacHold" || screen == "QueueHold" {
                             cueSetHold(model.engine)
                         } else {
                             // Start a few seconds before the first planned mix, like the references ("0:42 until mix").
@@ -196,7 +196,7 @@ enum DebugSnapshot {
         } else {
             targetWindow = window
         }
-        guard let contentView = targetWindow.contentView else {
+        guard let contentView = targetWindow.contentView?.superview ?? targetWindow.contentView else { // the frame view: toolbar too
             NSApp.terminate(nil)
             return
         }

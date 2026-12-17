@@ -28,6 +28,8 @@ struct StudioEditor: View {
     /// The set whose songs and transitions Studio shows (a one-set file has just its one).
     @State private var selectedSetID: String?
     @State private var showSetInspector = false
+    /// In a short window the transition card waits behind a small button, so it doesn't cover the waveform.
+    @State private var cardOpen = false
     /// The playlist song open in the song editor.
     @State private var editingTrackID: String?
     @State private var pendingMove: PendingMove?
@@ -66,8 +68,8 @@ struct StudioEditor: View {
             // The transition inspector floats over the timeline as a glass card, like the reference.
             .overlay {
                 GeometryReader { geo in
-                    transitionCard
-                        .padding(.bottom, 16)
+                    floatingTransitionCard(in: geo.size)
+                        .padding(.bottom, geo.size.height < 620 ? 10 : 16)
                         .padding(.trailing, StudioLayout.cardTrailing(for: geo.size.width))
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                 }
@@ -75,7 +77,10 @@ struct StudioEditor: View {
             // The set inspector floats below the waveforms, beside the transition card and the song list.
             .overlay {
                 GeometryReader { geo in
-                    setCard
+                    ViewThatFits(in: .vertical) {
+                        setCard
+                        ScrollView(.vertical) { setCard }.scrollIndicators(.automatic).fixedSize(horizontal: true, vertical: false)
+                    }
                         .padding(.top, min(300, max(16, geo.size.height - 480)))
                         .padding(.trailing, StudioLayout.cardTrailing(for: geo.size.width))
                         .padding(.bottom, 16)
@@ -125,12 +130,18 @@ struct StudioEditor: View {
                                 if dirtyCount > 0 {
                                     Circle().fill(.orange).frame(width: 7, height: 7).accessibilityHidden(true)
                                 }
-                                Text(rerenderTitle)
+                                if model.windowWidth >= 1000 {
+                                    Text(rerenderTitle)
+                                } else {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                    if dirtyCount > 0 { Text("\(dirtyCount)").monospacedDigit() }
+                                }
                             }
                         }
                     }
                     .buttonStyle(.glassProminent)
                     .help("Re-render the changed transitions into the backup mix")
+                    .accessibilityLabel(rerenderTitle)
                     .disabled(dirtyCount == 0 || isRendering)
                 }
             }
@@ -177,6 +188,30 @@ struct StudioEditor: View {
             TransitionPopover(transition: binding(for: index), onPreview: { preview(manifest.transitions[index].id) },
                               onEditCurves: { showCurveEditor = true })
                 .frame(width: 300)
+        }
+    }
+
+    @ViewBuilder private func floatingTransitionCard(in size: CGSize) -> some View {
+        let short = size.height < 620
+        // Narrow: the set settings and this card would lie on top of each other.
+        if showSetInspector, size.width < 900 {
+            EmptyView()
+        } else if !short {
+            transitionCard
+        } else if let transition = manifest?.transitions.first(where: { $0.id == selectedTransitionID }) {
+            VStack(spacing: 8) {
+                if cardOpen { transitionCard }
+                Button {
+                    withAnimation(.snappy) { cardOpen.toggle() }
+                } label: {
+                    Label(cardOpen ? "Hide Transition" : "Transition · \(transition.technique.displayName)",
+                          systemImage: cardOpen ? "chevron.down" : "chevron.up")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .help(cardOpen ? "Hide the transition settings" : "Change the style, length, tempo and vocals of this transition")
+            }
         }
     }
 

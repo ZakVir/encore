@@ -430,9 +430,10 @@ struct SetNameChip: View {
 
     var body: some View {
         Label(set.name, systemImage: SetsUI.kindSymbol(set.kind))
+            .labelStyle(.titleAndIcon)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
-            .accessibilityLabel("Current set: \(set.name)")
+            .accessibilityLabel("Sets. Current set: \(set.name)")
     }
 }
 
