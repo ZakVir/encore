@@ -59,17 +59,19 @@ final class WatchStore: NSObject {
             return
         }
         busy = true
-        session.sendMessage(command.message, replyHandler: { [weak self] reply in
+        // WatchConnectivity answers on its own background queue. Without @Sendable these closures count as main-actor
+        // code and Swift 6 stops the app the moment the iPhone answers.
+        session.sendMessage(command.message, replyHandler: { @Sendable [weak self] reply in
             let decoded = WatchReply(message: reply)
             Task { @MainActor in
                 self?.busy = false
                 if let decoded, !decoded.ok { self?.problem = decoded.error ?? "Didn't work"; WKInterfaceDevice.current().play(.failure) }
             }
-        }, errorHandler: { [weak self] error in
+        }, errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in
                 self?.busy = false
                 self?.problem = "iPhone didn't answer"
-                session.transferUserInfo(command.message)
+                self?.session?.transferUserInfo(command.message)
             }
         })
     }
