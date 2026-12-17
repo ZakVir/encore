@@ -59,35 +59,22 @@ struct PlayerTransport: View {
     let onSkip: () -> Void
 
     var body: some View {
+        // No Mic button: Pause is the announcement fade (out over 1.5 s), Play fades back in.
         HStack(spacing: 0) {
-            Button(action: onMic) {
-                Image(systemName: "mic.fill")
-                    .modifier(MicBounce(trigger: micOn))
-                    .font(.title3.weight(.medium))
-                    .frame(width: 54, height: 54)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.tint(micOn ? .red : nil).interactive(), in: .circle)
-            .accessibilityLabel(micOn ? "Resume Music" : "Mic, fade music out for an announcement")
-            .frame(maxWidth: .infinity)
-
             side("backward.fill", "Previous, back to the start or the song before", onPrevious)
 
             Button(action: onPlayPause) {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                Image(systemName: isPlaying && !micOn ? "pause.fill" : "play.fill")
                     .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: 42, weight: .semibold))
                     .frame(width: 60, height: 60)
             }
             .buttonStyle(.pressable)
             .sensoryFeedback(.impact(weight: .light), trigger: isPlaying)
-            .accessibilityLabel(isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(isPlaying && !micOn ? "Pause, fades the music out" : "Play, fades the music back in")
             .frame(maxWidth: .infinity)
 
             side("forward.fill", "Skip, choose a song to jump to", onSkip)
-
-            // Balances the Mic so Play/Pause sits dead centre.
-            Color.clear.frame(height: 1).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity, minHeight: 60)

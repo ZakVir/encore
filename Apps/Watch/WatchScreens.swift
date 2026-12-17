@@ -66,8 +66,7 @@ struct WatchRootView: View {
             AlwaysOnScreen(state: state, date: date)
         } else if let hold = state.holdName {
             HoldScreen(name: hold, art: state.holdArt) { store.send(.startHold) }
-        } else if state.micOn {
-            MicScreen(since: state.micSince, date: date) { store.send(.mic(on: false)) }
+        // A plain pause (the announcement fade) stays on Now Playing, with a Play button.
         } else {
             switch page {
             case .now: NowPlayingScreen(state: state, date: date, go: go)
@@ -182,12 +181,13 @@ struct NowPlayingScreen: View {
 
     private var controls: some View {
         HStack(spacing: 11 * k) {
-            GlassCircleButton(systemImage: "mic.fill", size: 48 * k, label: "Mic") { store.send(.mic(on: true)) }
-                .handGestureShortcut(.primaryAction)
-            GlassCircleButton(systemImage: state.isPlaying ? "pause.fill" : "play.fill", size: 56 * k,
-                              label: state.isPlaying ? "Pause" : "Play") {
-                store.send(state.isPlaying ? .pause : .play)
+            // Pause is the announcement fade (out over 1.5 s); Play fades back in. Double tap does the same.
+            let playing = state.isPlaying && !state.micOn
+            GlassCircleButton(systemImage: playing ? "pause.fill" : "play.fill", size: 56 * k,
+                              label: playing ? "Pause, fades the music out" : "Play, fades the music back in") {
+                store.send(state.micOn ? .mic(on: false) : playing ? .mic(on: true) : .play)
             }
+            .handGestureShortcut(.primaryAction)
             GlassCircleButton(systemImage: "forward.fill", size: 48 * k, label: "Skip, opens Up Next") { go(.queue) }
         }
     }

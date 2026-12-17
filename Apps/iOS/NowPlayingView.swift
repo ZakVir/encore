@@ -56,7 +56,7 @@ struct NowPlayingView: View {
             ArtMeshBackground(url: artURL)
 
             VStack(spacing: 0) {
-                if micOn {
+                if micOn, holdMomentName != nil {
                     micBanner
                         .padding(.top, 20)
                         .padding(.bottom, 12)
@@ -65,7 +65,7 @@ struct NowPlayingView: View {
                 PlayerLayout {
                     artworkView
                         .frame(maxWidth: 560, maxHeight: 560)
-                        .padding(.horizontal, micOn ? 62 : 32)
+                        .padding(.horizontal, micOn && holdMomentName != nil ? 62 : 32)
                         .padding(.top, 16)
                         .padding(.bottom, 16)
                 } controls: {
@@ -301,7 +301,8 @@ struct NowPlayingView: View {
 
     private var transportRow: some View {
         Group {
-            if micOn {
+            // A hold point keeps its big "Start <moment>" button; a plain pause is just the transport.
+            if micOn, holdMomentName != nil {
                 Button(action: onMicToggle) {
                     Label(micButtonTitle, systemImage: "mic.fill")
                         .font(.headline)
@@ -314,7 +315,7 @@ struct NowPlayingView: View {
                 .controlSize(.large)
                 .accessibilityLabel(micButtonTitle)
             } else {
-                PlayerTransport(isPlaying: isPlaying, micOn: false, onMic: onMicToggle, onPrevious: onPrevious,
+                PlayerTransport(isPlaying: isPlaying, micOn: micOn, onMic: onMicToggle, onPrevious: onPrevious,
                                 onPlayPause: onPlayPause, onSkip: onSkip)
             }
         }

@@ -432,7 +432,10 @@ let items = nightOrder(manifest)
 
     // MARK: Controls (same in both modes)
 
+    /// Play/Pause. Pause is the announcement fade (the music fades out over 1.5 s and waits); Play fades back in.
     func togglePlayPause() {
+        if mic.isOn { setMic(on: false); return }
+        if isPlaying { setMic(on: true); return }
         if mode == .remote { remote.send(isPlaying ? .pause : .play); remotePlaying.toggle() } else { ensureLoaded(); engine.togglePlayPause() }
     }
 
