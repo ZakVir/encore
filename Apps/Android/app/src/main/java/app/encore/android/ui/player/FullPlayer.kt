@@ -37,8 +37,13 @@ fun FullPlayer(store: EncoreStore, initialMode: PlayerMode, onClose: () -> Unit,
     val scope = rememberCoroutineScope()
     BackHandler { if (mode != PlayerMode.PLAYER) mode = PlayerMode.PLAYER else onClose() }
 
-    val now = store.nowTrack
-    if (now == null) { LaunchedEffect(Unit) { onClose() }; return }
+    // The Mac reports no song for a moment while it changes songs (Previous, a skip): keep showing the last one,
+    // and close only if nothing is playing for 3 s.
+    var lastNow by remember { mutableStateOf(store.nowTrack) }
+    store.nowTrack?.let { lastNow = it }
+    val missing = store.nowTrack == null
+    LaunchedEffect(missing) { if (missing) { kotlinx.coroutines.delay(3000); if (store.nowTrack == null) onClose() } }
+    val now = lastNow ?: run { LaunchedEffect(Unit) { onClose() }; return }
     val next = store.nextTrack
     val blockName = store.manifest?.timeline?.firstOrNull { b -> b.entries.any { it.trackID == now.id } }?.name ?: "Tonight"
     val onAirPlay = {
