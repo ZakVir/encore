@@ -27,7 +27,7 @@ data class MicState(
         get() {
             if (!isOn) return "Mic"
             val name = momentName
-            if (reason == Reason.HOLD_POINT && name != null) return "Start $name"
+            if (reason == Reason.HOLD_POINT && name != null) return if (name.startsWith("Start ")) name else "Start $name"
             return "Resume Music"
         }
 }
