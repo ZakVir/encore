@@ -43,8 +43,11 @@ data class LyricsFile(@SerialName("track_id") val trackID: String = "", val lang
 }
 
 fun loadLyrics(store: EncoreStore, track: Track): LyricsFile {
-    val file = store.partyFile(track.lyrics ?: "lyrics/${track.id}.json") ?: return LyricsFile(track.id)
-    return runCatching { EncoreJson.decodeFromString(LyricsFile.serializer(), file.readText()) }.getOrDefault(LyricsFile(track.id))
+    val path = track.lyrics ?: "lyrics/${track.id}.json"
+    val file = store.partyFile(path)
+    val result = file?.let { f -> runCatching { EncoreJson.decodeFromString(LyricsFile.serializer(), f.readText()) }
+        .onFailure { android.util.Log.w("EncoreLyrics", "can't read $path", it) }.getOrNull() } ?: LyricsFile(track.id)
+    return result
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,7 +75,9 @@ fun LyricsView(store: EncoreStore, now: Track, onCloseLyrics: () -> Unit, onAirP
             }
             LazyColumn(Modifier.weight(1f).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
                 drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.White, 0.85f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                // Fade the last 15 % out (the iOS mask): keep the content, scaled by this alpha.
+                drawRect(Brush.verticalGradient(0f to Color.Black, 0.85f to Color.Black, 1f to Color.Transparent,
+                    startY = 0f, endY = size.height), blendMode = BlendMode.DstIn)
             }, state = list, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 itemsIndexed(lyrics.lines) { i, line ->
                     val opacity = when { i == active -> 1f; active != null && i < active -> 0.3f; else -> 0.25f }
